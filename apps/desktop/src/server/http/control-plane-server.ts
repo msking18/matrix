@@ -21,7 +21,7 @@ import { bootstrapWorkspaceControlPlane, type BootstrappedControlPlane } from '.
 export interface ControlPlaneServerOptions {
   workspaceDir?: string | null; dbPath?: string; host?: string; port?: number; authToken?: string;
   masterPassphrase?: string; enableLiveHardware?: boolean; uiDir?: string; controlPlane?: BootstrappedControlPlane;
-  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean;
+  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean; devCookieOnRoot?: boolean;
   onShutdownRequested?: () => Promise<void> | void; getDaemonStatus?: () => Record<string, unknown>;
 }
 
@@ -123,14 +123,12 @@ export class ControlPlaneServer {
       return;
     }
     const wsId = url.searchParams.get('workspaceId') ?? undefined;
-    if (url.pathname === '/api/attachments') {
-      handleAttachmentRoute(req, res, url, { workspaceDir: plane.resolveRuntime(wsId).workspaceDir, globalDbPath: plane.globalRegistry?.dbPath });
-      return;
-    }
-    if (url.pathname === '/api/provenance/treemap' && req.method === 'GET') { sendJson(res, 200, plane.getProvenanceTreemap(wsId)); return; }
-    if (url.pathname === '/api/provenance/blame' && req.method === 'GET') {
-      sendJson(res, 200, plane.getProvenanceBlame(url.searchParams.get('filePath') ?? url.searchParams.get('file') ?? undefined, wsId));
-      return;
+    if (url.pathname === '/api/attachments' || (url.pathname.startsWith('/api/provenance/') && req.method === 'GET')) {
+      try {
+        if (url.pathname === '/api/attachments') { handleAttachmentRoute(req, res, url, { workspaceDir: plane.resolveRuntime(wsId).workspaceDir, globalDbPath: plane.globalRegistry?.dbPath }); return; }
+        if (url.pathname === '/api/provenance/treemap') { sendJson(res, 200, plane.getProvenanceTreemap(wsId)); return; }
+        if (url.pathname === '/api/provenance/blame') { sendJson(res, 200, plane.getProvenanceBlame(url.searchParams.get('filePath') ?? url.searchParams.get('file') ?? undefined, wsId)); return; }
+      } catch (err) { sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) }); return; }
     }
     const streamMatch = url.pathname.match(/^\/api\/turns\/([^/]+)\/stream$/);
     if (streamMatch) {
@@ -181,7 +179,7 @@ export class ControlPlaneServer {
     const headers: Record<string, string> = { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' };
     if (ext === '.html') {
       headers['Content-Security-Policy'] = buildContentSecurityPolicy();
-      headers['Set-Cookie'] = buildSessionCookieHeader(this.authToken);
+      if (this.options.devCookieOnRoot === true) headers['Set-Cookie'] = buildSessionCookieHeader(this.authToken);
     }
     res.writeHead(200, headers);
     res.end(headOnly ? undefined : readFileSync(target));

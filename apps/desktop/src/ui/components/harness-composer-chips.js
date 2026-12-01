@@ -4,10 +4,12 @@ import { fmtBytes, mk } from './harness-composer-helpers.js';
 const normFolder = (v) => String(v || '').replace(/\/+$/, '');
 
 /** Builds a safe preview URL for an image attachment (persisted HTTP route or optimistic data URL). */
-export function buildAttachmentPreviewUrl(att) {
+export function buildAttachmentPreviewUrl(att, workspaceId) {
   if (!att || att.kind !== 'image') return '';
   if (att.storageScope && att.storageId && att.storedFile) {
-    return `/api/attachments?scope=${encodeURIComponent(att.storageScope)}&id=${encodeURIComponent(att.storageId)}&file=${encodeURIComponent(att.storedFile)}`;
+    const wsId = typeof workspaceId === 'string' && workspaceId.trim() ? workspaceId.trim() : (typeof att.workspaceId === 'string' ? att.workspaceId.trim() : '');
+    const wsParam = wsId ? `&workspaceId=${encodeURIComponent(wsId)}` : '';
+    return `/api/attachments?scope=${encodeURIComponent(att.storageScope)}&id=${encodeURIComponent(att.storageId)}&file=${encodeURIComponent(att.storedFile)}${wsParam}`;
   }
   if (typeof att.contentBase64 === 'string' && att.contentBase64.length > 0) {
     return `data:${att.mimeType || 'image/png'};base64,${att.contentBase64}`;
@@ -16,10 +18,10 @@ export function buildAttachmentPreviewUrl(att) {
 }
 
 /** Renders removable non-inline attachments (images with thumbnails, files) into `chipRow`. */
-export function renderComposerChips(chipRow, { attachments, onChange }) {
+export function renderComposerChips(chipRow, { attachments, workspaceId, onChange }) {
   const list = Array.isArray(attachments) ? attachments : [];
   const nodes = list.map((a, idx) => {
-    const url = buildAttachmentPreviewUrl(a);
+    const url = buildAttachmentPreviewUrl(a, workspaceId);
     const chip = mk('div', `composer-att-chip${url ? ' is-image' : ''}`);
     if (url) chip.append(mk('img', 'composer-att-thumb', null, { src: url, alt: a.name || 'image' }));
     const meta = mk('span', 'composer-att-label mono', `${url ? '' : '📎 '}${a.name} (${fmtBytes(a.sizeBytes ?? 0)})`);
@@ -33,7 +35,7 @@ export function renderComposerChips(chipRow, { attachments, onChange }) {
 }
 
 /** Renders persisted/live image thumbnails and attached binary/text files inside a sent user chat bubble. */
-export function renderChatAttachmentStrip(entry) {
+export function renderChatAttachmentStrip(entry, workspaceId) {
   const realAtts = (entry?.attachments || []).filter((a) => {
     if (!a || a.kind === 'folder') return false;
     if (a.kind === 'image') return true;
@@ -42,7 +44,7 @@ export function renderChatAttachmentStrip(entry) {
   if (!realAtts.length) return null;
   const row = mk('div', 'chat-att-strip');
   for (const a of realAtts) {
-    const url = buildAttachmentPreviewUrl(a);
+    const url = buildAttachmentPreviewUrl(a, workspaceId);
     if (url) {
       const card = mk('a', 'chat-att-img-card', null, { href: url, target: '_blank', rel: 'noopener noreferrer', title: `${a.name} (${fmtBytes(a.sizeBytes ?? 0)})` });
       card.append(mk('img', 'chat-att-img', null, { src: url, alt: a.name || 'image' }), mk('span', 'chat-att-cap mono', a.name || 'image'));

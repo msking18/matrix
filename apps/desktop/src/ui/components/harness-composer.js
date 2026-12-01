@@ -54,7 +54,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
 
   const chipRow = mk('div', 'wb-chip-row', null, null, { display: 'none' });
   const persistDraft = () => { if (draftKey) saveHarnessDraft(draftKey, { prompt: textarea.value, thinkingLevel: thinkSel.value, confidencePct: confIn.value, attachments }); };
-  const drawChips = () => { renderComposerChips(chipRow, { attachments, onChange: () => { drawChips(); syncStreaming(); persistDraft(); } }); };
+  const drawChips = () => { renderComposerChips(chipRow, { attachments, workspaceId: ctx?.state?.workspaceId, onChange: () => { drawChips(); syncStreaming(); persistDraft(); } }); };
 
   const bottomRow = mk('div', null, null, null, { display: 'flex', alignItems: 'flex-end', gap: '8px' });
   const inputWrap = mk('div', 'composer-input-wrap');

@@ -80,7 +80,10 @@ export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOut
 export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; target: TargetBinding; messages: ChatMessage[]; receipts: SubAgentCompletionReceipt[]; dlp: DlpSecretFirewall; sig: AbortSignal; emit: EmitFn; executeTool?: typeof executeAgentTool }): Promise<boolean> {
   const stepBatchId = p.calls.some((c) => c.name === 'spawn_subagent') ? `batch-${randomUUID().slice(0, 10)}` : undefined;
   const execTool = p.executeTool ?? executeAgentTool;
-  const toolCtxWithBrowser = p.toolCtx.onBrowserEvent ? p.toolCtx : { ...p.toolCtx, onBrowserEvent: (payload: Record<string, unknown>) => p.emit('status', payload) };
+  const emitStatus = (payload: Record<string, unknown>) => p.emit('status', payload);
+  const toolCtxWithBrowser = p.toolCtx.onBrowserEvent && p.toolCtx.emitStatus
+    ? p.toolCtx
+    : { ...p.toolCtx, onBrowserEvent: p.toolCtx.onBrowserEvent ?? emitStatus, emitStatus: p.toolCtx.emitStatus ?? emitStatus };
   const liveWs = p.toolCtx.getWorkspaceSettings?.() ?? p.toolCtx.workspaceSettings;
   const canParallelRead = p.toolCtx.mode === 'project' && liveWs?.permissions?.fileRead === 'allow';
   let sawSubagent = false;

@@ -66,9 +66,7 @@ test('ControlPlaneServer rejects unauthenticated Origin-less requests with 401 a
     const rootRes = await fetch(`${addr.url}/`);
     assert.equal(rootRes.status, 200);
     const setCookie = rootRes.headers.get('set-cookie') ?? '';
-    assert.match(setCookie, /matrix_session=test-secret-123/);
-    assert.match(setCookie, /HttpOnly/i);
-    assert.match(setCookie, /SameSite=Strict/i);
+    assert.equal(setCookie.includes('test-secret-123'), false, 'GET / must not set unauthenticated sessionToken cookie');
     const cookieAuthed = await postIpc<{ workspaces: unknown[] }>(addr.url, 'workspace:listOpen', {}, { Cookie: 'matrix_session=test-secret-123' });
     assert.equal(cookieAuthed.status, 200);
     assert.equal(cookieAuthed.body.result?.workspaces.length, 1);
@@ -103,6 +101,11 @@ test('ControlPlaneServer routes explicit workspaceId IPC concurrently and stream
     const graphB = await postIpc<{ nodes: Array<{ id: string }> }>(addr.url, 'dag:getWorkspaceGraph', { workspaceId: idB }, auth);
     assert.equal(graphA.body.result?.nodes.some((n) => n.id === createdA.body.result!.node.id), true);
     assert.equal(graphB.body.result?.nodes.some((n) => n.id === createdA.body.result!.node.id), false);
+
+    const unknownWs = await postIpc(addr.url, 'dag:getWorkspaceGraph', { workspaceId: 'ws-unknown-999' }, auth);
+    assert.equal(unknownWs.status, 400);
+    assert.equal(unknownWs.body.ok, false);
+    assert.match(unknownWs.body.error ?? '', /Unknown workspaceId/);
 
     const plane = srv.getControlPlane()!;
     const pendingReq = plane.approvalBroker.requestApproval({

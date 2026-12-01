@@ -101,10 +101,10 @@ const isInsideDir = (target: string, root: string): boolean => {
 
 /** Creates an interactive permission authorizer for Impromptu mode backed by `ToolApprovalBroker` and `ImpromptuStore`. */
 export function createImpromptuToolAuthorizer(params: {
-  runId: string; conversationId: string; impromptuStore: ImpromptuStore;
+  runId: string; conversationId: string; workspaceId?: string; impromptuStore: ImpromptuStore;
   approvalBroker: ToolApprovalBroker; signal: AbortSignal; emitStatus: (payload: Record<string, unknown>) => void;
 }) {
-  const { runId, conversationId, impromptuStore, approvalBroker, signal, emitStatus } = params;
+  const { runId, conversationId, workspaceId, impromptuStore, approvalBroker, signal, emitStatus } = params;
   const sessionApprovedFolders = new Set<string>();
   const sessionCaps = new Set<ToolCapability>();
 
@@ -130,10 +130,11 @@ export function createImpromptuToolAuthorizer(params: {
     const scopeFolder = conv?.workingDir && isInsideDir(proposedDir, conv.workingDir) ? resolve(conv.workingDir) : proposedDir;
     const permissionScope = capability === 'terminalExec' ? 'shell' : 'impromptu_folder';
     const { approval, decision } = approvalBroker.requestApproval({
+      ...(workspaceId ? { workspaceId } : {}),
       runId, nodeId: `impromptu:${conversationId}`, mode: 'impromptu', conversationId,
       capability, toolName: call.name, targetPreview: preview,
       folderPath: scopeFolder, permissionScope, workingDir: scopeFolder,
-      isDefaultTempDir: isInsideDir(scopeFolder, defaultTempDir), signal,
+      isDefaultTempDir: isInsideDir(scopeFolder, defaultTempDir), interactive: true, signal,
     });
     emitStatus({ state: 'TOOL_APPROVAL_REQUIRED', ...approval });
     const res = await decision;

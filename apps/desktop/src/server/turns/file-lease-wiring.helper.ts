@@ -21,6 +21,7 @@ export async function claimToolFileLeases(ctx: ToolExecContext, wsDir: string, p
       runId,
       nodeId,
       signal: ctx.signal,
+      emitStatus: ctx.emitStatus ?? ctx.onBrowserEvent,
     });
     if (!res.allowed) {
       const holderDesc = res.holder ? `held by node ${res.holder.nodeId} (${res.holder.runId})` : 'held by another active run';

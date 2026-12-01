@@ -128,7 +128,7 @@ function createAssistantTurn(opts, trailOpts) {
       const id = String(p.approvalId || '');
       if (id && !approvalsById.has(id)) { toolStack.style.display = 'flex'; const card = createApprovalCard({ payload: p, onResolve: trailOpts.onResolveApproval, onPickFolder: trailOpts.onPickFolder }); approvalsById.set(id, card); toolStack.append(card.el); }
     } else if (t === 'status' && p.state === 'TOOL_APPROVAL_RESOLVED') {
-      approvalsById.get(String(p.approvalId || ''))?.resolveState?.({ approved: Boolean(p.approved), alwaysAllow: Boolean(p.alwaysAllow), workingDir: p.workingDir });
+      approvalsById.get(String(p.approvalId || ''))?.resolveState?.({ approved: Boolean(p.approved), alwaysAllow: Boolean(p.alwaysAllow), workingDir: p.workingDir, action: p.action });
       if (p.approved && p.workingDir) trailOpts.onImpromptuDirChanged?.(p.workingDir);
     } else if (t === 'status' && p.state === 'MODEL_ALIAS_RESOLVED') {
       modelEl.textContent = `${opts.provider || '-'} / ${p.requestedModelId || opts.modelId || '-'} → ${p.resolvedModelId || '-'}`;
@@ -159,7 +159,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
     const metaR = mk('div', null, null, { display: 'flex', alignItems: 'center', gap: '6px' }); metaR.append(mkCopyBtn(() => e.content || '', 'Copy prompt'));
     if (e.id && opts.onRevertTurn) { const revBtn = mk('button', 'btn btn-xs btn-ghost harness-revert-btn', 'Revert ↩', null, { type: 'button', title: 'Revert conversation and files to this turn' }); revBtn.addEventListener('click', () => { void opts.onRevertTurn(e); }); metaR.append(revBtn); }
     meta.append(metaR); const body = mk('div', null, null, { whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: '#F7F4EF' }); body.append(renderInlineMentionText(e.content || ''));
-    const attStrip = renderChatAttachmentStrip(e); turn.append(meta, body); if (attStrip) turn.append(attStrip); trailEl.append(turn); scrollBottom(true);
+    const attStrip = renderChatAttachmentStrip(e, opts.workspaceId); turn.append(meta, body); if (attStrip) turn.append(attStrip); trailEl.append(turn); scrollBottom(true);
   };
   const appendSystemCard = (text, status = 'SYSTEM') => { clearEmpty(); const turn = mk('article', 'harness-turn is-system'), meta = mk('div', 'harness-turn-meta'); meta.append(mk('span', statusCls(status), status), mk('span', null, 'CONTROL PLANE')); turn.append(meta, renderSafeMarkdown(text)); trailEl.append(turn); scrollBottom(true); };
   const renderTranscript = (entries, activeRunId) => {

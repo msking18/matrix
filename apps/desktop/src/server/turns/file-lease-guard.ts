@@ -53,7 +53,8 @@ export class FileLeaseGuard {
 
   /** Claims a shared-tree file for editing or prompts the user on cross-run conflict. */
   async claimForEdit(params: {
-    workspaceId: string; workspaceDir: string; filePath: string; runId: string; nodeId: string; signal?: AbortSignal;
+    workspaceId: string; workspaceDir: string; filePath: string; runId: string; nodeId: string;
+    signal?: AbortSignal; emitStatus?: (payload: Record<string, unknown>) => void;
   }): Promise<FileLeaseClaimResult> {
     const { display, key } = normalizeLeasePath(params.workspaceDir, params.filePath);
     const leaseKey = `${params.workspaceId}::${key}`;
@@ -69,12 +70,14 @@ export class FileLeaseGuard {
     });
     if (!this.approvalBroker) return { allowed: false, action: 'denied', holder: existing };
 
-    const { decision } = this.approvalBroker.requestApproval({
+    const { approval, decision } = this.approvalBroker.requestApproval({
       workspaceId: params.workspaceId, runId: params.runId, nodeId: params.nodeId, capability: 'fileWrite',
       toolName: 'file_lease_guard', targetPreview: `${display} (held by node ${existing.nodeId})`,
       conflictKind: 'file_lease', interactive: true, signal: params.signal,
     });
+    params.emitStatus?.({ state: 'TOOL_APPROVAL_REQUIRED', ...approval });
     const res = await decision;
+    params.emitStatus?.({ state: 'TOOL_APPROVAL_RESOLVED', approvalId: approval.approvalId, approved: res.approved, ...(res.action ? { action: res.action } : {}), alwaysAllow: Boolean(res.alwaysAllow), reason: res.reason });
     if (!res.approved || res.action === 'deny') return { allowed: false, action: 'denied', holder: existing };
     if (res.action === 'fork_worktree') return { allowed: false, action: 'fork_worktree', holder: existing };
     if (res.action === 'wait') return this.waitForLease(leaseKey, display, params, existing);

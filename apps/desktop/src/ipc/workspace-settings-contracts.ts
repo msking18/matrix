@@ -18,6 +18,7 @@ export interface WorkspaceSettingsSnapshot {
 export interface ResolveToolApprovalInput {
   approvalId: string;
   approved: boolean;
+  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree';
   alwaysAllow?: boolean;
   workingDir?: string;
   reason?: string;

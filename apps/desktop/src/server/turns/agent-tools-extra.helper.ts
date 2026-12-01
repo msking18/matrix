@@ -20,7 +20,7 @@ type ExtendedBgManager = BackgroundTaskManager & {
 };
 
 export interface ExtraToolParams {
-  toolName: string; wsDir: string; nodeId?: string; checkpointId?: string; checkpointedShell?: Set<string>;
+  toolName: string; wsDir: string; memoryWsDir?: string; nodeId?: string; checkpointId?: string; checkpointedShell?: Set<string>;
   approvedElevation?: boolean; dlpFirewall?: DlpSecretFirewall; dataRoot?: string;
   backgroundTaskManager?: BackgroundTaskManager; args: Record<string, unknown>;
 }
@@ -181,9 +181,10 @@ export async function executeExtraProjectTool(p: ExtraToolParams): Promise<{ out
     const killed = mgr.kill(taskId);
     return { output: JSON.stringify({ ok: killed, taskId, ...(killed ? {} : { error: 'Task not found or not running.' }) }) };
   }
-  if (p.toolName === 'save_project_memory') return { output: runSaveProjectMemory(p.wsDir, p.dataRoot, p.args) };
-  if (p.toolName === 'get_file_memories') return { output: runGetFileMemories(p.wsDir, p.dataRoot, p.args) };
-  if (p.toolName === 'check_dead_ends') return { output: runCheckDeadEnds(p.wsDir, p.dataRoot, p.args) };
-  if (p.toolName === 'record_dead_end') return { output: runRecordDeadEnd(p.wsDir, p.dataRoot, p.args) };
+  const memDir = p.memoryWsDir || p.wsDir;
+  if (p.toolName === 'save_project_memory') return { output: runSaveProjectMemory(memDir, p.dataRoot, p.args) };
+  if (p.toolName === 'get_file_memories') return { output: runGetFileMemories(memDir, p.dataRoot, p.args) };
+  if (p.toolName === 'check_dead_ends') return { output: runCheckDeadEnds(memDir, p.dataRoot, p.args) };
+  if (p.toolName === 'record_dead_end') return { output: runRecordDeadEnd(memDir, p.dataRoot, p.args) };
   return null;
 }

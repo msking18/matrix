@@ -81,6 +81,7 @@ export async function mountSplitPaneHarness({ grid, tab, idx, split, ctx, mountH
   }
 
   const paneState = Object.create(ctx?.state || {});
+  if (tab.workspaceId) paneState.workspaceId = tab.workspaceId;
   paneState.harnessTarget = tab.mode === 'impromptu'
     ? { mode: 'impromptu', conversationId: tab.conversationId }
     : { mode: 'project', nodeId: tab.nodeId };

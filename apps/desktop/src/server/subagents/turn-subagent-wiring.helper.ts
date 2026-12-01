@@ -35,6 +35,8 @@ export interface BuildSubAgentHooksParams {
   sig: AbortSignal;
   ckptId?: string;
   batchId?: string;
+  fsWorkingDir?: string;
+  memoryWorkspaceDir?: string;
   workspaceSettings?: ToolExecContext['workspaceSettings'];
   authorizeTool?: ToolExecContext['authorizeTool'];
   scanner?: CustomizationsScanner;
@@ -47,9 +49,9 @@ export interface BuildSubAgentHooksParams {
 
 /** Builds `spawnSubagent` and `subagentOps` hooks for `ToolExecContext`. */
 export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<ToolExecContext, 'spawnSubagent' | 'subagentOps'> {
-  const { ws, parentTarget, settings, sig, ckptId, batchId, workspaceSettings, authorizeTool, scanner, skillsManager, mcpRegistry, emitProgress, resolveAdapter, executeTool } = params;
+  const { ws, parentTarget, settings, sig, ckptId, batchId, fsWorkingDir, memoryWorkspaceDir, workspaceSettings, authorizeTool, scanner, skillsManager, mcpRegistry, emitProgress, resolveAdapter, executeTool } = params;
   const rt: SubAgentDelegationParams['rt'] = ws ? {
-    workspaceDir: ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
+    workspaceDir: fsWorkingDir ?? ws.workspaceDir, memoryWorkspaceDir: memoryWorkspaceDir ?? ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
     dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService,
     scanner: ws.scanner ?? scanner, skillsManager: ws.skillsManager ?? skillsManager,
     mcpRegistry: ws.mcpRegistry ?? mcpRegistry, dlpFirewall: ws.dlpFirewall,

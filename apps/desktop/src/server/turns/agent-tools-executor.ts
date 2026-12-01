@@ -47,7 +47,7 @@ const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecC
 
 /** Execution context injected into {@link executeAgentTool}. */
 export interface ToolExecContext {
-  mode: 'project' | 'impromptu'; workspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; runId?: string;
+  mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; runId?: string;
   turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
   fileLeaseGuard?: FileLeaseGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
@@ -57,6 +57,7 @@ export interface ToolExecContext {
   mcpRegistry?: McpToolRegistryLike;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
   backgroundTaskManager?: BackgroundTaskManager;
+  emitStatus?: (payload: Record<string, unknown>) => void;
   onBrowserEvent?: (payload: Record<string, unknown>) => void;
   authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
   signal?: AbortSignal; checkpointedShell?: Set<string>;
@@ -117,11 +118,13 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
   if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
   if (call.name === 'read_mcp_resource') return scrub({ output: await runReadMcpResource({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  const memDir = ctx.memoryWorkspaceDir ? resolve(ctx.memoryWorkspaceDir) : wsDir;
+  const memScanner = ctx.scanner ?? new CustomizationsScanner(memDir || process.cwd());
   if (call.name === 'search_memory') {
     const rawCat = typeof args.category === 'string' ? args.category.trim() : '', validCat = rawCat && VALID_MEMORY_CATEGORIES.has(rawCat) ? rawCat : undefined;
     const baseQuery = typeof args.query === 'string' ? args.query.trim() : '', effectiveQuery = !validCat && rawCat ? (baseQuery ? `${baseQuery} ${rawCat}` : rawCat) : (baseQuery || undefined);
-    const res = scanner.searchAllMemory({ scope: ctx.mode === 'impromptu' ? 'global' : 'all', query: effectiveQuery, category: validCat, limit: typeof args.limit === 'number' ? args.limit : undefined });
-    const summaryNodes = res.projectNodes.length > 0 ? res.projectNodes : (res.projectInitialized ? scanner.searchAllMemory({ scope: 'project', category: 'architecture', limit: 8 }).projectNodes : []);
+    const res = memScanner.searchAllMemory({ scope: ctx.mode === 'impromptu' ? 'global' : 'all', query: effectiveQuery, category: validCat, limit: typeof args.limit === 'number' ? args.limit : undefined });
+    const summaryNodes = res.projectNodes.length > 0 ? res.projectNodes : (res.projectInitialized ? memScanner.searchAllMemory({ scope: 'project', category: 'architecture', limit: 8 }).projectNodes : []);
     const projectSummary = summaryNodes.slice(0, 8).map((n) => ({ id: n.id, slug: n.slug, title: n.title ?? n.slug, summary: typeof n.summary === 'string' ? n.summary.slice(0, 200) : typeof n.content === 'string' ? n.content.slice(0, 200) : '' }));
     return scrub({ output: buildBoundedMemoryJson({ projectInitialized: res.projectInitialized, globalAvailable: res.globalAvailable, hasQuery: Boolean(effectiveQuery), projectSummary, projectNodes: res.projectNodes, globalNodes: res.globalNodes, deadEnds: res.deadEnds }) });
   }
@@ -168,13 +171,13 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     }
     if (!ctx.turnService) throw new Error('run_shell unavailable: turnService not configured.');
     let sbRes, leaseCollisions: ReturnType<typeof detectShellLeaseCollisions> = [];
-    try { sbRes = ctx.turnService.execSandboxCommand({ command, bypassSandbox: approvedElevation }); }
+    try { sbRes = ctx.turnService.execSandboxCommand({ command, bypassSandbox: approvedElevation, cwd: wsDir }); }
     finally { leaseCollisions = await reconcileShell(); }
     return scrub({ output: capShellJsonOutput(JSON.stringify({ ...sbRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
   }
   const extraRes = await executeExtraProjectTool({
-    toolName: call.name, wsDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
-    approvedElevation, dlpFirewall: dlp, dataRoot: scanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, args,
+    toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
+    approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, args,
   });
   if (extraRes) return scrub(extraRes);
   throw new Error(`Unknown tool "${call.name}".`);

@@ -80,7 +80,16 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
     const id = workspaceId?.trim() || workspaceScope.getStore()?.trim();
-    if (id) { const hit = pool.get(id); if (hit) { pool.touch(id); return hit; } }
+    if (id) {
+      const hit = pool.get(id);
+      if (hit) { pool.touch(id); return hit; }
+      if (globalRegistry.getWorkspaceById(id)) {
+        const opened = pool.open(id);
+        void syncOpenedWorkspace(opened.runtime);
+        return opened.runtime;
+      }
+      throw new Error(`Unknown workspaceId: ${id}`);
+    }
     return pool.getDefault() ?? unboundRuntime;
   };
   const syncOpenedWorkspace = (rt: WorkspaceRuntime) => syncPooledWorkspace(rt, globalRegistry, options);
@@ -99,6 +108,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       dlpFirewall: liveProxy(() => resolveRuntime().dlpFirewall),
       getActiveWorkspace: () => toWorkspaceRunnerView(resolveRuntime(), globalRegistry),
       getWorkspaceById: (wsId?: string) => toWorkspaceRunnerView(resolveRuntime(wsId), globalRegistry, wsId),
+      getAllWorkspaces: () => pool.listOpen().map((w) => toWorkspaceRunnerView(pool.get(w.workspaceId)!, globalRegistry, w.workspaceId)).filter((v): v is NonNullable<typeof v> => Boolean(v)),
     });
 
     const rebindWorkspace = async (nextDir: string, forcedDbPath?: string): Promise<void> => {

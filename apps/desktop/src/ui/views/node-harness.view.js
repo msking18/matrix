@@ -76,6 +76,7 @@ export async function mountNodeHarnessView(container, ctx) {
   };
   const subAct = (ch, subagentId, msg) => void ctx.invokeIpc(ch, { subagentId }).then((r) => { ctx?.showToast?.(typeof msg === 'function' ? msg(r) : msg); drawer?.refresh?.(); }).catch((e) => ctx?.showToast?.(e.message || String(e), 'error'));
   const trail = createHarnessTrailController(trailEl, {
+    workspaceId: ctx?.state?.workspaceId,
     onRevertTurn: isReadOnly ? null : (entry) => void handleRevertTurn(entry),
     onRollbackCheckpoint: isReadOnly || mode !== 'project' ? null : async () => { try { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); ctx?.showToast?.(`Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s)`); await reloadTx(true); } catch (e) { ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error'); } },
     onResolveApproval: (decision) => ctx.invokeIpc('orchestrator:resolveToolApproval', decision),
