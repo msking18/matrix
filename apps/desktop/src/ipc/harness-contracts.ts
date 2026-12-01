@@ -31,7 +31,7 @@ export interface CreateDirResult { createdPath: string; name: string; }
 
 /** Workspace registry record stored in global SQLite (`workspace:listRegistry`). */
 export interface WorkspaceRegistryItem {
-  workspaceDir: string; workspaceName: string; vcsKind: string; lastOpenedAt: string; archivedAt: string | null;
+  workspaceId: string; workspaceDir: string; workspaceName: string; vcsKind: string; lastOpenedAt: string; archivedAt: string | null;
 }
 
 /** Global impromptu conversation summary and metadata (`~/.matrix/global.db`). */

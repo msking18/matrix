@@ -3,11 +3,18 @@
  * cross-workspace project history, archival state, and the global {@link ImpromptuStore} (ADR D14).
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { WorkspaceRegistryItem } from '../../ipc/harness-contracts.ts';
+import {
+  ensureWorkspaceRegistrySchema,
+  findWorkspaceDir,
+  mapWorkspaceRow,
+  type SqlRow,
+} from './global-registry-schema.helper.ts';
 import { GlobalSettingsStore } from './global-settings-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
 import { ImpromptuStore } from './impromptu-store.ts';
@@ -19,31 +26,10 @@ export interface GlobalRegistryOptions {
   masterPassphrase?: string;
 }
 
-type SqlRow = Record<string, unknown>;
-
-const REGISTRY_DDL = `
-CREATE TABLE IF NOT EXISTS workspace_registry (
-  workspace_dir TEXT PRIMARY KEY,
-  workspace_name TEXT NOT NULL,
-  vcs_kind TEXT DEFAULT 'git',
-  last_opened_at TEXT NOT NULL,
-  archived_at TEXT
-);`;
-
 function resolveGlobalDbPath(explicitPath?: string): string {
   const candidate = explicitPath?.trim() || process.env.MATRIX_GLOBAL_DB_PATH?.trim() || join(homedir(), '.matrix', 'global.db');
   if (candidate === ':memory:' || candidate.startsWith('file:')) return candidate;
   return resolve(candidate);
-}
-
-function mapWorkspaceRow(row: SqlRow): WorkspaceRegistryItem {
-  return {
-    workspaceDir: String(row.workspace_dir),
-    workspaceName: String(row.workspace_name),
-    vcsKind: String(row.vcs_kind ?? 'git'),
-    lastOpenedAt: String(row.last_opened_at),
-    archivedAt: (row.archived_at as string | null) ?? null,
-  };
 }
 
 /** Manages the machine-wide `~/.matrix/global.db` workspace registry and impromptu chats. */
@@ -66,7 +52,7 @@ export class GlobalRegistryService {
     this.#db.exec('PRAGMA busy_timeout = 5000;');
     if (!isMemory) this.#db.exec('PRAGMA journal_mode = WAL;');
     this.#db.exec('PRAGMA foreign_keys = ON;');
-    this.#db.exec(REGISTRY_DDL);
+    ensureWorkspaceRegistrySchema(this.#db);
     this.#impromptu = new ImpromptuStore(this.#db, resolveImpromptuTempRoot(this.#dbPath));
     this.#settings = new GlobalSettingsStore(this.#db);
     this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase });
@@ -96,24 +82,41 @@ export class GlobalRegistryService {
   syncWorkspaceOpened(dir: string, name?: string, vcsKind = 'git'): WorkspaceRegistryItem {
     if (typeof dir !== 'string' || !dir.trim()) throw new Error('Workspace directory path must be non-empty');
     const resolved = resolve(dir.trim());
-    const existing = this.findWorkspaceDir(resolved);
+    const existing = findWorkspaceDir(this.#db, resolved);
     const targetDir = existing ?? resolved;
     const workspaceName = name?.trim() || basename(targetDir) || targetDir;
     const now = new Date().toISOString();
     const resolvedVcs = vcsKind?.trim() || 'git';
 
     this.#db.prepare(
-      `INSERT INTO workspace_registry (workspace_dir, workspace_name, vcs_kind, last_opened_at, archived_at)
-       VALUES (?, ?, ?, ?, NULL)
+      `INSERT INTO workspace_registry (workspace_dir, workspace_name, vcs_kind, last_opened_at, archived_at, workspace_id)
+       VALUES (?, ?, ?, ?, NULL, ?)
        ON CONFLICT(workspace_dir) DO UPDATE SET
          workspace_name = excluded.workspace_name,
          vcs_kind = excluded.vcs_kind,
          last_opened_at = excluded.last_opened_at,
-         archived_at = NULL`,
-    ).run(targetDir, workspaceName, resolvedVcs, now);
+         archived_at = NULL,
+         workspace_id = COALESCE(workspace_registry.workspace_id, excluded.workspace_id)`,
+    ).run(targetDir, workspaceName, resolvedVcs, now, randomUUID());
 
     const row = this.#db.prepare('SELECT * FROM workspace_registry WHERE workspace_dir = ?').get(targetDir) as SqlRow;
     return mapWorkspaceRow(row);
+  }
+
+  /** Looks up a registered workspace by its stable `workspaceId` UUID. */
+  getWorkspaceById(workspaceId: string): WorkspaceRegistryItem | null {
+    if (typeof workspaceId !== 'string' || !workspaceId.trim()) return null;
+    const row = this.#db.prepare('SELECT * FROM workspace_registry WHERE workspace_id = ?').get(workspaceId.trim()) as SqlRow | undefined;
+    return row ? mapWorkspaceRow(row) : null;
+  }
+
+  /** Resolves the stable `workspaceId` UUID for a registered workspace directory path. */
+  resolveWorkspaceId(dir: string): string | null {
+    if (typeof dir !== 'string' || !dir.trim()) return null;
+    const existingDir = findWorkspaceDir(this.#db, resolve(dir.trim()));
+    if (!existingDir) return null;
+    const row = this.#db.prepare('SELECT workspace_id FROM workspace_registry WHERE workspace_dir = ?').get(existingDir) as SqlRow | undefined;
+    return row?.workspace_id ? String(row.workspace_id) : null;
   }
 
   /** Lists active and optionally archived workspaces ordered by most recently opened. */
@@ -131,7 +134,7 @@ export class GlobalRegistryService {
   setWorkspaceArchived(workspaceDir: string, archived: boolean): { workspaceDir: string; archivedAt: string | null } {
     if (typeof workspaceDir !== 'string' || !workspaceDir.trim()) throw new Error('Workspace directory path must be non-empty');
     const resolved = resolve(workspaceDir.trim());
-    const existingDir = this.findWorkspaceDir(resolved);
+    const existingDir = findWorkspaceDir(this.#db, resolved);
     if (!existingDir) throw new Error(`Workspace is not registered: ${resolved}`);
 
     const archivedAt = archived ? new Date().toISOString() : null;
@@ -146,7 +149,7 @@ export class GlobalRegistryService {
   removeWorkspace(workspaceDir: string, options?: { deleteWorktrees?: boolean }): { workspaceDir: string; removed: boolean; removedWorktrees: number } {
     if (typeof workspaceDir !== 'string' || !workspaceDir.trim()) throw new Error('Workspace directory path must be non-empty');
     const resolved = resolve(workspaceDir.trim());
-    const existingDir = this.findWorkspaceDir(resolved) ?? resolved;
+    const existingDir = findWorkspaceDir(this.#db, resolved) ?? resolved;
     const res = this.#db.prepare('DELETE FROM workspace_registry WHERE workspace_dir = ?').run(existingDir);
     let removedWorktrees = 0;
     if (options?.deleteWorktrees) {
@@ -174,15 +177,5 @@ export class GlobalRegistryService {
     } finally {
       this.#db.close();
     }
-  }
-
-  private findWorkspaceDir(resolvedDir: string): string | null {
-    const exact = this.#db.prepare('SELECT workspace_dir FROM workspace_registry WHERE workspace_dir = ?').get(resolvedDir) as { workspace_dir: string } | undefined;
-    if (exact) return exact.workspace_dir;
-    if (process.platform === 'win32') {
-      const ci = this.#db.prepare('SELECT workspace_dir FROM workspace_registry WHERE LOWER(workspace_dir) = LOWER(?)').get(resolvedDir) as { workspace_dir: string } | undefined;
-      if (ci) return ci.workspace_dir;
-    }
-    return null;
   }
 }
