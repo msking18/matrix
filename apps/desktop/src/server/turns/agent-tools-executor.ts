@@ -24,12 +24,15 @@ import { runReadParentContext } from './agent-tools-handoff.helper.ts';
 import { formatCapabilitiesMcpServers, runCallMcpTool, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
+import type { FileLeaseGuard } from './file-lease-guard.ts';
+import { claimToolFileLeases, detectShellLeaseCollisions } from './file-lease-wiring.helper.ts';
 
 export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
 
 type ToolExecRes = { output: string; diffText?: string; editedFile?: string; provEvent?: ToolProvEvent };
 const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecContext, fn: () => ToolExecRes): Promise<ToolExecRes> => {
   const paths = [...new Set(rawPaths.map((p) => p.trim()).filter(Boolean))].sort();
+  await claimToolFileLeases(ctx, wsDir, paths);
   const exec = () => {
     const res = fn();
     if (ctx.mode === 'project' && ctx.provRepo && ctx.projectId && ctx.nodeId && res.provEvent) {
@@ -44,8 +47,9 @@ const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecC
 
 /** Execution context injected into {@link executeAgentTool}. */
 export interface ToolExecContext {
-  mode: 'project' | 'impromptu'; workspaceDir?: string; projectId?: string; nodeId?: string;
+  mode: 'project' | 'impromptu'; workspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; runId?: string;
   turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
+  fileLeaseGuard?: FileLeaseGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
   dagRepo?: DagRepository; turnsRepo?: TurnsRepository;
@@ -141,28 +145,32 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     const timeoutMs = typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? Math.floor(args.timeoutMs) : undefined;
     if (ctx.mode === 'impromptu') return scrub({ output: capShellJsonOutput(JSON.stringify(execImpromptuShellCommand({ cwd: wsDir, command, bypassSandbox: approvedElevation, dlpFirewall: dlp }))) });
     ensureShellCheckpoint(wsDir, ctx.checkpointId, ctx.checkpointedShell);
-    const beforeIndex = ctx.provRepo && ctx.projectId && ctx.nodeId ? captureWorkspaceFileIndex(wsDir, folders) : null;
+    const trackDiff = Boolean((ctx.provRepo && ctx.projectId && ctx.nodeId) || (ctx.fileLeaseGuard && ctx.isSharedTree !== false));
+    const beforeIndex = trackDiff ? captureWorkspaceFileIndex(wsDir, folders) : null;
     const reconcileShell = async () => {
-      if (!beforeIndex || !ctx.provRepo || !ctx.projectId || !ctx.nodeId) return;
-      try {
-        await reconcilePostShellChanges({
-          provRepo: ctx.provRepo, workspaceDir: wsDir, projectId: ctx.projectId,
-          nodeId: ctx.nodeId, turnId: ctx.turnId ?? 'turn-shell', beforeIndex, foldersConfig: folders,
-          author: { provider: ctx.provider ?? null, requestedModelId: ctx.modelId ?? null, modelId: ctx.modelId ?? null, apiKeyId: ctx.apiKeyId ?? null, memoryNodeIds: ctx.memoryNodeIds ?? [] },
-        });
-      } catch { /* best-effort provenance reconciliation */ }
+      const leaseCollisions = detectShellLeaseCollisions(ctx, wsDir, beforeIndex, folders);
+      if (beforeIndex && ctx.provRepo && ctx.projectId && ctx.nodeId) {
+        try {
+          await reconcilePostShellChanges({
+            provRepo: ctx.provRepo, workspaceDir: wsDir, projectId: ctx.projectId,
+            nodeId: ctx.nodeId, turnId: ctx.turnId ?? 'turn-shell', beforeIndex, foldersConfig: folders,
+            author: { provider: ctx.provider ?? null, requestedModelId: ctx.modelId ?? null, modelId: ctx.modelId ?? null, apiKeyId: ctx.apiKeyId ?? null, memoryNodeIds: ctx.memoryNodeIds ?? [] },
+          });
+        } catch { /* best-effort provenance reconciliation */ }
+      }
+      return leaseCollisions;
     };
     if (ctx.backgroundTaskManager) {
-      let shRes;
+      let shRes, leaseCollisions: ReturnType<typeof detectShellLeaseCollisions> = [];
       try { shRes = await ctx.backgroundTaskManager.runShellCommand({ command, cwd: wsDir, nodeId: ctx.nodeId, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}), bypassSandbox: approvedElevation, dlpFirewall: dlp } as Parameters<BackgroundTaskManager['runShellCommand']>[0]); }
-      finally { await reconcileShell(); }
-      return scrub({ output: capShellJsonOutput(JSON.stringify({ command, cwd: wsDir, ...shRes })) });
+      finally { leaseCollisions = await reconcileShell(); }
+      return scrub({ output: capShellJsonOutput(JSON.stringify({ command, cwd: wsDir, ...shRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
     }
     if (!ctx.turnService) throw new Error('run_shell unavailable: turnService not configured.');
-    let sbRes;
+    let sbRes, leaseCollisions: ReturnType<typeof detectShellLeaseCollisions> = [];
     try { sbRes = ctx.turnService.execSandboxCommand({ command, bypassSandbox: approvedElevation }); }
-    finally { await reconcileShell(); }
-    return scrub({ output: capShellJsonOutput(JSON.stringify(sbRes)) });
+    finally { leaseCollisions = await reconcileShell(); }
+    return scrub({ output: capShellJsonOutput(JSON.stringify({ ...sbRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
   }
   const extraRes = await executeExtraProjectTool({
     toolName: call.name, wsDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
