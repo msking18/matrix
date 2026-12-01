@@ -11,9 +11,11 @@ import { CustomizationsScanner } from '../../apps/desktop/src/server/customizati
 import { buildAgentMessages } from '../../apps/desktop/src/server/turns/agent-turn-fallback.ts';
 import { renderSafeMarkdown, stripMarkdownPreview } from '../../apps/desktop/src/ui/components/markdown-renderer.js';
 
+const AUTH = new Map<string, string>();
 const ipc = async <T = unknown>(baseUrl: string, channel: string, payload?: unknown) => {
+  const token = AUTH.get(baseUrl);
   const res = await fetch(`${baseUrl}/api/ipc`, {
-    method: 'POST', headers: { 'content-type': 'application/json', origin: baseUrl },
+    method: 'POST', headers: { 'content-type': 'application/json', origin: baseUrl, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ channel, payload }),
   });
   return { status: res.status, body: (await res.json()) as { ok: boolean; result?: T; error?: string } };
@@ -58,6 +60,7 @@ describe('Agenda 2: Global Vault, Unbound Startup, Security, Memory & Markdown',
       masterPassphrase: 'ag2-test-pass', agMemoryDataDir: agDir, enableLiveHardware: false,
     });
     const addr = await server.start();
+    AUTH.set(addr.url, server.getAuthToken());
     try {
       const health = await (await fetch(`${addr.url}/api/health`)).json() as Record<string, unknown>;
       assert.equal(health.ok, true);
@@ -106,6 +109,7 @@ describe('Agenda 2: Global Vault, Unbound Startup, Security, Memory & Markdown',
 
     const server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir: ws, globalDbPath, agMemoryDataDir: agDir, enableLiveHardware: false });
     const addr = await server.start();
+    AUTH.set(addr.url, server.getAuthToken());
     try {
       const okRes = await ipc<{ filePath: string; content: string; lineCount: number; truncated: boolean }>(addr.url, 'workspace:readFile', { filePath: 'src/hello.ts' });
       assert.equal(okRes.body.ok, true);
@@ -128,6 +132,7 @@ describe('Agenda 2: Global Vault, Unbound Startup, Security, Memory & Markdown',
 
     const server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir: wsA, globalDbPath, agMemoryDataDir: agDir, enableLiveHardware: false });
     const addr = await server.start();
+    AUTH.set(addr.url, server.getAuthToken());
     try {
       assert.equal((await ipc(addr.url, 'workspace:switchProject', { workspaceDir: wsB })).body.ok, true);
       const memRes = await ipc<{ projectGroups: Array<{ workspaceDir: string; isActive: boolean; initialized: boolean; nodes: unknown[] }> }>(addr.url, 'memory:searchAll', { scope: 'all' });

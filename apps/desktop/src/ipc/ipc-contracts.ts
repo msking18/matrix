@@ -181,16 +181,16 @@ export interface HardwareDashboardPayload {
 export interface DesktopIpcChannelMap extends WorkbenchIpcChannelMap {
   'vault:storeKey': { req: StoreApiKeyInput; res: MaskedApiKeyView };
   'vault:listMaskedKeys': { req: undefined; res: MaskedApiKeyView[] };
-  'dag:getWorkspaceGraph': { req: { filter?: DagFilterOptions } | undefined; res: ReactFlowGraphPayload };
+  'dag:getWorkspaceGraph': { req: { filter?: DagFilterOptions; workspaceId?: string } | undefined; res: ReactFlowGraphPayload };
   'dag:hotSwapNodeModel': {
-    req: { sourceNodeId: string; nextProvider: ProviderId; nextModelId: string; nextApiKeyId?: string | null; reason: string; nextMicroTask: string };
+    req: { workspaceId?: string; sourceNodeId: string; nextProvider: ProviderId; nextModelId: string; nextApiKeyId?: string | null; reason: string; nextMicroTask: string };
     res: { newNodeId: string; handoffMarkdown: string };
   };
   'dag:forkArena': {
-    req: { parentNodeId: string; contenders: Array<{ provider: ProviderId; modelId: string; apiKeyId?: string | null }> };
+    req: { workspaceId?: string; parentNodeId: string; contenders: Array<{ provider: ProviderId; modelId: string; apiKeyId?: string | null }> };
     res: { forkedNodeIds: string[] };
   };
-  'dashboard:getFinOpsSummary': { req: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all' }; res: FinOpsDashboardPayload };
+  'dashboard:getFinOpsSummary': { req: { workspaceId?: string; dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all' }; res: FinOpsDashboardPayload };
   'dashboard:getHardwareTelemetry': { req: undefined; res: HardwareDashboardPayload };
-  'hardware:unloadLocalModel': { req: { modelId: string }; res: { unloaded: boolean; modelId: string } };
+  'hardware:unloadLocalModel': { req: { modelId: string; workspaceId?: string }; res: { unloaded: boolean; modelId: string } };
 }

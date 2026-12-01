@@ -60,7 +60,7 @@ export interface DesktopIpcDependencies {
   };
   /** DAG orchestration controller serving React Flow payloads and mutations. */
   dagController: {
-    getGraph(filter?: DagFilterOptions): Promise<ReactFlowGraphPayload>;
+    getGraph(filter?: DagFilterOptions, workspaceId?: string): Promise<ReactFlowGraphPayload>;
     hotSwapNodeModel(
       input: DesktopIpcChannelMap['dag:hotSwapNodeModel']['req'],
     ): Promise<DesktopIpcChannelMap['dag:hotSwapNodeModel']['res']>;
@@ -73,7 +73,7 @@ export interface DesktopIpcDependencies {
   /** Collects current CPU, RAM, GPU VRAM, and local model residency telemetry. */
   getHardwareTelemetry(): Promise<HardwareDashboardPayload>;
   /** Evicts a loaded local model from VRAM via the Ollama runtime guard. */
-  unloadLocalModel(modelId: string): Promise<boolean>;
+  unloadLocalModel(modelId: string, workspaceId?: string): Promise<boolean>;
   /** Optional extended workbench, workspace, sandbox, vault lifecycle, and customization handlers. */
   workbench?: Partial<Record<keyof WorkbenchIpcChannelMap, (payload: never) => Promise<unknown>>>;
 }
@@ -127,7 +127,7 @@ export class DesktopIpcRouter {
         return this.deps.keyStore.listKeys().map(toMaskedApiKeyView);
       case 'dag:getWorkspaceGraph': {
         const req = payload as DesktopIpcChannelMap['dag:getWorkspaceGraph']['req'];
-        return this.deps.dagController.getGraph(req?.filter);
+        return this.deps.dagController.getGraph(req?.filter, req?.workspaceId);
       }
       case 'dag:hotSwapNodeModel':
         return this.deps.dagController.hotSwapNodeModel(
@@ -145,7 +145,7 @@ export class DesktopIpcRouter {
         return this.deps.getHardwareTelemetry();
       case 'hardware:unloadLocalModel': {
         const req = payload as DesktopIpcChannelMap['hardware:unloadLocalModel']['req'];
-        const unloaded = await this.deps.unloadLocalModel(req.modelId);
+        const unloaded = await this.deps.unloadLocalModel(req.modelId, req.workspaceId);
         return { unloaded, modelId: req.modelId };
       }
       default: {

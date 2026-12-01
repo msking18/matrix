@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-plane-server.ts';
-import { ipcOk, readSseEvents } from './workbench-harness-d14.helpers.ts';
+import { bindServerAuth, ipcOk, readSseEvents } from './workbench-harness-d14.helpers.ts';
 
 const NEW_UI_ASSETS = [
   { path: '/styles/settings-palette.css', mime: 'text/css' },
@@ -42,7 +42,7 @@ describe('Phase 14: Archive/Remove, Full Settings, FinOps Series, @/ Composer & 
       globalDbPath: join(globalRoot, 'global.db'), mcpGlobalPath: join(globalRoot, 'mcp.json'),
       skillsGlobalDir: join(globalRoot, 'skills'), agMemoryDataDir: join(globalRoot, 'ag-memory'),
     });
-    baseUrl = (await server.start()).url;
+    baseUrl = bindServerAuth((await server.start()).url, server);
   });
 
   after(async () => {

@@ -34,6 +34,14 @@ export const D14_NEW_UI_ASSETS: ReadonlyArray<{ path: string; mime: string }> = 
 
 type IpcEnvelope<T> = { ok: boolean; result?: T; error?: string };
 
+const TOKENS_BY_URL = new Map<string, string>();
+
+/** Registers the server's Bearer session token for subsequent test HTTP/SSE calls. */
+export function bindServerAuth(baseUrl: string, server: { getAuthToken(): string }): string {
+  TOKENS_BY_URL.set(baseUrl, server.getAuthToken());
+  return baseUrl;
+}
+
 /** Sends a raw `POST /api/ipc` call to the loopback control-plane server. */
 export async function postIpc<T>(
   baseUrl: string,
@@ -41,9 +49,10 @@ export async function postIpc<T>(
   payload?: unknown,
   origin = baseUrl,
 ): Promise<{ status: number; raw: string; body: IpcEnvelope<T> }> {
+  const token = TOKENS_BY_URL.get(baseUrl);
   const res = await fetch(`${baseUrl}/api/ipc`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin },
+    headers: { 'Content-Type': 'application/json', Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ channel, payload }),
   });
   const raw = await res.text();
@@ -60,8 +69,9 @@ export async function ipcOk<T>(baseUrl: string, channel: string, payload?: unkno
 
 /** Connects to `GET /api/turns/:runId/stream` and parses all SSE frames until stream close. */
 export async function readSseEvents(baseUrl: string, runId: string): Promise<SseFrame[]> {
+  const token = TOKENS_BY_URL.get(baseUrl);
   const res = await fetch(`${baseUrl}/api/turns/${encodeURIComponent(runId)}/stream`, {
-    headers: { Origin: baseUrl, Accept: 'text/event-stream' },
+    headers: { Origin: baseUrl, Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
   assert.equal(res.status, 200, `Expected 200 SSE stream for run ${runId}`);
   assert.ok((res.headers.get('content-type') ?? '').includes('text/event-stream'));

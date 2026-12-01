@@ -9,7 +9,7 @@ import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 
 /** Dependencies injected into {@link createWorkspaceSettingsHandlers}. */
 export interface WorkspaceSettingsHandlerDeps {
-  getRuntime: () => WorkspaceRuntime;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime;
   approvalBroker: ToolApprovalBroker;
 }
 
@@ -53,7 +53,7 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
         reason: req.reason,
       });
       if (info && info.mode !== 'impromptu' && req.approved && req.alwaysAllow) {
-        const rt = getRuntime();
+        const rt = getRuntime(info.workspaceId);
         if (rt.hasWorkspace) {
           if (info.permissionScope === 'workspace') {
             rt.workspaceSettingsStore.updateSettings({ permissions: { fileRead: 'allow', fileWrite: 'allow' } });

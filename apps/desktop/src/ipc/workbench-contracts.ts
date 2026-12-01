@@ -19,12 +19,14 @@ import type {
 import type { SettingsArchiveIpcChannelMap } from './settings-archive-contracts.ts';
 import type { RulesSubagentIpcChannelMap } from './rules-subagent-contracts.ts';
 import type { WorkspaceSettingsIpcChannelMap } from './workspace-settings-contracts.ts';
+import type { PoolWorktreeIpcChannelMap } from './pool-worktree-contracts.ts';
 import type { ExternalConversationSummary } from '../server/importers/importer-types.ts';
 
 export type * from './harness-contracts.ts';
 export type * from './settings-archive-contracts.ts';
 export type * from './rules-subagent-contracts.ts';
 export type * from './workspace-settings-contracts.ts';
+export type * from './pool-worktree-contracts.ts';
 export type {
   AutomationKind,
   AutomationRecord,
@@ -67,7 +69,7 @@ export interface KeyModelEntryView extends DiscoveredModelView {
 }
 
 /** Extended IPC channel definitions merged into `DesktopIpcChannelMap`. */
-export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap {
+export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap, PoolWorktreeIpcChannelMap {
   'workspace:getContext': { req: undefined; res: WorkspaceContextPayload };
   'workspace:switchProject': { req: { workspaceDir: string }; res: WorkspaceContextPayload };
   'project:openOrCreate': { req: OpenOrCreateProjectInput; res: WorkspaceContextPayload };

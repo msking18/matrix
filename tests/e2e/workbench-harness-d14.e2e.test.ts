@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-plane-server.ts';
-import { D14_NEW_UI_ASSETS, ipcOk, postIpc, readSseEvents, seedAgMemoryFixtures } from './workbench-harness-d14.helpers.ts';
+import { bindServerAuth, D14_NEW_UI_ASSETS, ipcOk, postIpc, readSseEvents, seedAgMemoryFixtures } from './workbench-harness-d14.helpers.ts';
 
 describe('ADR D14 Interactive Workbench, Canvas & SSE Harness E2E', () => {
   let tempRoot = '', wsInitial = '', promoteParent = '', agMemDir = '';
@@ -31,7 +31,7 @@ describe('ADR D14 Interactive Workbench, Canvas & SSE Harness E2E', () => {
       globalDbPath: join(globalRoot, 'global.db'), mcpGlobalPath: join(globalRoot, 'mcp.json'),
       skillsGlobalDir: join(globalRoot, 'skills'), agMemoryDataDir: agMemDir,
     });
-    baseUrl = (await server.start()).url;
+    baseUrl = bindServerAuth((await server.start()).url, server);
   });
 
   after(async () => {
@@ -123,7 +123,7 @@ describe('ADR D14 Interactive Workbench, Canvas & SSE Harness E2E', () => {
     assert.ok(tx.result.transcript.some((t) => t.content.includes('Verify project SSE persistence')));
 
     const abortTurn = await ipcOk<{ status: string; runId?: string }>(baseUrl, 'orchestrator:startTurn', { mode: 'project', nodeId: promotedNodeId, prompt: 'Turn for abort test', confidencePct: 98 });
-    const abortRes = await fetch(`${baseUrl}/api/turns/${encodeURIComponent(abortTurn.result.runId!)}/abort`, { method: 'POST', headers: { Origin: baseUrl } });
+    const abortRes = await fetch(`${baseUrl}/api/turns/${encodeURIComponent(abortTurn.result.runId!)}/abort`, { method: 'POST', headers: { Origin: baseUrl, Authorization: `Bearer ${server!.getAuthToken()}` } });
     assert.equal(abortRes.status, 200);
     const abortBody = (await abortRes.json()) as { ok: boolean; runId: string };
     assert.equal(abortBody.ok, true);
