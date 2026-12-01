@@ -24,7 +24,7 @@ export async function mountNodeHarnessView(container, ctx) {
   const mode = target?.mode === 'project' || target?.mode === 'impromptu' ? target.mode : null;
   if (!mode || (mode === 'project' && !target.nodeId) || (mode === 'impromptu' && !target.conversationId)) { await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
 
-  let disposed = false, activeEs = null, nodeEventsEs = null, activeRunId = null, composer = null, subBridge = null, trailNav = null;
+  let disposed = false, activeEs = null, nodeEventsEs = null, activeRunId = null, composer = null, subBridge = null, trailNav = null, queuedPending = false;
   const isStreamingRef = { current: false };
   const stopStream = () => { if (activeEs) { activeEs.close(); activeEs = null; } activeRunId = null; isStreamingRef.current = false; composer?.syncStreaming?.(); };
   const onModelChanged = (ev) => { if (disposed) return; const d = ev?.detail || {}, th = resolveModelThinking(ctx, d.provider || curProvider, d.modelId || curModelId); composer?.syncThinking?.(d.supportsThinking ?? th.supportsThinking, d.thinkingLevel ?? th.thinkingLevel); };
@@ -141,6 +141,7 @@ export async function mountNodeHarnessView(container, ctx) {
           if (p.warning === 'NO_VAULT_KEY') ctx?.showToast?.(`No API keys added to Vault for ${curProvider}. Open Vault & MCP (Ctrl+4).`, 'error');
           else if (p.warning === 'LOCAL_RUNTIME_OFFLINE') ctx?.showToast?.(`Local runtime ${curProvider} is offline.`, 'error');
           if (mode === 'project') drawer?.refresh?.(); else void ctx?.refreshQuickChats?.();
+          if (queuedPending) { queuedPending = false; setTimeout(() => { if (!disposed && !activeRunId) void reloadTx(); }, 120); }
         } else if (evtName === 'turn_error') ctx?.showToast?.(formatApiError(p.error || 'Turn failed', { provider: curProvider, modelId: curModelId }).summary, 'error');
         else ctx?.showToast?.('Turn aborted');
       },
@@ -161,23 +162,21 @@ export async function mountNodeHarnessView(container, ctx) {
       return;
     }
 
-    const payload = { mode, ...(mode === 'project' ? { nodeId: node.id } : { conversationId: conv.id }), prompt: input.prompt, provider: curProvider, modelId: curModelId, thinkingLevel: input.thinkingLevel, confidencePct: input.confidencePct, skillNames: input.skillNames, filePaths: input.filePaths, folderPaths: input.folderPaths, mcpServerIds: input.mcpServerIds, attachments: input.attachments };
+    const payload = { mode, ...(mode === 'project' ? { nodeId: node.id } : { conversationId: conv.id }), ...(input.concurrencyMode ? { concurrencyMode: input.concurrencyMode } : {}), prompt: input.prompt, provider: curProvider, modelId: curModelId, thinkingLevel: input.thinkingLevel, confidencePct: input.confidencePct, skillNames: input.skillNames, filePaths: input.filePaths, folderPaths: input.folderPaths, mcpServerIds: input.mcpServerIds, attachments: input.attachments };
     try {
       const res = await ctx.invokeIpc('orchestrator:startTurn', payload);
       if (disposed) return;
+      if (res?.status === 'QUEUED') { queuedPending = true; composer.resetInputs(); trail.appendSystemCard(`Queued (#${res.queuePosition || 1}): ${input.prompt}`, 'QUEUED'); ctx?.showToast?.(`Turn queued (#${res.queuePosition || 1})`); return; }
+      if (res?.status === 'STEERED') { composer.resetInputs(); trail.appendSystemCard(`Steer sent: ${input.prompt}`, 'STEERED'); ctx?.showToast?.('Steer sent to active run'); return; }
       if (res?.status === 'CLARIFICATION_REQUIRED') {
-        trail.appendUserTurn(userEntry(input, curProvider, curModelId, res.userTurnId, res.userTurnIndex));
-        trail.appendSystemCard(res.clarificationPrompt || 'Clarification required by Step 0 Confidence Gate.', 'PAUSED_GATE');
-        composer.resetInputs(); ctx?.showToast?.('Step 0 Confidence Gate paused turn', 'error'); return;
+        trail.appendUserTurn(userEntry(input, curProvider, curModelId, res.userTurnId, res.userTurnIndex)); trail.appendSystemCard(res.clarificationPrompt || 'Clarification required by Step 0 Confidence Gate.', 'PAUSED_GATE'); composer.resetInputs(); ctx?.showToast?.('Step 0 Confidence Gate paused turn', 'error'); return;
       }
       if (res?.status !== 'STARTED' || !res.runId) return;
-      composer.resetInputs(); trail.appendUserTurn(userEntry(input, curProvider, curModelId, res.userTurnId, res.userTurnIndex));
-      for (const fp of input.filePaths || []) drawer?.recordModifiedFile?.(fp, '', '', 'ATTACHED');
+      composer.resetInputs(); trail.appendUserTurn(userEntry(input, curProvider, curModelId, res.userTurnId, res.userTurnIndex)); for (const fp of input.filePaths || []) drawer?.recordModifiedFile?.(fp, '', '', 'ATTACHED');
       attachLiveStream(res.runId, trail.beginStreamingTurn(res.turnId, curProvider, curModelId));
     } catch (err) { stopStream(); ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   };
-
-  const handleAbort = async () => { if (activeRunId) try { await fetch('/api/turns/' + encodeURIComponent(activeRunId) + '/abort', { method: 'POST' }); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } };
+  const handleAbort = async () => { if (activeRunId) try { await (ctx.authedFetch || fetch)('/api/turns/' + encodeURIComponent(activeRunId) + '/abort', { method: 'POST' }); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } };
   let footerEl;
   if (isReadOnly) {
     footerEl = buildReadOnlyBanner({ node, ctx }).el;

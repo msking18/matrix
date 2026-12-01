@@ -4,13 +4,7 @@ import { renderComposerChips } from './harness-composer-chips.js';
 import { buildThinkingSelect, mk, readAttachmentFile } from './harness-composer-helpers.js';
 import { buildInlineMentionToken, collectSubmitMentions, hydrateDraftInlineMentions, syncComposerHighlightBackdrop } from './harness-composer-mentions.js';
 import { clearHarnessDraft, loadHarnessDraft, saveHarnessDraft } from './harness-draft-store.js';
-
-const EXT_FROM_MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp' };
-const normalizePastedFile = (file, idx) => {
-  if (file.name && !/^image\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return file;
-  const name = `screenshot-${Date.now().toString(36)}${idx ? `-${idx}` : ''}.${EXT_FROM_MIME[file.type] || 'png'}`;
-  return typeof File === 'function' ? new File([file], name, { type: file.type || 'image/png' }) : Object.assign(file, { name });
-};
+import { buildStreamingConcurrencyControls, normalizePastedFile } from './harness-concurrency.js';
 
 /** Builds the full-viewport Node Harness prompt composer with inline `@` highlights and clipboard paste. */
 export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSubmit, onAbort, onSlashCommand }) {
@@ -106,15 +100,18 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   });
 
   const submitBtn = mk('button', 'btn btn-primary', 'Send ⚡', { type: 'submit', disabled: true }, { flexShrink: '0', minHeight: '42px', padding: '0 16px' });
+  const concCtrl = buildStreamingConcurrencyControls({ mk, onFollowupSubmit: (cMode) => triggerSubmit(cMode) });
   editorBox.append(backdrop, textarea);
   inputWrap.append(palette.el, editorBox);
-  bottomRow.append(inputWrap, submitBtn);
+  bottomRow.append(inputWrap, concCtrl.modeSel, concCtrl.followupBtn, submitBtn);
 
   const syncStreaming = () => {
     const streaming = Boolean(isStreamingRef?.current);
+    const hasContent = textarea.value.trim().length > 0 || attachments.length > 0;
     submitBtn.className = streaming ? 'btn btn-danger' : 'btn btn-primary';
     submitBtn.textContent = streaming ? 'Stop ⏹' : 'Send ⚡';
-    submitBtn.disabled = streaming ? false : (textarea.value.trim().length === 0 && attachments.length === 0);
+    submitBtn.disabled = streaming ? false : !hasContent;
+    concCtrl.sync(streaming, hasContent);
   };
   const resetInputs = () => {
     textarea.value = ''; autoGrow(); palette.hide();
@@ -156,8 +153,8 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     void addLocalFiles(files, true);
   });
 
-  const triggerSubmit = () => {
-    if (isStreamingRef?.current) { void onAbort?.(); return; }
+  const triggerSubmit = (concurrencyMode) => {
+    if (isStreamingRef?.current && !concurrencyMode) { void onAbort?.(); return; }
     const rawPrompt = textarea.value.trim();
     if (!rawPrompt && !attachments.length) return;
     const prompt = rawPrompt || 'Analyze the attached image(s)/file(s).';
@@ -171,7 +168,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     const rawStr = confIn.value.trim(), rawConf = rawStr === '' ? undefined : Number(rawStr);
     const confidencePct = rawConf !== undefined && Number.isFinite(rawConf) ? Math.min(100, Math.max(0, rawConf)) : undefined;
     const mentions = collectSubmitMentions(prompt, { filesSet, foldersSet, skillsSet, mcpSet });
-    void onSubmit?.({ prompt, ...(confidencePct !== undefined ? { confidencePct } : {}), thinkingLevel: thinkSel.value || 'auto', ...mentions, attachments: [...attachments] });
+    void onSubmit?.({ prompt, ...(concurrencyMode ? { concurrencyMode } : {}), ...(confidencePct !== undefined ? { confidencePct } : {}), thinkingLevel: thinkSel.value || 'auto', ...mentions, attachments: [...attachments] });
   };
 
   const onTextUpdate = () => { clearTimeout(blurTimer); autoGrow(); syncStreaming(); palette.refresh(); persistDraft(); };
@@ -184,7 +181,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     if (palette.handleKeyDown(ev)) return;
     const enterMode = ctx?.state?.settings?.composerSendKey === 'enter';
     const isSend = enterMode ? (ev.key === 'Enter' && !ev.shiftKey) : ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter');
-    if (isSend && !isStreamingRef?.current) { ev.preventDefault(); triggerSubmit(); }
+    if (isSend) { ev.preventDefault(); triggerSubmit(isStreamingRef?.current ? concCtrl.getMode() : undefined); }
   });
   form.addEventListener('submit', (ev) => { ev.preventDefault(); triggerSubmit(); });
 
