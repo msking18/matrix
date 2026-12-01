@@ -71,3 +71,5 @@ export type { WorkflowCommandOptions } from './commands/workflow-proxy.cmd.ts';
 
 export { runCliFromProcess } from './bin.ts';
 export type { CliIo } from './bin.ts';
+export { runMatrixDaemonCommand } from './commands/daemon-lifecycle.cmd.ts';
+export type { DaemonCommandOptions } from './commands/daemon-lifecycle.cmd.ts';

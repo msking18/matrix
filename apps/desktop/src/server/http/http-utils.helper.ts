@@ -62,6 +62,8 @@ export function isProtectedApiPath(pathname: string): boolean {
     pathname === '/api/ipc'
     || pathname === '/api/events'
     || pathname === '/api/attachments'
+    || pathname === '/api/daemon'
+    || pathname.startsWith('/api/daemon/')
     || pathname.startsWith('/api/turns/')
     || pathname.startsWith('/api/nodes/')
     || pathname === '/api/provenance'

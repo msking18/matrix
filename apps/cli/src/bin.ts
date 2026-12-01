@@ -4,7 +4,7 @@
  * provenance (`blame`/`stats`/`reconcile`), DAG workflow, local proxy, and shell completions.
  */
 
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { FetchLike } from '../../../packages/llm-gateway/src/index.ts';
 import { CLI_HELP, readPipedStdin, runBlameOrStats, stripScopeFlags } from './cli-dispatch.helper.ts';
@@ -12,6 +12,7 @@ import { parseCliArgs } from './commands/cli-args.helper.ts';
 import { runMatrixAgentHeadless } from './commands/agent-run.cmd.ts';
 import { runMatrixAgentRepl } from './commands/agent-repl.cmd.ts';
 import { runMatrixKeysCommand } from './commands/daemon-keys.cmd.ts';
+import { runMatrixDaemonCommand } from './commands/daemon-lifecycle.cmd.ts';
 import { runMatrixConfigCommand, runMatrixMemoryCommand, runMatrixModelsCommand } from './commands/models-config.cmd.ts';
 import { runMatrixImportCommand, runMatrixMcpCommand } from './commands/mcp-import.cmd.ts';
 import {
@@ -93,6 +94,7 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
   if (cmd === 'reconcile') return emit(await runMatrixReconcileCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
   if (cmd === 'proxy') return emit(await runMatrixProxyCommand(rest, { cwd, globalDir, masterPassphrase, onOutput: out }));
   if (cmd === 'env') return emit(await runMatrixProxyCommand(['env', ...rest], { cwd, globalDir, masterPassphrase }));
+  if (cmd === 'daemon') return emit(await runMatrixDaemonCommand(rest, { globalDbPath: globalDir ? join(globalDir, 'global.db') : undefined }));
   if (cmd === 'completion') return emit(runMatrixCompletionCommand(rest));
 
   if (cmd === 'chat' || cmd === 'run' || cmd.startsWith('-')) {

@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildContentSecurityPolicy } from '../../main/security-options.ts';
 import type { DesktopIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import { buildSessionCookieHeader, generateSessionToken, verifyDaemonAuth } from './daemon-auth.helper.ts';
+import { handleDaemonRoute } from './daemon-routes.helper.ts';
 import { guardTurnRoute, isAllowedOrigin, isProtectedApiPath, readJsonBody, sendJson } from './http-utils.helper.ts';
 import { handleDaemonEventsSse, parseSseTopics } from './sse-events-route.ts';
 import { handleNodeEventsSse, handleTurnSseStream } from './sse-turn-route.ts';
@@ -21,6 +22,7 @@ export interface ControlPlaneServerOptions {
   workspaceDir?: string | null; dbPath?: string; host?: string; port?: number; authToken?: string;
   masterPassphrase?: string; enableLiveHardware?: boolean; uiDir?: string; controlPlane?: BootstrappedControlPlane;
   globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean;
+  onShutdownRequested?: () => Promise<void> | void; getDaemonStatus?: () => Record<string, unknown>;
 }
 
 /** Bound loopback network coordinates of a running `ControlPlaneServer`. */
@@ -41,6 +43,7 @@ export class ControlPlaneServer {
   private readonly authToken: string;
   private server: Server | null = null;
   private address: ControlPlaneAddress | null = null;
+  private readonly startedAt = new Date().toISOString();
   private plane: BootstrappedControlPlane | null;
   private ownsPlane: boolean;
 
@@ -112,6 +115,7 @@ export class ControlPlaneServer {
       sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' });
       return;
     }
+    if (handleDaemonRoute(req, res, url, addr.port, { plane, startedAt: this.startedAt, getStatus: this.options.getDaemonStatus, onShutdown: () => (this.options.onShutdownRequested ? this.options.onShutdownRequested() : this.stop()) })) return;
     if (url.pathname === '/api/events') {
       if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { ok: false, error: 'Method not allowed; use GET' }); return; }
       if (!isAllowedOrigin(req, addr.port)) { sendJson(res, 403, { ok: false, error: 'Forbidden cross-origin event stream request' }); return; }
