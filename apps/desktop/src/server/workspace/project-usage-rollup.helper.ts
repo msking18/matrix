@@ -3,7 +3,7 @@
  * FinOps project breakdown aggregation (`apps/desktop`).
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AgentRole, ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
@@ -17,6 +17,17 @@ export interface ProjectUsageGroup {
 }
 
 type SqlRow = Record<string, unknown>;
+interface UsageCacheEntry { stamp: string; usageRows: UsageLedgerRecord[]; }
+const usageCache = new Map<string, UsageCacheEntry>();
+
+function dbStamp(dbPath: string): string | null {
+  try {
+    const s1 = statSync(dbPath);
+    let walTag = '0:0';
+    try { const s2 = statSync(`${dbPath}-wal`); walTag = `${s2.mtimeMs}:${s2.size}`; } catch { /* no wal */ }
+    return `${s1.mtimeMs}:${s1.size}:${walTag}`;
+  } catch { return null; }
+}
 
 function normalizePath(dir: string): string {
   const abs = resolve(dir);
@@ -53,22 +64,25 @@ function mapUsageRow(row: SqlRow): UsageLedgerRecord {
   };
 }
 
-function readWorkspaceUsageRows(workspaceDir: string): UsageLedgerRecord[] {
+function readWorkspaceUsageRows(workspaceDir: string, normKey: string): UsageLedgerRecord[] {
   const dbPath = join(workspaceDir, '.matrix', 'matrix.db');
+  const stamp = dbStamp(dbPath);
+  if (!stamp) { usageCache.delete(normKey); return []; }
+  const cached = usageCache.get(normKey);
+  if (cached && cached.stamp === stamp) return cached.usageRows;
   if (!existsSync(dbPath)) return [];
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
     const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_ledger'").get();
-    if (!hasTable) return [];
-    const rows = db.prepare('SELECT * FROM usage_ledger ORDER BY timestamp ASC, id ASC').all() as SqlRow[];
-    return rows.map(mapUsageRow);
+    if (!hasTable) { usageCache.set(normKey, { stamp, usageRows: [] }); return []; }
+    const rows = (db.prepare('SELECT * FROM usage_ledger ORDER BY timestamp ASC, id ASC').all() as SqlRow[]).map(mapUsageRow);
+    usageCache.set(normKey, { stamp, usageRows: rows });
+    return rows;
   } catch {
     return [];
   } finally {
-    try {
-      db?.close();
-    } catch { /* ignore close error */ }
+    try { db?.close(); } catch { /* ignore close error */ }
   }
 }
 
@@ -78,9 +92,11 @@ function readWorkspaceUsageRows(workspaceDir: string): UsageLedgerRecord[] {
 export function collectRegisteredProjectUsage(
   activeWs: { projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[] } | null,
   registeredWorkspaces: Array<{ workspaceDir: string; workspaceName: string }>,
+  openWsList: Array<{ projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[] }> = [],
 ): ProjectUsageGroup[] {
   const groups: ProjectUsageGroup[] = [];
   const seen = new Set<string>();
+  const openMap = new Map(openWsList.map((w) => [normalizePath(w.workspaceDir), w]));
 
   if (activeWs) {
     const normActive = normalizePath(activeWs.workspaceDir);
@@ -98,10 +114,11 @@ export function collectRegisteredProjectUsage(
     const norm = normalizePath(ws.workspaceDir);
     if (seen.has(norm)) continue;
     seen.add(norm);
-    const usageRows = readWorkspaceUsageRows(ws.workspaceDir);
+    const openHit = openMap.get(norm);
+    const usageRows = openHit ? openHit.usageRows : readWorkspaceUsageRows(ws.workspaceDir, norm);
     if (usageRows.length === 0) continue;
     groups.push({
-      projectId: usageRows[0]!.projectId,
+      projectId: openHit?.projectId ?? usageRows[0]!.projectId,
       projectName: ws.workspaceName || basename(ws.workspaceDir) || usageRows[0]!.projectId,
       workspaceDir: ws.workspaceDir,
       usageRows,

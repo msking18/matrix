@@ -81,14 +81,27 @@ export function createPoolWorktreeHandlers(deps: PoolWorktreeHandlerDeps): PoolW
       const { workspaceId, runtime } = pool.open(dirOrId);
       if (syncOpenedWorkspace) await syncOpenedWorkspace(runtime);
       if (req.clientId?.trim()) pool.attachClient(req.clientId.trim(), workspaceId);
+      const context = await runtime.workspaceService.getContext();
       const workspaces = pool.listOpen();
       const summary = workspaces.find((w) => w.workspaceId === workspaceId);
       return {
         workspaceId,
         workspaceDir: runtime.workspaceDir,
         workspaceName: summary?.workspaceName ?? runtime.workspaceDir,
+        context: context as unknown as Record<string, unknown>,
         workspaces,
       };
+    },
+    'workspace:closePooled': async (req) => {
+      const wsId = req?.workspaceId?.trim();
+      if (!wsId) throw new Error('workspaceId is required for workspace:closePooled.');
+      const summary = pool.listOpen().find((w) => w.workspaceId === wsId);
+      const activeRuns = summary ? summary.activeTurns + summary.activeSubagents + summary.activeBgTasks : 0;
+      if (activeRuns > 0 && !req?.force) {
+        return { closed: false, activeRuns, requiresConfirm: true, workspaces: pool.listOpen() };
+      }
+      const closed = pool.closeWorkspace(wsId);
+      return { closed, activeRuns, workspaces: pool.listOpen() };
     },
     'workspace:listOpen': async () => ({ workspaces: pool.listOpen() }),
     'workspace:getActivity': async (req) => {

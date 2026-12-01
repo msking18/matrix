@@ -16,10 +16,11 @@ import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } f
 import { mountProjectBar } from './components/project-bar.js';
 import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
+import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault'];
-const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
+const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
 
 /** Invokes a typed control-plane IPC channel over `POST /api/ipc` with Bearer/cookie auth. */
 export const invokeIpc = authedInvokeIpc;
@@ -35,14 +36,14 @@ export function showToast(message, kind = 'info') {
 /** Creates the Matrix shell controller bound to the active DOM document. */
 export function createAppController() {
   const state = {
-    activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [],
+    activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [], isPopout: false,
     vcsKind: 'git', recentWorkspaces: [], workspaceFiles: [], workspaceFolders: [], openWorkspaces: [], pendingApprovals: [],
     settings: null, highlightedNodeId: null, hardware: null, finops: null,
     activeProvider: 'gemini', activeModelId: 'gemini-2.5-pro', activeModel: 'Gemini 2.5 Pro', thinkingLevel: 'auto', orchestration: null,
     selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE',
     harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null,
   };
-  let telemetryTimer = null, projectBar = null, chatTabs = null;
+  let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null;
   const els = Object.fromEntries([
     'main-view', 'project-bar', 'hardware-pill', 'spend-ticker', 'spend-bar-fill', 'workspace-badge', 'vcs-badge', 'sidebar-conversations',
     'sidebar-quick-chats', 'sidebar-tasks-list', 'clear-tasks-btn', 'new-quick-chat-btn', 'automations-rail-btn', 'refresh-telemetry-btn', 'workspace-switcher-btn', 'workspace-settings-btn', 'new-conversation-btn',
@@ -123,17 +124,7 @@ export function createAppController() {
     applyWorkspaceContext(wsCtx);
   }, 'Failed to load workspace context');
 
-  const switchWorkspace = (dirOrId, opts = {}) => safe(async () => {
-    const res = await scopedIpc('workspace:openPooled', { workspaceDir: dirOrId }, null);
-    state.workspaceId = res.workspaceId;
-    if (Array.isArray(res.workspaces)) state.openWorkspaces = res.workspaces;
-    applyWorkspaceContext({ workspaceId: res.workspaceId, workspaceDir: res.workspaceDir, workspaceName: res.workspaceName });
-    await Promise.all([loadWorkspaceContext(), loadHealth(), syncPooledActivity(ctx, projectBar)]);
-    if (opts.skipViewSwitch) return;
-    if (opts.nodeId) await openNodeHarness(opts.nodeId);
-    else if (opts.view) await switchView(opts.view);
-    else await switchView(state.activeView === 'harness' ? 'dag' : state.activeView);
-  }, 'Failed to switch workspace');
+  const switchWorkspace = (dirOrId, opts = {}) => safe(() => workspaceNav.switchWorkspace(dirOrId, opts), 'Failed to switch workspace');
 
   const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('impromptu:list', { includeArchived: false }); state.impromptuConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
   const openSettingsDrawer = () => switchView('settings');
@@ -152,14 +143,19 @@ export function createAppController() {
   };
 
   mountWindowControls(); if (els['llm-switcher-mount']) mountLlmSwitcher(els['llm-switcher-mount'], ctx);
+  chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
+  workspaceNav = createWorkspaceNavController({
+    state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
+    syncActivity: () => syncPooledActivity(ctx, projectBar), refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+  });
   projectBar = mountProjectBar(els['project-bar'], {
     state,
     onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir),
     onOpenNew: () => openWorkspaceSwitcherModal(ctx),
     onPopoutWorkspace: (w) => openPopoutWindowForWorkspace(w),
+    onCloseWorkspace: (w) => safe(() => workspaceNav.closeWorkspace(w), 'Failed to close workspace'),
     onShowApprovals: (list) => showCrossProjectApprovalsModal(ctx, list, { onJumpToApproval: (ap) => (ap.workspaceId && ap.workspaceId !== state.workspaceId ? switchWorkspace(ap.workspaceId, { nodeId: ap.nodeId }) : openNodeHarness(ap.nodeId)) }),
   });
-  chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
   mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   for (const btn of railButtons) btn.addEventListener('click', () => void switchView(btn.dataset.view || 'launchpad'));
   for (const [id, fn] of [
@@ -180,8 +176,9 @@ export function createAppController() {
   void initAuthClient().then(async () => {
     openDaemonEventStream(() => { void syncPooledActivity(ctx, projectBar); }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*']);
     const init = parseInitialUrlParams(typeof window !== 'undefined' ? window.location.search : '');
+    state.isPopout = Boolean(init.popout);
     if (init.workspaceId) await switchWorkspace(init.workspaceId, { skipViewSwitch: true });
-    await Promise.all([loadHealth(), loadWorkspaceContext(), refreshQuickChats(), syncPooledActivity(ctx, projectBar)]);
+    await Promise.all([...(init.workspaceId ? [] : [loadHealth(), loadWorkspaceContext()]), refreshQuickChats(), syncPooledActivity(ctx, projectBar)]);
     syncTelemetryInterval();
     if (init.nodeId) await openNodeHarness(init.nodeId);
     else await Promise.all([refreshTopTelemetry(), switchView(init.view || (state.workspaceDir && state.settings?.defaultStartView === 'dag' ? 'dag' : 'launchpad'))]);

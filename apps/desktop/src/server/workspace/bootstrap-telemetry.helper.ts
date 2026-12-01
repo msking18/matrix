@@ -45,6 +45,7 @@ export async function createHardwareSampler(options: {
 export function createFinOpsSummaryHandler(
   runtimeOrGetter: RuntimeResolver,
   globalRegistry: GlobalRegistryService,
+  getOpenRuntimes?: () => WorkspaceRuntime[],
 ): (params: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all'; workspaceId?: string }) => Promise<FinOpsDashboardPayload> {
   const getRuntime = toResolver(runtimeOrGetter);
   return async ({ dateDay, dateMonth, timeframe, scope, workspaceId }) => {
@@ -53,9 +54,13 @@ export function createFinOpsSummaryHandler(
     const nodeTitlesById = runtime.hasWorkspace
       ? Object.fromEntries(runtime.dagRepo.getWorkspaceGraph(runtime.projectId, true).nodes.map((n) => [n.id, n.title]))
       : {};
+    const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace).map((r) => ({
+      projectId: r.projectId, workspaceDir: r.workspaceDir, usageRows: r.usageRepo.listUsageByProject(r.projectId),
+    }));
     const projectUsageGroups = collectRegisteredProjectUsage(
       runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows } : null,
       globalRegistry.listWorkspaces(true).active,
+      openWsList,
     );
     const effectiveScope: 'workspace' | 'all' = !runtime.hasWorkspace || scope === 'all' ? 'all' : 'workspace';
     const usageRows = effectiveScope === 'all' ? projectUsageGroups.flatMap((g) => g.usageRows) : activeUsageRows;

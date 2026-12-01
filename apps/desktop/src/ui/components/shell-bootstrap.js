@@ -11,14 +11,17 @@ const mk = (tag, cls, text, props) => {
   return n;
 };
 
-/** Parses safe pop-out query params (`workspaceId`, `view`, `nodeId`) ignoring secrets. */
+/** Parses safe pop-out query params (`workspaceId`, `view`, `nodeId`, `popout`) ignoring secrets. */
 export function parseInitialUrlParams(search = '') {
   const params = new URLSearchParams(String(search || ''));
   const clean = (k) => {
     const v = params.get(k);
     return v && v.trim() ? v.trim() : null;
   };
-  return { workspaceId: clean('workspaceId'), view: clean('view'), nodeId: clean('nodeId') };
+  return {
+    workspaceId: clean('workspaceId'), view: clean('view'), nodeId: clean('nodeId'),
+    ...(clean('popout') === '1' ? { popout: true } : {}),
+  };
 }
 
 /** Fetches live open workspaces & pending approvals and updates `state` + `projectBar`. */
@@ -43,6 +46,7 @@ export async function openPopoutWindowForWorkspace(ws, opts = {}) {
     ...(ws?.workspaceId ? { workspaceId: ws.workspaceId } : {}),
     view: opts.view || 'dag',
     ...(opts.nodeId ? { nodeId: opts.nodeId } : {}),
+    popout: true,
   };
   if (typeof window !== 'undefined' && typeof window.matrixDesktop?.openPopoutWindow === 'function') {
     await window.matrixDesktop.openPopoutWindow(payload);
@@ -50,7 +54,7 @@ export async function openPopoutWindowForWorkspace(ws, opts = {}) {
   }
   if (typeof window !== 'undefined' && typeof window.open === 'function') {
     const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(payload)) if (v) sp.set(k, String(v));
+    for (const [k, v] of Object.entries(payload)) if (v) sp.set(k, k === 'popout' ? '1' : String(v));
     window.open(`/?${sp.toString()}`, '_blank', 'noopener');
   }
 }

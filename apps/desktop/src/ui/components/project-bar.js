@@ -46,13 +46,17 @@ function countApprovalsByWorkspace(approvals) {
  * Renders open project pills with `●N` active runs, `⚠M` pending approvals,
  * pop-out controls, and a cross-project approval jump button.
  */
-export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPopoutWorkspace, onShowApprovals }) {
+export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPopoutWorkspace, onCloseWorkspace, onShowApprovals }) {
   if (!el) return { render: () => {}, update: () => {}, destroy: () => {} };
   let disposed = false;
 
   const render = () => {
     if (disposed) return;
-    const workspaces = resolveWorkspaces(state);
+    const isPopout = Boolean(state?.isPopout);
+    const allWorkspaces = resolveWorkspaces(state);
+    const workspaces = isPopout
+      ? allWorkspaces.filter((w) => (state?.workspaceId && w.workspaceId === state.workspaceId) || sameDir(w.workspaceDir, state?.workspaceDir)).slice(0, 1)
+      : allWorkspaces;
     const approvals = Array.isArray(state?.pendingApprovals) ? state.pendingApprovals : [];
     const byWs = countApprovalsByWorkspace(approvals);
 
@@ -74,33 +78,40 @@ export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPop
       mainBtn.setAttribute('aria-pressed', String(Boolean(isActive)));
       mainBtn.appendChild(mk('span', 'project-pill-name', w.workspaceName || baseName(w.workspaceDir)));
 
-      if (activeRuns > 0) {
-        const runBadge = mk('span', 'project-pill-run mono', `●${activeRuns}`, { title: `${activeRuns} active run(s)` });
-        mainBtn.appendChild(runBadge);
-      }
-      if (pending > 0) {
-        const warnBadge = mk('span', 'project-pill-warn mono', `⚠${pending}`, { title: `${pending} pending approval(s)` });
-        mainBtn.appendChild(warnBadge);
-      }
-      mainBtn.addEventListener('click', () => { void onSelectWorkspace?.(w); });
+      if (activeRuns > 0) mainBtn.appendChild(mk('span', 'project-pill-run mono', `●${activeRuns}`, { title: `${activeRuns} active run(s)` }));
+      if (pending > 0) mainBtn.appendChild(mk('span', 'project-pill-warn mono', `⚠${pending}`, { title: `${pending} pending approval(s)` }));
+      mainBtn.addEventListener('click', () => { if (!isPopout) void onSelectWorkspace?.(w); });
 
-      const popBtn = mk('button', 'project-pill-popout', '↗', {
-        type: 'button',
-        title: `Pop out ${w.workspaceName || baseName(w.workspaceDir)} into a new window`,
-      });
-      popBtn.setAttribute('aria-label', `Pop out ${w.workspaceName || baseName(w.workspaceDir)}`);
-      popBtn.addEventListener('click', (ev) => { ev.stopPropagation(); void onPopoutWorkspace?.(w); });
+      pill.appendChild(mainBtn);
+      if (isPopout) {
+        pill.appendChild(mk('span', 'project-pill-dedicated mono', 'Dedicated'));
+      } else {
+        const popBtn = mk('button', 'project-pill-popout', '↗', {
+          type: 'button', title: `Pop out ${w.workspaceName || baseName(w.workspaceDir)} into a dedicated window`,
+        });
+        popBtn.setAttribute('aria-label', `Pop out ${w.workspaceName || baseName(w.workspaceDir)}`);
+        popBtn.addEventListener('click', (ev) => { ev.stopPropagation(); void onPopoutWorkspace?.(w); });
+        pill.appendChild(popBtn);
 
-      pill.append(mainBtn, popBtn);
+        if (typeof onCloseWorkspace === 'function') {
+          const closeBtn = mk('button', 'project-pill-close', '×', {
+            type: 'button', title: `Close ${w.workspaceName || baseName(w.workspaceDir)} project tab`,
+          });
+          closeBtn.setAttribute('aria-label', `Close ${w.workspaceName || baseName(w.workspaceDir)}`);
+          closeBtn.addEventListener('click', (ev) => { ev.stopPropagation(); void onCloseWorkspace(w); });
+          pill.appendChild(closeBtn);
+        }
+      }
       pillsWrap.appendChild(pill);
     }
 
-    const addBtn = mk('button', 'btn btn-sm btn-ghost project-bar-add', '+ Project', {
-      type: 'button',
-      title: 'Open or switch project workspace',
-    });
-    addBtn.addEventListener('click', () => { void onOpenNew?.(); });
-    pillsWrap.appendChild(addBtn);
+    if (!isPopout) {
+      const addBtn = mk('button', 'btn btn-sm btn-ghost project-bar-add', '+ Project', {
+        type: 'button', title: 'Open or switch project workspace',
+      });
+      addBtn.addEventListener('click', () => { void onOpenNew?.(); });
+      pillsWrap.appendChild(addBtn);
+    }
 
     const totalPending = approvals.length;
     const apprBtn = mk(

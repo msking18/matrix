@@ -134,7 +134,7 @@ test('createWindowManager injects HttpOnly SameSite=Strict cookie, handles IPC p
   })) as { windowId: number };
   assert.equal(typeof popoutRes.windowId, 'number');
   assert.equal(manager.windows.size, 2);
-  assert.equal(mock.createdWindows[1].loadedUrls[0], 'http://127.0.0.1:4173/?workspaceId=ws-2&view=dag&nodeId=n-9');
+  assert.equal(mock.createdWindows[1].loadedUrls[0], 'http://127.0.0.1:4173/?workspaceId=ws-2&view=dag&nodeId=n-9&popout=1');
 
   mock.createdWindows[1].close();
   assert.equal(manager.windows.size, 1);

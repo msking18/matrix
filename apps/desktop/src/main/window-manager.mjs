@@ -13,9 +13,9 @@ export function buildWindowUrl(baseUrl, opts = {}) {
   if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
     throw new Error(`Refusing non-loopback Electron window URL host "${url.hostname}"`);
   }
-  for (const key of ['workspaceId', 'view', 'nodeId']) {
-    const val = opts && typeof opts[key] === 'string' ? opts[key].trim() : '';
-    if (val) url.searchParams.set(key, val);
+  for (const key of ['workspaceId', 'view', 'nodeId', 'popout']) {
+    const val = opts && opts[key] !== undefined ? String(opts[key]).trim() : '';
+    if (val && val !== 'false' && val !== '0') url.searchParams.set(key, key === 'popout' ? '1' : val);
   }
   return url.toString();
 }

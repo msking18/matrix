@@ -148,7 +148,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
           return { forkedNodeIds: (await rt.dagActions.forkWorktreeArena({ projectId: rt.projectId, parentNodeId: req.parentNodeId, contenders: req.contenders })).forkedNodeIds };
         },
       },
-      getFinOpsSummary: createFinOpsSummaryHandler(resolveRuntime, globalRegistry),
+      getFinOpsSummary: createFinOpsSummaryHandler(resolveRuntime, globalRegistry, () => pool.listOpen().map((w) => pool.get(w.workspaceId)).filter((r): r is WorkspaceRuntime => Boolean(r))),
       getHardwareTelemetry: sampleHardware,
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),
       workbench: createWorkbenchIpcHandlers({

@@ -12,7 +12,11 @@ export type { ChatWorktreeInfo, PendingToolApproval, PooledWorkspaceSummary };
 export interface PoolWorktreeIpcChannelMap {
   'workspace:openPooled': {
     req: { workspaceDir: string; clientId?: string; focus?: boolean };
-    res: { workspaceId: string; workspaceDir: string; workspaceName: string; workspaces: PooledWorkspaceSummary[] };
+    res: { workspaceId: string; workspaceDir: string; workspaceName: string; context?: Record<string, unknown>; workspaces: PooledWorkspaceSummary[] };
+  };
+  'workspace:closePooled': {
+    req: { workspaceId: string; force?: boolean };
+    res: { closed: boolean; activeRuns: number; requiresConfirm?: boolean; workspaces: PooledWorkspaceSummary[] };
   };
   'workspace:listOpen': {
     req: Record<string, never> | undefined;

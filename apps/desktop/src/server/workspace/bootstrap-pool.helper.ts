@@ -53,13 +53,16 @@ export function toWorkspaceRunnerView(
   };
 }
 
-/** Synchronizes global registry metadata, `.ag-memory-mcp`, and cloud pricing backfill on workspace open. */
+const syncedRuntimes = new WeakSet<WorkspaceRuntime>();
+
+/** Synchronizes global registry metadata, `.ag-memory-mcp`, and cloud pricing backfill once per runtime open. */
 export async function syncPooledWorkspace(
   rt: WorkspaceRuntime,
   globalRegistry: GlobalRegistryService,
   opts: { seedDemo?: boolean; agMemoryDataDir?: string },
 ): Promise<void> {
-  if (!rt.hasWorkspace) return;
+  if (!rt.hasWorkspace || syncedRuntimes.has(rt)) return;
+  syncedRuntimes.add(rt);
   const ctx = await rt.workspaceService.getContext();
   globalRegistry.syncWorkspaceOpened(ctx.workspaceDir, ctx.workspaceName, ctx.vcsKind);
   if (!opts.seedDemo && existsSync(rt.workspaceDir) && statSync(rt.workspaceDir).isDirectory()) {

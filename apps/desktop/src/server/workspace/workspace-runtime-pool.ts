@@ -153,6 +153,15 @@ export class WorkspaceRuntimePool {
     return evicted;
   }
 
+  /** Closes and removes a specific workspace from the pool; returns false if not open. */
+  closeWorkspace(workspaceId: string): boolean {
+    const entry = this.entries.get(workspaceId);
+    if (!entry) return false;
+    this.removeEntry(workspaceId, entry);
+    this.publishWorkspaceEvent('workspace.closed', workspaceId, entry.workspaceDir, entry.workspaceName);
+    return true;
+  }
+
   /** Stops the eviction timer and closes all open workspace runtimes. */
   closeAll(): void {
     if (this.evictTimer) { clearInterval(this.evictTimer); this.evictTimer = null; }
