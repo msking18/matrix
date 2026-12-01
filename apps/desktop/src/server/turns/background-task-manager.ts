@@ -1,0 +1,187 @@
+/**
+ * @fileoverview Async sandboxed background task manager for shell commands and sub-agent runs,
+ * with AST command gating, clean-room env, DLP scrubbing, timeouts, AbortSignal, and JSON persistence.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import type { BackgroundTaskFilter, BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
+import {
+  appendTail, buildSanitizedTaskEnv, combineAndScrubOutput, DEFAULT_SHELL_TIMEOUT_MS,
+  evaluateShellGate, loadPersistedTasks, MAX_LIVE_TAIL_CHARS, MAX_RETURN_CHARS,
+  persistTaskRecords, scrubTaskText, sliceTail, terminateChildProcess,
+  type BackgroundTaskOutputResult, type RunShellCommandOptions, type RunShellCommandResult,
+  type StartBackgroundCommandOptions, type StartBackgroundCommandResult,
+} from './background-task-sandbox.helper.ts';
+
+export type {
+  BackgroundTaskOutputResult, RunShellCommandOptions, RunShellCommandResult,
+  StartBackgroundCommandOptions, StartBackgroundCommandResult,
+};
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** Tracks running and historical background shell commands and sub-agent tasks. */
+export class BackgroundTaskManager {
+  private storeFilePath = '';
+  private readonly tasks = new Map<string, BackgroundTaskRecord>();
+  private readonly children = new Map<string, { proc: ChildProcess; markKilled: () => void }>();
+  private readonly listeners = new Set<(tasks: BackgroundTaskRecord[]) => void>();
+
+  /** Subscribes to background task list changes. */
+  onChange(listener: (tasks: BackgroundTaskRecord[]) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private emitChange(): void {
+    if (this.listeners.size === 0) return;
+    const snap = this.list();
+    for (const fn of this.listeners) { try { fn(snap); } catch { /* ignore */ } }
+  }
+
+  /** Sets the JSON persistence path, loads prior history, and reconciles stale running entries. */
+  setStorePath(filePath: string): void {
+    this.storeFilePath = filePath?.trim() ? resolve(filePath) : '';
+    this.tasks.clear();
+    if (!this.storeFilePath) return;
+    const loaded = loadPersistedTasks(this.storeFilePath, new Set(this.children.keys()));
+    for (const rec of loaded) this.tasks.set(rec.id, rec);
+    if (loaded.length > 0) this.persist();
+  }
+
+  private persist(): void { persistTaskRecords(this.storeFilePath, this.tasks.values()); }
+
+  private createShellRecord(taskId: string, opts: { command: string; cwd: string; nodeId?: string }): BackgroundTaskRecord {
+    const rec: BackgroundTaskRecord = {
+      id: taskId, kind: 'shell', command: opts.command, title: opts.command.trim().slice(0, 80) || 'shell',
+      cwd: resolve(opts.cwd), status: 'running', startedAt: new Date().toISOString(), stdoutTail: '', stderrTail: '',
+      ...(opts.nodeId ? { nodeId: opts.nodeId } : {}),
+    };
+    this.tasks.set(taskId, rec);
+    this.emitChange();
+    return rec;
+  }
+
+  /** Executes a sandboxed shell command asynchronously with clean-room env, DLP scrubbing, timeout, and AbortSignal. */
+  runShellCommand(opts: RunShellCommandOptions): Promise<RunShellCommandResult> {
+    const taskId = `task-${randomUUID().slice(0, 12)}`;
+    const gate = evaluateShellGate(opts.command, opts);
+    if (!gate.allowed) {
+      return Promise.resolve({ taskId, ok: false, exitCode: 126, stdout: '', stderr: '', output: '', blockedReason: gate.blockedReason, verdict: gate.verdict });
+    }
+    if (opts.signal?.aborted) {
+      return Promise.resolve({ taskId, ok: false, aborted: true, exitCode: null, stdout: '', stderr: '', output: '' });
+    }
+    const rec = this.createShellRecord(taskId, opts);
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS;
+
+    return new Promise((resolveRun) => {
+      let stdout = '', stderr = '', timedOut = false, aborted = false, killed = false, settled = false;
+      const proc = spawn(opts.command, { cwd: rec.cwd, shell: true, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      if (typeof proc.pid === 'number') rec.pid = proc.pid;
+
+      const terminate = (asKilled: boolean): void => { if (asKilled) killed = true; terminateChildProcess(proc); setTimeout(() => finish(null), 200).unref?.(); };
+      this.children.set(taskId, { proc, markKilled: () => terminate(true) });
+      const onAbort = (): void => { aborted = true; terminate(true); };
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
+      const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; terminate(false); }, timeoutMs) : null;
+      timer?.unref?.();
+
+      proc.stdout?.on('data', (buf: Buffer) => { const s = buf.toString('utf8'); stdout = appendTail(stdout, s, MAX_RETURN_CHARS); rec.stdoutTail = scrubTaskText(appendTail(rec.stdoutTail ?? '', s, MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
+      proc.stderr?.on('data', (buf: Buffer) => { const s = buf.toString('utf8'); stderr = appendTail(stderr, s, MAX_RETURN_CHARS); rec.stderrTail = scrubTaskText(appendTail(rec.stderrTail ?? '', s, MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
+
+      const finish = (exitCode: number | null, errMsg?: string): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', onAbort);
+        this.children.delete(taskId);
+        if (errMsg) stderr = appendTail(stderr, errMsg, MAX_RETURN_CHARS);
+        const scrubbed = combineAndScrubOutput(stdout, stderr, opts.dlpFirewall);
+        rec.stdoutTail = sliceTail(scrubbed.stdout, MAX_LIVE_TAIL_CHARS);
+        rec.stderrTail = sliceTail(scrubbed.stderr, MAX_LIVE_TAIL_CHARS);
+        rec.exitCode = exitCode; rec.endedAt = new Date().toISOString();
+        const ok = exitCode === 0 && !timedOut && !aborted && !killed;
+        rec.status = (killed || aborted) ? 'killed' : (ok ? 'completed' : 'failed');
+        this.persist(); this.emitChange();
+        resolveRun({ taskId, ok, stdout: scrubbed.stdout, stderr: scrubbed.stderr, output: scrubbed.output, exitCode, ...(timedOut ? { timedOut: true } : {}), ...(aborted ? { aborted: true } : {}) });
+      };
+      proc.once('error', (err) => finish(null, err.message));
+      proc.once('close', (code) => finish(code));
+    });
+  }
+
+  /** Starts a non-blocking sandboxed background shell process and returns immediately with its task ID. */
+  startBackgroundCommand(opts: StartBackgroundCommandOptions): StartBackgroundCommandResult {
+    const gate = evaluateShellGate(opts.command, opts);
+    if (!gate.allowed) return { ok: false, blockedReason: gate.blockedReason, verdict: gate.verdict };
+    const taskId = `task-${randomUUID().slice(0, 12)}`;
+    const rec = this.createShellRecord(taskId, opts);
+    let killed = false, settled = false;
+    const proc = spawn(opts.command, { cwd: rec.cwd, shell: true, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    proc.unref?.();
+    if (typeof proc.pid === 'number') rec.pid = proc.pid;
+    this.children.set(taskId, { proc, markKilled: () => { killed = true; terminateChildProcess(proc); setTimeout(() => finalize(null), 200).unref?.(); } });
+
+    proc.stdout?.on('data', (buf: Buffer) => { rec.stdoutTail = scrubTaskText(appendTail(rec.stdoutTail ?? '', buf.toString('utf8'), MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
+    proc.stderr?.on('data', (buf: Buffer) => { rec.stderrTail = scrubTaskText(appendTail(rec.stderrTail ?? '', buf.toString('utf8'), MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
+    const finalize = (exitCode: number | null, errMsg?: string): void => {
+      if (settled) return;
+      settled = true;
+      this.children.delete(taskId);
+      if (errMsg) rec.stderrTail = scrubTaskText(appendTail(rec.stderrTail ?? '', errMsg, MAX_LIVE_TAIL_CHARS), opts.dlpFirewall);
+      rec.exitCode = exitCode; rec.endedAt = new Date().toISOString();
+      rec.status = killed ? 'killed' : (exitCode === 0 ? 'completed' : 'failed');
+      this.persist(); this.emitChange();
+    };
+    proc.once('error', (err) => finalize(null, err.message));
+    proc.once('close', (code) => finalize(code));
+    return { ok: true, taskId, status: 'running', command: opts.command, cwd: rec.cwd };
+  }
+
+  /** Returns task metadata and bounded trailing `stdout`/`stderr` output for `taskId`. */
+  getTaskOutput(taskId: string, tailChars = 4000): BackgroundTaskOutputResult | null {
+    const rec = this.tasks.get(taskId);
+    if (!rec) return null;
+    return {
+      id: rec.id, status: rec.status, command: rec.command, cwd: rec.cwd, exitCode: rec.exitCode ?? null,
+      startedAt: rec.startedAt, ...(rec.endedAt ? { completedAt: rec.endedAt } : {}),
+      stdout: sliceTail(rec.stdoutTail ?? '', tailChars), stderr: sliceTail(rec.stderrTail ?? '', tailChars),
+    };
+  }
+
+  /** Records an externally managed (e.g. sub-agent) task entry in history. */
+  recordCompletedTask(entry: Omit<BackgroundTaskRecord, 'id'> & { id?: string }): BackgroundTaskRecord {
+    const rec: BackgroundTaskRecord = { ...clone(entry), id: entry.id?.trim() || `task-${randomUUID().slice(0, 12)}` };
+    this.tasks.set(rec.id, rec); this.persist(); this.emitChange();
+    return clone(rec);
+  }
+
+  /** Lists tracked tasks newest-first, optionally filtered by status, kind, or nodeId. */
+  list(filter?: BackgroundTaskFilter): BackgroundTaskRecord[] {
+    return [...this.tasks.values()]
+      .filter((t) => (!filter?.status || t.status === filter.status) && (!filter?.kind || t.kind === filter.kind) && (!filter?.nodeId || t.nodeId === filter.nodeId))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).map(clone);
+  }
+
+  /** Fetches a single tracked task by ID. */
+  get(taskId: string): BackgroundTaskRecord | null { const t = this.tasks.get(taskId); return t ? clone(t) : null; }
+
+  /** Terminates a running background task by ID. */
+  kill(taskId: string): boolean { const active = this.children.get(taskId); if (!active) return false; active.markKilled(); return true; }
+
+  /** Removes terminal tasks (all non-running, or those matching `status`). */
+  clear(status?: BackgroundTaskStatus): number {
+    let cleared = 0;
+    for (const [id, rec] of this.tasks) {
+      if (rec.status === 'running' || (status && rec.status !== status)) continue;
+      this.tasks.delete(id); cleared++;
+    }
+    if (cleared > 0) { this.persist(); this.emitChange(); }
+    return cleared;
+  }
+
+  /** Terminates all currently running background shell tasks. */
+  killAll(): number { let count = 0; for (const a of this.children.values()) { a.markKilled(); count++; } return count; }
+}

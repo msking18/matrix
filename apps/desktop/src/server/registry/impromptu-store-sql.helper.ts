@@ -1,0 +1,98 @@
+/**
+ * @fileoverview DDL, idempotent column migrations, and row mappers for `ImpromptuStore`.
+ */
+
+import type { DatabaseSync } from 'node:sqlite';
+import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
+import type {
+  ImpromptuConversationView, PersistedTurnView, TurnStreamEvent, TurnStreamEventType,
+} from '../../ipc/harness-contracts.ts';
+
+export type SqlRow = Record<string, unknown>;
+export type SqlVal = string | number | null;
+
+export const IMPROMPTU_DDL = `
+CREATE TABLE IF NOT EXISTS impromptu_conversations (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL, model_id TEXT NOT NULL,
+  total_cost_usd REAL NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0,
+  total_input_tokens INTEGER NOT NULL DEFAULT 0, total_output_tokens INTEGER NOT NULL DEFAULT 0,
+  total_input_cost_usd REAL NOT NULL DEFAULT 0, total_output_cost_usd REAL NOT NULL DEFAULT 0,
+  archived_at TEXT, promoted_workspace_dir TEXT,
+  promoted_node_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS impromptu_turns (
+  id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES impromptu_conversations(id) ON DELETE CASCADE,
+  turn_index INTEGER NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, provider TEXT NOT NULL, model_id TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '', reasoning_text TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', skills_json TEXT NOT NULL DEFAULT '[]',
+  mcp_tools_json TEXT NOT NULL DEFAULT '[]',
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+  input_cost_usd REAL NOT NULL DEFAULT 0, output_cost_usd REAL NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_impromptu_turns_conv ON impromptu_turns(conversation_id, turn_index, created_at);
+CREATE TABLE IF NOT EXISTS impromptu_events (
+  id TEXT PRIMARY KEY, turn_id TEXT NOT NULL REFERENCES impromptu_turns(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL, event_type TEXT NOT NULL, tool_name TEXT, payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_impromptu_events_turn ON impromptu_events(turn_id, seq);`;
+
+const IMPROMPTU_COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
+  ['impromptu_turns', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_turns', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_turns', 'input_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['impromptu_turns', 'output_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'total_input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'total_output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'total_input_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'total_output_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'working_dir', 'TEXT'],
+  ['impromptu_conversations', 'approved_caps_json', "TEXT NOT NULL DEFAULT '[]'"],
+];
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+export function initImpromptuSchema(db: DatabaseSync): void {
+  db.exec(IMPROMPTU_DDL);
+  for (const [table, col, def] of IMPROMPTU_COLUMN_MIGRATIONS) {
+    ensureColumn(db, table, col, def);
+  }
+}
+
+export const parseJson = <T>(raw: unknown, fb: string): T => JSON.parse((raw as string | null) ?? fb) as T;
+
+export const mapConv = (r: SqlRow): ImpromptuConversationView => ({
+  id: String(r.id), title: String(r.title), provider: r.provider as ProviderId, modelId: String(r.model_id),
+  totalCostUsd: Number(r.total_cost_usd ?? 0), totalTokens: Number(r.total_tokens ?? 0),
+  totalInputTokens: Number(r.total_input_tokens ?? 0), totalOutputTokens: Number(r.total_output_tokens ?? 0),
+  totalInputCostUsd: Number(r.total_input_cost_usd ?? 0), totalOutputCostUsd: Number(r.total_output_cost_usd ?? 0),
+  archivedAt: (r.archived_at as string | null) ?? null,
+  workingDir: (r.working_dir as string | null) ?? null,
+  approvedCapabilities: parseJson<string[]>(r.approved_caps_json, '[]'),
+  promotedWorkspaceDir: (r.promoted_workspace_dir as string | null) ?? null,
+  promotedNodeId: (r.promoted_node_id as string | null) ?? null,
+  createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+});
+
+export const mapEvt = (r: SqlRow): TurnStreamEvent => ({
+  runId: String(r.turn_id), turnId: String(r.turn_id), seq: Number(r.seq),
+  eventType: r.event_type as TurnStreamEventType,
+  ...(r.tool_name != null ? { toolName: String(r.tool_name) } : {}),
+  payload: parseJson<Record<string, unknown>>(r.payload_json, '{}'), createdAt: String(r.created_at),
+});
+
+export const mapTurn = (r: SqlRow): PersistedTurnView => ({
+  id: String(r.id), turnIndex: Number(r.turn_index), role: r.role as PersistedTurnView['role'],
+  status: String(r.status), provider: r.provider as ProviderId, modelId: String(r.model_id),
+  content: String(r.content), ...(r.reasoning_text != null ? { reasoningText: String(r.reasoning_text) } : {}),
+  attachments: parseJson<PersistedTurnView['attachments']>(r.attachments_json, '[]'),
+  skills: parseJson<string[]>(r.skills_json, '[]'), mcpTools: parseJson<string[]>(r.mcp_tools_json, '[]'),
+  inputTokens: Number(r.input_tokens ?? 0), outputTokens: Number(r.output_tokens ?? 0),
+  inputCostUsd: Number(r.input_cost_usd ?? 0), outputCostUsd: Number(r.output_cost_usd ?? 0),
+  costUsd: Number(r.cost_usd ?? 0), totalTokens: Number(r.total_tokens ?? 0),
+  createdAt: String(r.created_at), ...(r.completed_at != null ? { completedAt: String(r.completed_at) } : {}),
+});

@@ -1,0 +1,75 @@
+/**
+ * @fileoverview Contained workspace file reader for `workspace:readFile` IPC previews (`apps/desktop`).
+ */
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import type { WorkspaceReadFileResult } from '../../ipc/harness-contracts.ts';
+
+const MAX_BYTES = 512 * 1024;
+const MAX_LINES = 2500;
+const IGNORED_SEGMENTS = new Set(['.git', 'node_modules', '.matrix']);
+
+/**
+ * Safely reads a UTF-8 text file contained within `workspaceDir`, enforcing canonical
+ * symlink containment, vault protection checks, binary detection, and size/line caps.
+ */
+export function readContainedWorkspaceFile(workspaceDir: string, rawFilePath: string): WorkspaceReadFileResult {
+  if (!workspaceDir?.trim()) throw new Error('No active project workspace is open');
+  if (!rawFilePath?.trim()) throw new Error('filePath is required');
+  if (workspaceDir.includes('\0') || rawFilePath.includes('\0')) {
+    throw new Error('Invalid null byte in file path');
+  }
+
+  const root = resolve(workspaceDir);
+  const realRoot = realpathSync(root);
+  const abs = resolve(root, rawFilePath.trim());
+  const rel = relative(root, abs);
+  if (rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error('Access denied: path escapes workspace root');
+  }
+  if (!existsSync(abs)) throw new Error(`File not found: ${rawFilePath}`);
+  if (!statSync(abs).isFile()) throw new Error(`Path is not a file: ${rawFilePath}`);
+
+  const realTarget = realpathSync(abs);
+  const realRel = relative(realRoot, realTarget);
+  if (realRel.startsWith('..') || isAbsolute(realRel)) {
+    throw new Error('Access denied: symlink escapes workspace root');
+  }
+  if (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked) {
+    throw new Error('Access denied for protected path');
+  }
+  const segments = realRel.split(sep).filter(Boolean);
+  if (segments.some((seg) => IGNORED_SEGMENTS.has(seg))) {
+    throw new Error('Access denied for ignored directory');
+  }
+  const base = basename(realTarget).toLowerCase();
+  if (base === '.env' || base.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(base)) {
+    throw new Error('Access denied for protected path');
+  }
+
+  const buf = readFileSync(realTarget);
+  const sizeBytes = buf.byteLength;
+  if (buf.subarray(0, Math.min(8192, buf.length)).includes(0)) {
+    throw new Error('Cannot preview binary file');
+  }
+
+  let truncated = sizeBytes > MAX_BYTES;
+  const bounded = truncated ? buf.subarray(0, MAX_BYTES) : buf;
+  let content = bounded.toString('utf8');
+  const lines = content.split(/\r?\n/);
+  let lineCount = lines.length;
+  if (lineCount > MAX_LINES) {
+    content = lines.slice(0, MAX_LINES).join('\n');
+    lineCount = MAX_LINES;
+    truncated = true;
+  }
+
+  return {
+    filePath: realRel.split(sep).join('/'),
+    content,
+    lineCount,
+    sizeBytes,
+    truncated,
+  };
+}

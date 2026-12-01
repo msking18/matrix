@@ -1,0 +1,141 @@
+/**
+ * @fileoverview Pure thinking/reasoning configuration mappers for all 5 LLM gateway providers.
+ */
+
+import type { LLMChatRequest, ThinkingLevel } from '../../../shared-types/src/index.ts';
+import type { LocalRuntimeId } from './local-runtime-probes.ts';
+
+const LEVEL_BUDGETS: Record<'low' | 'medium' | 'high', number> = {
+  low: 2048,
+  medium: 8192,
+  high: 24576,
+};
+
+function isEffortLevel(level?: ThinkingLevel): level is 'low' | 'medium' | 'high' {
+  return level === 'low' || level === 'medium' || level === 'high';
+}
+
+function budgetToEffort(budget: number): 'low' | 'medium' | 'high' {
+  if (budget <= 2048) return 'low';
+  if (budget <= 8192) return 'medium';
+  return 'high';
+}
+
+/** Resolves a normalized `ThinkingLevel` + optional legacy budget into a token budget. */
+export function resolveThinkingBudget(
+  level?: ThinkingLevel,
+  explicitBudget?: number,
+): number | null | undefined {
+  if (level === 'off') return 0;
+  if (isEffortLevel(level)) return LEVEL_BUDGETS[level];
+  return explicitBudget;
+}
+
+const OPENAI_REASONING_MODEL_RE = /^(o1|o3|o4|gpt-5)/i;
+
+/** Applies Anthropic `/messages` thinking & max_tokens/temperature rules to `payload`. */
+export function applyAnthropicThinking(
+  payload: Record<string, unknown>,
+  request: LLMChatRequest,
+): void {
+  const budget = resolveThinkingBudget(request.thinkingLevel, request.thinkingBudgetTokens);
+  if (budget === 0) {
+    delete payload.thinking;
+    return;
+  }
+  if (typeof budget === 'number' && budget > 0) {
+    payload.thinking = { type: 'enabled', budget_tokens: budget };
+    delete payload.temperature;
+    payload.max_tokens = Math.max(request.maxOutputTokens ?? 4096, budget + 1024);
+  }
+}
+
+/** Applies OpenAI `reasoning_effort` rules to `payload` and strips `temperature` on reasoning models. */
+export function applyOpenAIThinking(
+  payload: Record<string, unknown>,
+  request: LLMChatRequest,
+): void {
+  if (OPENAI_REASONING_MODEL_RE.test(request.modelId)) {
+    delete payload.temperature;
+  }
+  if (isEffortLevel(request.thinkingLevel)) {
+    payload.reasoning_effort = request.thinkingLevel;
+    delete payload.temperature;
+    return;
+  }
+  if (request.thinkingLevel === 'off') return;
+  const budget = request.thinkingBudgetTokens;
+  if (typeof budget === 'number' && budget > 0) {
+    payload.reasoning_effort = budgetToEffort(budget);
+    delete payload.temperature;
+  }
+}
+
+/** Applies Gemini `@google/genai` `thinkingConfig` (level for 3/4, budget for 2.5) to `genConfig`. */
+export function applyGeminiThinking(
+  genConfig: Record<string, unknown>,
+  modelId: string,
+  request: LLMChatRequest,
+): void {
+  const level = request.thinkingLevel;
+  const budget = resolveThinkingBudget(level, request.thinkingBudgetTokens);
+  if (level === 'off' || budget === 0) {
+    const offBudget = /gemini-2\.5-pro/i.test(modelId) ? 128 : 0;
+    genConfig.thinkingConfig = { thinkingBudget: offBudget, includeThoughts: false };
+    return;
+  }
+  if (isEffortLevel(level)) {
+    genConfig.thinkingConfig = /gemini-[34]/i.test(modelId)
+      ? { thinkingLevel: level, includeThoughts: true }
+      : { thinkingBudget: LEVEL_BUDGETS[level], includeThoughts: true };
+    return;
+  }
+  if (typeof budget === 'number' && budget > 0) {
+    genConfig.thinkingConfig = { thinkingBudget: budget, includeThoughts: true };
+    return;
+  }
+  if ((!level || level === 'auto') && /(?:gemini-(?:2\.5|3|4)|thinking|deep-research)/i.test(modelId) && !/-tts\b|embedding/i.test(modelId)) {
+    genConfig.thinkingConfig = { includeThoughts: true };
+  }
+}
+
+/** Applies OpenRouter `reasoning` object rules to `payload`. */
+export function applyOpenRouterThinking(
+  payload: Record<string, unknown>,
+  request: LLMChatRequest,
+): void {
+  const level = request.thinkingLevel;
+  const budget = request.thinkingBudgetTokens;
+  if (level === 'off' || (level !== 'low' && level !== 'medium' && level !== 'high' && budget === 0)) {
+    payload.reasoning = { enabled: false };
+    return;
+  }
+  if (isEffortLevel(level)) {
+    payload.reasoning = { effort: level };
+    return;
+  }
+  if (typeof budget === 'number' && budget > 0) {
+    payload.reasoning = { max_tokens: budget };
+  }
+}
+
+/** Applies local runtime thinking (`think` for Ollama, `reasoning_effort` for OpenAI-compat). */
+export function applyLocalThinking(
+  payload: Record<string, unknown>,
+  runtime: LocalRuntimeId,
+  modelId: string,
+  request: LLMChatRequest,
+): void {
+  const level = request.thinkingLevel;
+  if (runtime === 'ollama') {
+    if (level === 'off') {
+      payload.think = false;
+    } else if (isEffortLevel(level)) {
+      payload.think = /gpt-oss/i.test(modelId) ? level : true;
+    }
+    return;
+  }
+  if (isEffortLevel(level)) {
+    payload.reasoning_effort = level;
+  }
+}

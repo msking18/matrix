@@ -1,0 +1,10 @@
+/**
+ * @fileoverview Barrel exports for all shared Matrix TypeScript types and interfaces.
+ */
+
+export type * from './provider.types.ts';
+export type * from './vault.types.ts';
+export type * from './dag.types.ts';
+export type * from './provenance.types.ts';
+export type * from './hardware.types.ts';
+export type * from './stream.types.ts';

@@ -1,0 +1,82 @@
+/**
+ * @fileoverview IPC handler factory for per-workspace settings (`workspace:*Settings`)
+ * and inline tool approval resolution (`orchestrator:resolveToolApproval`).
+ */
+import type { WorkspaceSettingsIpcChannelMap } from '../../ipc/workspace-settings-contracts.ts';
+import type { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import { listWorkspaceSubdirs } from '../workspace/workspace-scope.helper.ts';
+import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
+
+/** Dependencies injected into {@link createWorkspaceSettingsHandlers}. */
+export interface WorkspaceSettingsHandlerDeps {
+  getRuntime: () => WorkspaceRuntime;
+  approvalBroker: ToolApprovalBroker;
+}
+
+type TypedHandlers = {
+  [K in keyof WorkspaceSettingsIpcChannelMap]: (req: WorkspaceSettingsIpcChannelMap[K]['req']) => Promise<WorkspaceSettingsIpcChannelMap[K]['res']>;
+};
+
+/** Builds typed IPC handlers for workspace settings CRUD and inline tool approvals. */
+export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDeps): TypedHandlers {
+  const { getRuntime, approvalBroker } = deps;
+  const snapshot = () => {
+    const rt = getRuntime();
+    if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+    return {
+      workspaceDir: rt.workspaceDir,
+      settingsPath: rt.workspaceSettingsStore.getSettingsPath(),
+      settings: rt.workspaceSettingsStore.getSettings(),
+      availableSubdirs: listWorkspaceSubdirs(rt.workspaceDir, 2),
+    };
+  };
+
+  return {
+    'workspace:getSettings': async () => snapshot(),
+    'workspace:updateSettings': async (req) => {
+      const rt = getRuntime();
+      if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+      rt.workspaceSettingsStore.updateSettings(req ?? {});
+      return snapshot();
+    },
+    'workspace:resetSettings': async () => {
+      const rt = getRuntime();
+      if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+      rt.workspaceSettingsStore.resetSettings();
+      return snapshot();
+    },
+    'orchestrator:resolveToolApproval': async (req) => {
+      const info = approvalBroker.resolveApproval(req.approvalId, {
+        approved: Boolean(req.approved),
+        alwaysAllow: Boolean(req.alwaysAllow),
+        workingDir: req.workingDir,
+        reason: req.reason,
+      });
+      if (info && info.mode !== 'impromptu' && req.approved && req.alwaysAllow) {
+        const rt = getRuntime();
+        if (rt.hasWorkspace) {
+          if (info.permissionScope === 'workspace') {
+            rt.workspaceSettingsStore.updateSettings({ permissions: { fileRead: 'allow', fileWrite: 'allow' } });
+          } else if (info.permissionScope === 'external_folder') {
+            const folder = (req.workingDir || info.folderPath || info.workingDir || '').trim();
+            if (folder) {
+              try {
+                const cur = rt.workspaceSettingsStore.getSettings().folders.externalFolders;
+                rt.workspaceSettingsStore.updateSettings({ folders: { externalFolders: [...cur, folder] } });
+              } catch { /* folder may not exist yet prior to write_file */ }
+            }
+          } else {
+            rt.workspaceSettingsStore.updateSettings({ permissions: { [info.capability]: 'allow' } });
+          }
+        }
+      }
+      return {
+        resolved: info !== null,
+        approvalId: req.approvalId,
+        approved: Boolean(req.approved),
+        ...(req.alwaysAllow ? { alwaysAllow: true } : {}),
+        ...(req.workingDir ? { workingDir: req.workingDir } : {}),
+      };
+    },
+  };
+}

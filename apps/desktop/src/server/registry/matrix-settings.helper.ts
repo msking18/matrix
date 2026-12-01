@@ -1,0 +1,145 @@
+/**
+ * @fileoverview Matrix user preferences schema, defaults, deep-clone, and validated
+ * patch-merge helpers shared by global and per-project settings stores.
+ */
+import type { ModelPricing } from '../../../../../packages/metering/src/index.ts';
+import type { ImportedGraphMode, ProviderId, ThinkingLevel } from '../../../../../packages/shared-types/src/index.ts';
+import { cloneCustomPricingCatalog, mergeCustomPricingPatch } from './pricing-override-settings.helper.ts';
+
+/** Default provider and model routing configured per core agent execution role. */
+export type AgentRoleRouting = Record<'planner' | 'coder' | 'reviewer', { provider: ProviderId; modelId: string }>;
+/** Model + thinking configuration for orchestrator, sub-agent, or role overrides. */
+export interface RoleModelConfig { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel; }
+/** Multi-agent orchestration routing and bounded sub-agent delegation limits. */
+export interface OrchestrationSettings {
+  orchestrator: RoleModelConfig; subAgent: RoleModelConfig;
+  roleOverrides: Partial<Record<'planner' | 'coder' | 'reviewer', RoleModelConfig>>;
+  maxSubAgentDepth: number; maxSubAgentSteps: number;
+}
+/** Local inference endpoint URLs for self-hosted model runtimes. */
+export interface LocalRuntimeUrls { ollama: string; 'lm-studio': string; 'llama-cpp': string; vllm: string; }
+
+/** Complete Matrix user preferences spanning Models, Harness, Hardware/FinOps, UI, and Shortcuts. */
+export interface MatrixSettings {
+  defaultRoles: AgentRoleRouting; defaultTemperature: number; maxOutputTokens: number; autoFallbackEnabled: boolean;
+  localRuntimeUrls: LocalRuntimeUrls; sandboxMode: 'TIER1_KERNEL' | 'TIER2_CONTAINER'; maxAgentSteps: number;
+  approvedShellPrefixes: string[]; preTurnCheckpointsEnabled: boolean; worktreeAutoCleanup: boolean; zeroRetentionMode: boolean;
+  confidenceGateEnabled: boolean; confidenceThresholdPct: number; threeStrikeEnabled: boolean; planRigidityEnabled: boolean;
+  maxVramThresholdPct: number; vramOverflowAction: 'QUEUE' | 'UNLOAD_IDLE' | 'CLOUD_FLASH'; minGpuResidencyPct: number;
+  telemetryPollIntervalMs: number; dailyBudgetUsd: number; monthlyBudgetUsd: number; budgetWarningPct: number;
+  localProxyPort: number; localProxyEnabled: boolean; defaultStartView: 'launchpad' | 'dag';
+  uiDensity: 'cozy' | 'compact'; glassIntensity: 'high' | 'reduced' | 'solid'; fontSizePx: number;
+  composerSendKey: 'ctrl-enter' | 'enter'; defaultProjectsDir: string; agMemoryAutoHydrate: boolean;
+  importedGraphMode: ImportedGraphMode;
+  shortcuts: Record<string, string>; modelThinkingDefaults: Record<string, ThinkingLevel>;
+  customPricingCatalog?: Record<string, ModelPricing>; orchestration: OrchestrationSettings;
+}
+
+/** Deep-partial sparse override representation used for per-project settings overrides. */
+export type MatrixSettingsPatch = Partial<Omit<MatrixSettings, 'defaultRoles' | 'localRuntimeUrls' | 'shortcuts' | 'modelThinkingDefaults' | 'customPricingCatalog' | 'orchestration'>> & {
+  defaultRoles?: Partial<AgentRoleRouting>; localRuntimeUrls?: Partial<LocalRuntimeUrls>; shortcuts?: Record<string, string>;
+  modelThinkingDefaults?: Record<string, ThinkingLevel>; customPricingCatalog?: Record<string, ModelPricing | null>;
+  orchestration?: Partial<Omit<OrchestrationSettings, 'orchestrator' | 'subAgent' | 'roleOverrides'>> & {
+    orchestrator?: Partial<RoleModelConfig>; subAgent?: Partial<RoleModelConfig>;
+    roleOverrides?: Partial<Record<'planner' | 'coder' | 'reviewer', Partial<RoleModelConfig>>>;
+  };
+};
+
+export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
+  defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-pro' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
+  defaultTemperature: 0.2, maxOutputTokens: 8192, autoFallbackEnabled: true,
+  localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:8080', vllm: 'http://127.0.0.1:8000' },
+  sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 25,
+  approvedShellPrefixes: ['git status', 'git diff', 'git log', 'node --version', 'npm test', 'npm run check:modularity', 'ls', 'dir', 'pwd'],
+  preTurnCheckpointsEnabled: true, worktreeAutoCleanup: false, zeroRetentionMode: false,
+  confidenceGateEnabled: true, confidenceThresholdPct: 95, threeStrikeEnabled: true, planRigidityEnabled: true,
+  maxVramThresholdPct: 85, vramOverflowAction: 'CLOUD_FLASH', minGpuResidencyPct: 80,
+  telemetryPollIntervalMs: 10000, dailyBudgetUsd: 10, monthlyBudgetUsd: 100, budgetWarningPct: 80,
+  localProxyPort: 11435, localProxyEnabled: true, defaultStartView: 'launchpad',
+  uiDensity: 'cozy', glassIntensity: 'high', fontSizePx: 13, composerSendKey: 'ctrl-enter',
+  defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable',
+  shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
+  modelThinkingDefaults: {}, customPricingCatalog: {},
+  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-pro', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6 },
+};
+
+const ROLES = ['planner', 'coder', 'reviewer'] as const;
+const URL_KEYS = ['ollama', 'lm-studio', 'llama-cpp', 'vllm'] as const;
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
+const BOOL_KEYS = ['autoFallbackEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'confidenceGateEnabled', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'agMemoryAutoHydrate'] as const;
+const NUM_BOUNDS: ReadonlyArray<[keyof MatrixSettings, number, number]> = [
+  ['defaultTemperature', 0, 2], ['maxOutputTokens', 256, 131072], ['maxAgentSteps', 1, 100], ['confidenceThresholdPct', 50, 100],
+  ['maxVramThresholdPct', 10, 100], ['minGpuResidencyPct', 20, 100], ['telemetryPollIntervalMs', 1000, 120000], ['dailyBudgetUsd', 0, 100000],
+  ['monthlyBudgetUsd', 0, 1000000], ['budgetWarningPct', 10, 100], ['localProxyPort', 1024, 65535], ['fontSizePx', 11, 18],
+];
+const ENUM_SETS: ReadonlyArray<[keyof MatrixSettings, ReadonlyArray<string>]> = [
+  ['sandboxMode', ['TIER1_KERNEL', 'TIER2_CONTAINER']], ['vramOverflowAction', ['QUEUE', 'UNLOAD_IDLE', 'CLOUD_FLASH']],
+  ['defaultStartView', ['launchpad', 'dag']], ['uiDensity', ['cozy', 'compact']],
+  ['glassIntensity', ['high', 'reduced', 'solid']], ['composerSendKey', ['ctrl-enter', 'enter']],
+  ['importedGraphMode', ['read-only', 'forkable']],
+];
+
+/** Deep-clones a `MatrixSettings` object. */
+export function cloneMatrixSettings(s: MatrixSettings): MatrixSettings {
+  const roleOverrides: OrchestrationSettings['roleOverrides'] = {};
+  for (const r of ROLES) if (s.orchestration.roleOverrides[r]) roleOverrides[r] = { ...s.orchestration.roleOverrides[r]! };
+  return {
+    ...s, defaultRoles: { planner: { ...s.defaultRoles.planner }, coder: { ...s.defaultRoles.coder }, reviewer: { ...s.defaultRoles.reviewer } },
+    localRuntimeUrls: { ...s.localRuntimeUrls }, approvedShellPrefixes: [...s.approvedShellPrefixes],
+    shortcuts: { ...s.shortcuts }, modelThinkingDefaults: { ...s.modelThinkingDefaults },
+    customPricingCatalog: cloneCustomPricingCatalog(s.customPricingCatalog),
+    orchestration: { orchestrator: { ...s.orchestration.orchestrator }, subAgent: { ...s.orchestration.subAgent }, roleOverrides, maxSubAgentDepth: s.orchestration.maxSubAgentDepth, maxSubAgentSteps: s.orchestration.maxSubAgentSteps },
+  };
+}
+
+function mergeRoleCfg(base: RoleModelConfig, patch: unknown): RoleModelConfig {
+  if (!patch || typeof patch !== 'object') return base;
+  const p = patch as Partial<RoleModelConfig>, next = { ...base };
+  if (typeof p.provider === 'string' && p.provider) next.provider = p.provider as ProviderId;
+  if (typeof p.modelId === 'string' && p.modelId.trim()) next.modelId = p.modelId.trim();
+  if (typeof p.thinkingLevel === 'string' && THINKING_LEVELS.has(p.thinkingLevel as ThinkingLevel)) next.thinkingLevel = p.thinkingLevel as ThinkingLevel;
+  return next;
+}
+
+/** Validates and applies a partial settings patch onto `base`, returning a cloned `MatrixSettings`. */
+export function applySettingsPatch(base: MatrixSettings, patch: Record<string, unknown>, strict: boolean): MatrixSettings {
+  const next = cloneMatrixSettings(base), nextRec = next as unknown as Record<string, unknown>;
+  if (patch.defaultRoles && typeof patch.defaultRoles === 'object') {
+    const rp = patch.defaultRoles as Partial<AgentRoleRouting>;
+    for (const r of ROLES) {
+      const e = rp[r];
+      if (e && typeof e === 'object') {
+        if (typeof e.provider === 'string' && e.provider) next.defaultRoles[r].provider = e.provider as ProviderId;
+        if (typeof e.modelId === 'string' && e.modelId.trim()) next.defaultRoles[r].modelId = e.modelId.trim();
+      }
+    }
+  }
+  if (patch.localRuntimeUrls && typeof patch.localRuntimeUrls === 'object') {
+    const up = patch.localRuntimeUrls as Partial<LocalRuntimeUrls>;
+    for (const k of URL_KEYS) if (typeof up[k] === 'string' && up[k]!.trim()) next.localRuntimeUrls[k] = up[k]!.trim().replace(/\/+$/, '');
+  }
+  for (const [key, min, max] of NUM_BOUNDS) {
+    const v = patch[key as string];
+    if (v === undefined) continue;
+    if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) nextRec[key as string] = v;
+    else if (strict) throw new Error(`${String(key)} must be between ${min} and ${max}`);
+  }
+  for (const key of BOOL_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key] as boolean;
+  for (const [key, allowed] of ENUM_SETS) if (typeof patch[key as string] === 'string' && allowed.includes(patch[key as string] as string)) nextRec[key as string] = patch[key as string];
+  if (typeof patch.defaultProjectsDir === 'string') next.defaultProjectsDir = patch.defaultProjectsDir.trim();
+  if (Array.isArray(patch.approvedShellPrefixes)) next.approvedShellPrefixes = patch.approvedShellPrefixes.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map((p) => p.trim());
+  if (patch.shortcuts && typeof patch.shortcuts === 'object') for (const [k, v] of Object.entries(patch.shortcuts as Record<string, unknown>)) if (typeof v === 'string' && v.trim()) next.shortcuts[k] = v.trim();
+  if (patch.modelThinkingDefaults && typeof patch.modelThinkingDefaults === 'object') for (const [k, v] of Object.entries(patch.modelThinkingDefaults as Record<string, unknown>)) if (k.trim() && typeof v === 'string' && THINKING_LEVELS.has(v as ThinkingLevel)) next.modelThinkingDefaults[k.trim()] = v as ThinkingLevel;
+  if (patch.customPricingCatalog) next.customPricingCatalog = mergeCustomPricingPatch(next.customPricingCatalog ?? {}, patch.customPricingCatalog, strict);
+  if (patch.orchestration && typeof patch.orchestration === 'object') {
+    const op = patch.orchestration as Record<string, unknown>;
+    if (op.orchestrator) next.orchestration.orchestrator = mergeRoleCfg(next.orchestration.orchestrator, op.orchestrator);
+    if (op.subAgent) next.orchestration.subAgent = mergeRoleCfg(next.orchestration.subAgent, op.subAgent);
+    if (op.roleOverrides && typeof op.roleOverrides === 'object') for (const r of ROLES) if ((op.roleOverrides as Record<string, unknown>)[r] && typeof (op.roleOverrides as Record<string, unknown>)[r] === 'object') next.orchestration.roleOverrides[r] = mergeRoleCfg(next.orchestration.roleOverrides[r] ?? { ...next.defaultRoles[r], thinkingLevel: 'auto' }, (op.roleOverrides as Record<string, unknown>)[r]);
+    if (typeof op.maxSubAgentDepth === 'number' && Number.isFinite(op.maxSubAgentDepth) && op.maxSubAgentDepth >= 0 && op.maxSubAgentDepth <= 3) next.orchestration.maxSubAgentDepth = Math.round(op.maxSubAgentDepth);
+    else if (op.maxSubAgentDepth !== undefined && strict) throw new Error('maxSubAgentDepth must be between 0 and 3');
+    if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 32) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
+    else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 32');
+  }
+  return next;
+}

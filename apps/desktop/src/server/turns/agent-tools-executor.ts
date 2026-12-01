@@ -1,0 +1,173 @@
+/**
+ * @fileoverview Mode-scoped agent tool executor (`project` vs permission-gated `impromptu`),
+ * scoped workspace/external containment, permission gating, fail-closed snapshots, and DLP scrubbing.
+ */
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { NormalizedToolCall, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
+import type { DagRepository, ProvenanceRepository, TurnsRepository } from '../../../../../packages/storage/src/index.ts';
+import { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
+import type { HarnessAttachmentInput } from '../../ipc/harness-contracts.ts';
+import { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
+import { SkillsManagerService } from '../customizations/skills-manager-service.ts';
+import type { TurnExecutionService } from './turn-execution-service.ts';
+import { getModeToolDefinitions, VALID_MEMORY_CATEGORIES } from './agent-tools-defs.ts';
+import { buildBoundedMemoryJson, buildCompactCapabilitiesJson, capShellJsonOutput, capSkillBody } from './tool-output-budget.helper.ts';
+import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
+import { mapToolToCapability, type ToolCapability } from './tool-approval-broker.ts';
+import { execImpromptuShellCommand } from './impromptu-workspace.helper.ts';
+import type { BackgroundTaskManager } from './background-task-manager.ts';
+import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspectAttachment, runMoveFile, runMultiEdit, runScopedWriteOrEdit, type FileSnapshotEntry } from './tool-snapshot.helper.ts';
+import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
+import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
+import { runReadParentContext } from './agent-tools-handoff.helper.ts';
+import { formatCapabilitiesMcpServers, runCallMcpTool, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
+import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
+
+export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
+
+type ToolExecRes = { output: string; diffText?: string; editedFile?: string; provEvent?: ToolProvEvent };
+const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecContext, fn: () => ToolExecRes): Promise<ToolExecRes> => {
+  const paths = [...new Set(rawPaths.map((p) => p.trim()).filter(Boolean))].sort();
+  const exec = () => {
+    const res = fn();
+    if (ctx.mode === 'project' && ctx.provRepo && ctx.projectId && ctx.nodeId && res.provEvent) {
+      applyToolProvEvent({ ...ctx, workspaceDir: wsDir }, res.provEvent);
+    }
+    return res;
+  };
+  if (paths.length === 0) return exec();
+  if (paths.length === 1) return withFileProvenanceLock(wsDir, paths[0]!, exec);
+  return withFileProvenanceLock(wsDir, paths[0]!, () => withFileProvenanceLock(wsDir, paths[1]!, exec));
+};
+
+/** Execution context injected into {@link executeAgentTool}. */
+export interface ToolExecContext {
+  mode: 'project' | 'impromptu'; workspaceDir?: string; projectId?: string; nodeId?: string;
+  turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
+  memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
+  turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
+  dagRepo?: DagRepository; turnsRepo?: TurnsRepository;
+  scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService;
+  mcpRegistry?: McpToolRegistryLike;
+  workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
+  backgroundTaskManager?: BackgroundTaskManager;
+  onBrowserEvent?: (payload: Record<string, unknown>) => void;
+  authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
+  signal?: AbortSignal; checkpointedShell?: Set<string>;
+  spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
+}
+
+const IMPROMPTU_PROJECT_ONLY = new Set([
+  'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent',
+  'start_background_command', 'check_background_task', 'kill_background_task',
+  'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end', 'read_parent_context',
+]);
+const DEFAULT_DLP = new DlpSecretFirewall();
+
+/** Executes a single mode-scoped agent tool call with containment, permissions, snapshots, and DLP scrubbing. */
+export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string }> {
+  const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;
+  const scrub = (res: { output: string; diffText?: string; editedFile?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}) });
+  if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
+  if (ctx.mode === 'impromptu' && IMPROMPTU_PROJECT_ONLY.has(call.name)) throw new Error(`Tool "${call.name}" denied in Impromptu mode (requires a project workspace).`);
+
+  let approvedElevation = false, authWorkingDir: string | undefined, extraExt: string | undefined;
+  const cap = mapToolToCapability(call.name), liveWs = ctx.getWorkspaceSettings?.() ?? ctx.workspaceSettings;
+  if (cap && ctx.mode === 'impromptu') {
+    if (!ctx.authorizeTool) throw new Error('Tool denied in Impromptu mode: explicit user approval is required.');
+    const auth = await ctx.authorizeTool(cap, call);
+    if (!auth.allowed) throw new Error(auth.reason || `Tool "${call.name}" (${cap}) denied in Impromptu mode.`);
+    approvedElevation = Boolean(auth.approvedElevation); authWorkingDir = auth.workingDir;
+  } else if (cap && ctx.authorizeTool) {
+    const auth = await ctx.authorizeTool(cap, call);
+    if (!auth.allowed) throw new Error(auth.reason || `Tool "${call.name}" (${cap}) denied by workspace settings.`);
+    approvedElevation = Boolean(auth.approvedElevation); extraExt = auth.extraExternalFolder;
+  } else if (cap && liveWs?.permissions?.[cap] === 'deny') {
+    throw new Error(`Permission denied: "${cap}" is disabled in Workspace Settings.`);
+  }
+  const effectiveWsDir = authWorkingDir ? resolve(authWorkingDir) : (ctx.workspaceDir ? resolve(ctx.workspaceDir) : '');
+  if (ctx.mode === 'impromptu' && effectiveWsDir && cap) mkdirSync(effectiveWsDir, { recursive: true });
+  const wsDir = ctx.mode === 'impromptu' ? effectiveWsDir : (ctx.workspaceDir ? resolve(ctx.workspaceDir) : '');
+  const scanner = ctx.scanner ?? new CustomizationsScanner(wsDir || process.cwd()), skillsMgr = ctx.skillsManager ?? new SkillsManagerService(wsDir || process.cwd());
+  const baseFolders = ctx.mode === 'impromptu' ? undefined : liveWs?.folders;
+  const folders = extraExt && baseFolders ? { ...baseFolders, externalFolders: [...baseFolders.externalFolders, extraExt] } : extraExt ? { includedSubdirs: [], excludedSubdirs: [], externalFolders: [extraExt] } : baseFolders;
+
+  if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
+  if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
+  if (call.name === 'load_skill') {
+    const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();
+    const match = list.find((s) => s.name.toLowerCase() === q) ?? list.find((s) => s.name.toLowerCase().includes(q));
+    if (!match) throw new Error(`Skill "${args.name ?? ''}" not found.`);
+    if (ctx.mode === 'project' && match.enabled === false) throw new Error(`Skill "${match.name}" is disabled in Workspace Settings.`);
+    const loaded = skillsMgr.readSkill({ skillPath: match.skillPath });
+    return scrub({ output: capSkillBody(`# Skill: ${loaded.name} (${loaded.source})\n${loaded.description}\n\n${loaded.body}`) });
+  }
+  if (call.name === 'list_capabilities') {
+    const skills = scanner.scanSkills().filter((s) => ctx.mode !== 'project' || s.enabled !== false).map((s) => ({ name: s.name, description: s.description, source: s.source }));
+    const mcpServers = formatCapabilitiesMcpServers(ctx.mcpRegistry, ctx.mode, liveWs);
+    return scrub({ output: buildCompactCapabilitiesJson({ mode: ctx.mode, tools: getModeToolDefinitions(ctx.mode).map((t) => t.name), skills, mcpServers, query: typeof args.query === 'string' ? args.query : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }) });
+  }
+  if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
+  if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
+  if (call.name === 'read_mcp_resource') return scrub({ output: await runReadMcpResource({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  if (call.name === 'search_memory') {
+    const rawCat = typeof args.category === 'string' ? args.category.trim() : '', validCat = rawCat && VALID_MEMORY_CATEGORIES.has(rawCat) ? rawCat : undefined;
+    const baseQuery = typeof args.query === 'string' ? args.query.trim() : '', effectiveQuery = !validCat && rawCat ? (baseQuery ? `${baseQuery} ${rawCat}` : rawCat) : (baseQuery || undefined);
+    const res = scanner.searchAllMemory({ scope: ctx.mode === 'impromptu' ? 'global' : 'all', query: effectiveQuery, category: validCat, limit: typeof args.limit === 'number' ? args.limit : undefined });
+    const summaryNodes = res.projectNodes.length > 0 ? res.projectNodes : (res.projectInitialized ? scanner.searchAllMemory({ scope: 'project', category: 'architecture', limit: 8 }).projectNodes : []);
+    const projectSummary = summaryNodes.slice(0, 8).map((n) => ({ id: n.id, slug: n.slug, title: n.title ?? n.slug, summary: typeof n.summary === 'string' ? n.summary.slice(0, 200) : typeof n.content === 'string' ? n.content.slice(0, 200) : '' }));
+    return scrub({ output: buildBoundedMemoryJson({ projectInitialized: res.projectInitialized, globalAvailable: res.globalAvailable, hasQuery: Boolean(effectiveQuery), projectSummary, projectNodes: res.projectNodes, globalNodes: res.globalNodes, deadEnds: res.deadEnds }) });
+  }
+  if (call.name === 'spawn_subagent') { if (!ctx.spawnSubagent) throw new Error('spawn_subagent unavailable in this context.'); return scrub({ output: JSON.stringify(await ctx.spawnSubagent(args)) }); }
+  if (call.name === 'check_subagent' || call.name === 'cancel_subagent' || call.name === 'revert_subagent') {
+    if (!ctx.subagentOps) throw new Error(`${call.name} unavailable in this context.`);
+    const op = call.name === 'check_subagent' ? 'check' : call.name === 'cancel_subagent' ? 'cancel' : 'revert';
+    return scrub({ output: JSON.stringify(await ctx.subagentOps[op](args)) });
+  }
+  if (!wsDir) throw new Error(`Workspace directory required for tool "${call.name}".`);
+  const fsParams = { mode: ctx.mode, wsDir, checkpointId: ctx.checkpointId, args, folders, provRepo: ctx.provRepo, projectId: ctx.projectId, nodeId: ctx.nodeId, turnId: ctx.turnId, provider: ctx.provider, modelId: ctx.modelId, apiKeyId: ctx.apiKeyId, memoryNodeIds: ctx.memoryNodeIds };
+  if (call.name === 'read_file') return scrub(runReadFile(fsParams));
+  if (call.name === 'list_files') return scrub(runListFiles(fsParams));
+  if (call.name === 'search_files') return scrub(runSearchFiles(fsParams));
+  if (call.name === 'write_file' || call.name === 'edit_file') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? args.path ?? '')], ctx, () => runScopedWriteOrEdit({ toolName: call.name, ...fsParams })));
+  if (call.name === 'multi_edit') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? '')], ctx, () => runMultiEdit(fsParams)));
+  if (call.name === 'move_file') return scrub(await runLockedFileOp(wsDir, [String(args.sourcePath ?? ''), String(args.destinationPath ?? '')], ctx, () => runMoveFile(fsParams)));
+  if (call.name === 'delete_file') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? '')], ctx, () => runDeleteFile(fsParams)));
+  if (call.name === 'run_shell') {
+    const command = String(args.command ?? '');
+    const timeoutMs = typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? Math.floor(args.timeoutMs) : undefined;
+    if (ctx.mode === 'impromptu') return scrub({ output: capShellJsonOutput(JSON.stringify(execImpromptuShellCommand({ cwd: wsDir, command, bypassSandbox: approvedElevation, dlpFirewall: dlp }))) });
+    ensureShellCheckpoint(wsDir, ctx.checkpointId, ctx.checkpointedShell);
+    const beforeIndex = ctx.provRepo && ctx.projectId && ctx.nodeId ? captureWorkspaceFileIndex(wsDir, folders) : null;
+    const reconcileShell = async () => {
+      if (!beforeIndex || !ctx.provRepo || !ctx.projectId || !ctx.nodeId) return;
+      try {
+        await reconcilePostShellChanges({
+          provRepo: ctx.provRepo, workspaceDir: wsDir, projectId: ctx.projectId,
+          nodeId: ctx.nodeId, turnId: ctx.turnId ?? 'turn-shell', beforeIndex, foldersConfig: folders,
+          author: { provider: ctx.provider ?? null, requestedModelId: ctx.modelId ?? null, modelId: ctx.modelId ?? null, apiKeyId: ctx.apiKeyId ?? null, memoryNodeIds: ctx.memoryNodeIds ?? [] },
+        });
+      } catch { /* best-effort provenance reconciliation */ }
+    };
+    if (ctx.backgroundTaskManager) {
+      let shRes;
+      try { shRes = await ctx.backgroundTaskManager.runShellCommand({ command, cwd: wsDir, nodeId: ctx.nodeId, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}), bypassSandbox: approvedElevation, dlpFirewall: dlp } as Parameters<BackgroundTaskManager['runShellCommand']>[0]); }
+      finally { await reconcileShell(); }
+      return scrub({ output: capShellJsonOutput(JSON.stringify({ command, cwd: wsDir, ...shRes })) });
+    }
+    if (!ctx.turnService) throw new Error('run_shell unavailable: turnService not configured.');
+    let sbRes;
+    try { sbRes = ctx.turnService.execSandboxCommand({ command, bypassSandbox: approvedElevation }); }
+    finally { await reconcileShell(); }
+    return scrub({ output: capShellJsonOutput(JSON.stringify(sbRes)) });
+  }
+  const extraRes = await executeExtraProjectTool({
+    toolName: call.name, wsDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
+    approvedElevation, dlpFirewall: dlp, dataRoot: scanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, args,
+  });
+  if (extraRes) return scrub(extraRes);
+  throw new Error(`Unknown tool "${call.name}".`);
+}

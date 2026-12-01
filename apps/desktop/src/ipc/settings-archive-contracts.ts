@@ -1,0 +1,59 @@
+/**
+ * @fileoverview Typed IPC channel contracts for Global+Project Settings, Archive/Delete
+ * lifecycle (Conversations, Features, Impromptu, Workspaces), File Search, Stack Detection,
+ * and Context Compaction.
+ */
+import type {
+  ArchivedDagItems, NodeArchiveResult, NodeDeleteResult,
+} from '../../../../packages/storage/src/index.ts';
+import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
+import type { ProviderId } from '../../../../packages/shared-types/src/index.ts';
+import type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig } from '../server/registry/global-settings-store.ts';
+
+export type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
+
+/** Snapshot of global defaults, sparse project overrides, and resolved effective settings. */
+export interface EffectiveSettingsPayload {
+  global: MatrixSettings;
+  projectOverrides: MatrixSettingsPatch;
+  effective: MatrixSettings;
+}
+
+/** Result returned after compacting a conversation node transcript into a handoff packet. */
+export interface CompactNodeResult {
+  nodeId: string;
+  handoffMarkdown: string;
+  compactedTurns: number;
+}
+
+/** Extended IPC channel definitions for Settings, Archive/Remove, Search, and Compaction. */
+export interface SettingsArchiveIpcChannelMap {
+  'settings:getEffective': { req: undefined; res: EffectiveSettingsPayload };
+  'settings:updateGlobal': { req: MatrixSettingsPatch; res: EffectiveSettingsPayload };
+  'settings:updateProjectOverrides': { req: MatrixSettingsPatch; res: EffectiveSettingsPayload };
+  'settings:resetProjectOverrides': { req: undefined; res: EffectiveSettingsPayload };
+  'impromptu:delete': { req: { conversationId: string }; res: { conversationId: string; deleted: boolean } };
+  'workspace:remove': {
+    req: { workspaceDir: string; deleteWorktrees?: boolean };
+    res: { workspaceDir: string; removed: boolean; removedWorktrees: number };
+  };
+  'conversation:setArchived': {
+    req: { nodeId: string; archived: boolean; cascade?: boolean };
+    res: NodeArchiveResult;
+  };
+  'conversation:deleteNode': {
+    req: { nodeId: string; cascade?: boolean };
+    res: NodeDeleteResult;
+  };
+  'conversation:listArchived': { req: undefined; res: ArchivedDagItems };
+  'conversation:compactNode': { req: { nodeId: string }; res: CompactNodeResult };
+  'workspace:searchFiles': {
+    req: { query?: string; limit?: number; includeFolders?: boolean } | undefined;
+    res: { files: string[]; folders?: string[] };
+  };
+  'workspace:detectStack': { req: { dirPath?: string } | undefined; res: { dirPath: string; tags: string[] } };
+  'finops:updateModelPricing': {
+    req: { provider: ProviderId; modelId: string; pricing: Partial<ModelPricing> | null; recalculateExisting?: boolean };
+    res: { updatedCount: number; effectivePricing: ModelPricing; settings: EffectiveSettingsPayload };
+  };
+}

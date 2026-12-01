@@ -1,0 +1,124 @@
+/**
+ * @fileoverview Typed IPC handlers for MCP registry CRUD, live inspection,
+ * per-tool enable/disable toggles, and DLP-scrubbed tool/resource/prompt execution.
+ */
+import type { WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
+import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
+import { makeMcpToolKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
+import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer } from '../customizations/browser-preview.helper.ts';
+import { closeServerInAllPools } from '../customizations/mcp-session-pool.helper.ts';
+
+/** MCP IPC channels exposed by {@link createMcpIpcHandlers}. */
+export type McpIpcChannels =
+  | 'mcp:upsertServer' | 'mcp:deleteServer' | 'mcp:probeTools' | 'mcp:inspectServer'
+  | 'mcp:setToolEnabled' | 'mcp:callTool' | 'mcp:readResource' | 'mcp:getPrompt'
+  | 'browser:getState' | 'browser:refreshFrame' | 'browser:setHeadless' | 'browser:popOut';
+
+type McpTypedHandlers = {
+  [K in McpIpcChannels]: (req: WorkbenchIpcChannelMap[K]['req']) => Promise<WorkbenchIpcChannelMap[K]['res']>;
+};
+
+const getWs = (rt: WorkspaceRuntime): WorkspaceSettings | undefined => (rt.hasWorkspace ? rt.workspaceSettingsStore.getSettings() : undefined);
+
+/** Builds typed IPC handlers for all `mcp:*` control-plane channels. */
+export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime }): McpTypedHandlers {
+  const { getRuntime } = deps;
+  const execOpts = (rt: WorkspaceRuntime, serverId: string, timeoutMs?: number) => {
+    const ws = getWs(rt);
+    return {
+      timeoutMs, dlpFirewall: rt.dlpFirewall,
+      trustedWorkspaceServers: ws?.trustedWorkspaceMcpServers,
+      workspaceTrusted: Boolean(ws?.trustedWorkspaceMcpServers?.includes(serverId)),
+    };
+  };
+
+  return {
+    'mcp:upsertServer': async (req) => {
+      const rt = getRuntime(), saved = rt.mcpRegistry.upsertServer(req);
+      if (req.enabled === true && rt.hasWorkspace) {
+        const ws = rt.workspaceSettingsStore.getSettings();
+        if (ws.disabledMcpServers.includes(req.serverId)) {
+          rt.workspaceSettingsStore.updateSettings({ disabledMcpServers: ws.disabledMcpServers.filter((id) => id !== req.serverId) });
+        }
+      }
+      return rt.mcpRegistry.getServer(req.serverId, getWs(rt)) ?? saved;
+    },
+    'mcp:deleteServer': async (req) => getRuntime().mcpRegistry.deleteServer(req),
+    'mcp:probeTools': async (req) => {
+      const rt = getRuntime();
+      return rt.mcpRegistry.probeServerTools({ ...req, trustedWorkspaceServers: getWs(rt)?.trustedWorkspaceMcpServers });
+    },
+    'mcp:inspectServer': async (req) => {
+      const rt = getRuntime();
+      if (req.trustWorkspaceServer === true && rt.hasWorkspace) {
+        const ws = rt.workspaceSettingsStore.getSettings();
+        const trusted = new Set(ws.trustedWorkspaceMcpServers ?? []);
+        if (!trusted.has(req.serverId)) {
+          trusted.add(req.serverId);
+          rt.workspaceSettingsStore.updateSettings({ trustedWorkspaceMcpServers: [...trusted] });
+        }
+      }
+      const ws = getWs(rt);
+      return rt.mcpRegistry.inspectServer(req.serverId, {
+        timeoutMs: req.timeoutMs, trustWorkspaceServer: req.trustWorkspaceServer,
+        trustedWorkspaceServers: ws?.trustedWorkspaceMcpServers, workspaceOverlay: ws,
+      });
+    },
+    'mcp:setToolEnabled': async (req) => {
+      const rt = getRuntime(), key = makeMcpToolKey(req.serverId, req.toolName);
+      if (req.scope === 'global') {
+        rt.mcpRegistry.setToolEnabled(req.serverId, req.toolName, req.enabled, 'global');
+        if (req.enabled && rt.hasWorkspace) {
+          const ws = rt.workspaceSettingsStore.getSettings();
+          if (ws.disabledMcpTools.includes(key)) {
+            rt.workspaceSettingsStore.updateSettings({ disabledMcpTools: ws.disabledMcpTools.filter((k) => k !== key) });
+          }
+        }
+      } else if (rt.hasWorkspace) {
+        const ws = rt.workspaceSettingsStore.getSettings(), next = new Set(ws.disabledMcpTools ?? []);
+        if (req.enabled) next.delete(key); else next.add(key);
+        rt.workspaceSettingsStore.updateSettings({ disabledMcpTools: [...next] });
+        if (req.enabled || req.scope === 'workspace') rt.mcpRegistry.setToolEnabled(req.serverId, req.toolName, req.enabled, req.scope);
+      } else {
+        rt.mcpRegistry.setToolEnabled(req.serverId, req.toolName, req.enabled, req.scope);
+      }
+      const updated = rt.mcpRegistry.getServer(req.serverId, getWs(rt));
+      if (!updated) throw new Error(`Unknown MCP server "${req.serverId}".`);
+      return updated;
+    },
+    'mcp:callTool': async (req) => {
+      const rt = getRuntime();
+      return rt.mcpRegistry.callTool(req.serverId, req.toolName, req.arguments ?? {}, { ...execOpts(rt, req.serverId, req.timeoutMs), reapprove: req.reapprove });
+    },
+    'mcp:readResource': async (req) => {
+      const rt = getRuntime();
+      return rt.mcpRegistry.readResource(req.serverId, req.uri, execOpts(rt, req.serverId, req.timeoutMs));
+    },
+    'mcp:getPrompt': async (req) => {
+      const rt = getRuntime();
+      return rt.mcpRegistry.getPrompt(req.serverId, req.name, req.arguments, execOpts(rt, req.serverId, req.timeoutMs));
+    },
+    'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
+    'browser:refreshFrame': async (req) => {
+      const rt = getRuntime();
+      const st = browserPreviewStore.getState();
+      const sid = req?.serverId || st.serverId || rt.mcpRegistry.listCatalog().find((s) => isBrowserMcpServer(s.serverId))?.serverId;
+      if (!sid) return st as unknown as Record<string, unknown>;
+      const cap = await captureBrowserScreenshot((tn, a) => rt.mcpRegistry.callTool(sid, tn, a, execOpts(rt, sid, 10_000)), st.pageId);
+      return browserPreviewStore.setActionDone(sid, { frameDataUrl: cap.frameDataUrl, pageId: cap.pageId, error: cap.frameDataUrl ? null : 'No screenshot frame returned' }) as unknown as Record<string, unknown>;
+    },
+    'browser:setHeadless': async (req) => {
+      const rt = getRuntime();
+      const next = browserPreviewStore.setHeadless(Boolean(req?.headless));
+      const sid = req?.serverId || next.serverId || rt.mcpRegistry.listCatalog().find((s) => isBrowserMcpServer(s.serverId))?.serverId;
+      if (sid) closeServerInAllPools(sid);
+      return next as unknown as Record<string, unknown>;
+    },
+    'browser:popOut': async (req) => {
+      const url = (req?.url || browserPreviewStore.getState().currentUrl || '').trim();
+      if (!/^https?:\/\//i.test(url)) return { ok: false };
+      try { const { shell } = await import('electron'); await shell.openExternal(url); return { ok: true, url }; }
+      catch { return { ok: true, url }; }
+    },
+  };
+}

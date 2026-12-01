@@ -1,0 +1,163 @@
+<!-- @fileoverview Matrix Warm Obsidian Glass desktop control-plane shell HTML with strict CSP-safe static assets. -->
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Matrix Control Plane</title>
+    <link rel="stylesheet" href="/styles/theme.css" />
+    <link rel="stylesheet" href="/styles/components.css" />
+    <link rel="stylesheet" href="/styles/workbench.css" />
+    <link rel="stylesheet" href="/styles/views.css" />
+    <link rel="stylesheet" href="/styles/harness.css" />
+    <link rel="stylesheet" href="/styles/harness-panes.css" />
+    <link rel="stylesheet" href="/styles/harness-nav.css" />
+    <link rel="stylesheet" href="/styles/settings-palette.css" />
+    <link rel="stylesheet" href="./styles/switcher.css" />
+  </head>
+  <body>
+    <div class="app-frame">
+      <header class="os-chrome">
+        <div class="os-chrome-left">
+          <div class="os-build-pill"><span class="pulse-dot" aria-hidden="true"></span><span>matrix-desktop</span></div>
+        </div>
+        <div class="os-chrome-mid">Matrix Control Plane — Autonomous Orchestrator</div>
+        <div class="os-chrome-right mono">
+          <span id="os-latency">LATENCY: --</span><span aria-hidden="true">•</span>
+          <span id="os-engine-status" class="badge" style="padding:1px 6px;border-radius:4px;font-size:10px;">ENGINE: CHECKING</span>
+          <div class="win-controls" id="win-controls" hidden>
+            <button class="win-ctrl-btn" id="win-min-btn" type="button" title="Minimize" aria-label="Minimize window">&#x2500;</button>
+            <button class="win-ctrl-btn" id="win-max-btn" type="button" title="Restore / Maximize" aria-label="Toggle maximize window">&#x2750;</button>
+            <button class="win-ctrl-btn win-ctrl-close" id="win-close-btn" type="button" title="Close" aria-label="Close window">&#x2715;</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <aside id="sidebar-rail" class="rail" aria-label="Workspace Navigation">
+          <div class="rail-brand-block">
+            <div class="rail-brand-row">
+              <div class="rail-brand-left">
+                <div class="rail-emblem" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                  <span class="rail-emblem-dot"></span>
+                </div>
+                <div class="rail-hide-collapsed">
+                  <div style="font-weight:600;font-size:12.5px;display:flex;align-items:center;gap:5px;color:var(--text-primary);">
+                    <span>Matrix</span>
+                  </div>
+                  <div style="font-size:10px;color:var(--text-muted);">Control Plane</div>
+                </div>
+              </div>
+              <button id="cmdk-btn" type="button" class="cmdk-btn rail-hide-collapsed" title="Open Command Palette (Ctrl+K)">⌘K</button>
+            </div>
+            <div class="ws-switcher-row rail-hide-collapsed">
+              <button id="workspace-switcher-btn" type="button" class="workspace-btn" title="Switch Workspace / Project">
+                <span id="workspace-badge" class="mono">workspace</span>
+                <span id="vcs-badge" class="badge mono">git</span>
+              </button>
+              <button id="workspace-settings-btn" type="button" class="btn btn-sm btn-ghost ws-gear-btn" title="Workspace Settings (Permissions, Folders, Rules &amp; Skills)" aria-label="Workspace Settings">⚙</button>
+            </div>
+          </div>
+
+          <div class="rail-scroll">
+            <div>
+              <div class="rail-section-label rail-hide-collapsed"><span>Perspectives</span><span>NAV</span></div>
+              <nav class="rail-nav-list" aria-label="Workspace Perspectives">
+                <button type="button" class="rail-btn is-active" data-view="launchpad" aria-label="Projects &amp; Launchpad (Ctrl+0)">
+                  <span class="rail-btn-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.8 5.41a2 2 0 0 1-1.27 1.27l-5.41 1.8 1.8-5.41a2 2 0 0 1 1.27-1.27z"/></svg><span class="rail-label rail-hide-collapsed">Projects &amp; Launchpad</span></span>
+                  <span class="rail-key rail-hide-collapsed">^0</span>
+                </button>
+                <button type="button" class="rail-btn" data-view="dag" aria-label="Conversation Graph (Ctrl+1)">
+                  <span class="rail-btn-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg><span class="rail-label rail-hide-collapsed">Conversation Graph</span></span>
+                  <span class="rail-key rail-hide-collapsed">^1</span>
+                </button>
+                <button type="button" class="rail-btn" data-view="provenance" aria-label="Code Provenance (Ctrl+2)">
+                  <span class="rail-btn-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg><span class="rail-label rail-hide-collapsed">Code Provenance</span></span>
+                  <span class="rail-key rail-hide-collapsed">^2</span>
+                </button>
+                <button type="button" class="rail-btn" data-view="finops" aria-label="FinOps &amp; Hardware (Ctrl+3)">
+                  <span class="rail-btn-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg><span class="rail-label rail-hide-collapsed">FinOps &amp; Hardware</span></span>
+                  <span class="rail-key rail-hide-collapsed">^3</span>
+                </button>
+                <button type="button" class="rail-btn" data-view="vault" aria-label="Vault &amp; MCP (Ctrl+4)">
+                  <span class="rail-btn-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span class="rail-label rail-hide-collapsed">Vault &amp; MCP</span></span>
+                  <span class="rail-key rail-hide-collapsed">^4</span>
+                </button>
+              </nav>
+            </div>
+
+            <div class="rail-epics-wrap rail-hide-collapsed">
+              <div class="rail-section-label">
+                <span>CONVERSATIONS</span>
+                <button id="new-conversation-btn" type="button" class="btn btn-sm btn-ghost" title="Create New Workspace Conversation">+ New</button>
+              </div>
+              <div id="sidebar-conversations"></div>
+            </div>
+
+            <div class="rail-epics-wrap rail-hide-collapsed">
+              <div class="rail-section-label">
+                <span>QUICK CHATS</span>
+                <button id="new-quick-chat-btn" type="button" class="btn btn-sm btn-ghost" title="Start Quick Impromptu Chat">+ Quick</button>
+              </div>
+              <div id="sidebar-quick-chats"></div>
+            </div>
+
+            <div id="sidebar-tasks-section" class="rail-epics-wrap rail-hide-collapsed">
+              <div class="rail-section-label">
+                <span>BACKGROUND TASKS</span>
+                <button id="clear-tasks-btn" type="button" class="btn btn-sm btn-ghost" title="Clear finished tasks">Clear</button>
+              </div>
+              <div id="sidebar-tasks-list"></div>
+            </div>
+          </div>
+
+          <div class="rail-footer">
+            <div class="runtime-card rail-hide-collapsed">
+              <div style="min-width:0;">
+                <div id="sidebar-runtime-label" class="mono" style="font-size:10.5px;font-weight:600;color:var(--text-primary);">Local Runtime</div>
+                <div id="sidebar-runtime-sub" class="mono" style="font-size:9.5px;color:var(--text-muted);">Probing hardware...</div>
+              </div>
+              <span class="pulse-dot" aria-hidden="true"></span>
+            </div>
+            <div class="rail-footer-actions">
+              <button id="settings-btn" type="button" class="btn btn-sm btn-ghost rail-hide-collapsed" title="Matrix Settings (Ctrl+,)">⚙ Settings</button>
+              <button id="automations-rail-btn" type="button" class="btn btn-sm btn-ghost rail-hide-collapsed" title="Automations &amp; Macros">⚡ Autos</button>
+              <button id="sidebar-collapse-btn" type="button" class="btn btn-sm btn-ghost" title="Collapse Sidebar" aria-label="Collapse Sidebar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="stage-column">
+          <header class="topbar">
+            <div class="topbar-left">
+              <div class="crumb-trail">
+                <span id="crumb-workspace">Matrix</span><span aria-hidden="true">/</span>
+                <span id="crumb-node" class="crumb-node-chip">Workspace Graph</span>
+              </div>
+              <span id="crumb-phase" class="badge badge-openai mono">IDLE</span>
+            </div>
+            <div class="topbar-center"><div id="llm-switcher-mount" class="llm-switcher-wrap"></div></div>
+            <div class="topbar-right">
+              <span id="hardware-pill" class="hud-pill mono" title="Live Hardware Governor">CPU -- | RAM -- | GPU --</span>
+              <div class="spend-pill" title="Today's Spend">
+                <div>
+                  <div id="spend-ticker">$0.0000 today</div>
+                  <div class="spend-mini-bar"><div id="spend-bar-fill" class="spend-mini-fill"></div></div>
+                </div>
+              </div>
+              <button id="refresh-telemetry-btn" type="button" class="btn btn-ghost btn-sm" title="Refresh Telemetry">Sync</button>
+            </div>
+          </header>
+          <main id="main-view" class="main-stage" tabindex="-1"></main>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+    <div id="modal-root" aria-live="polite"></div>
+    <script type="module" src="/app-shell.js"></script>
+  </body>
+</html>

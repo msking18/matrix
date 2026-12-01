@@ -1,0 +1,124 @@
+/**
+ * @fileoverview Extended IPC handler factory for Global+Project Settings, Archive/Delete
+ * lifecycle (Conversations, Features, Impromptu, Workspaces), File Search, Stack Detection,
+ * and Context Compaction.
+ */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
+import { MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
+import type { SettingsArchiveIpcChannelMap } from '../../ipc/settings-archive-contracts.ts';
+import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
+import { recomputeImpromptuUsageCosts, recomputeWorkspaceUsageCosts } from '../registry/pricing-recompute.helper.ts';
+import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
+import { detectDirectoryStack } from '../workspace/workspace-service.ts';
+
+/** Dependencies injected into {@link createSettingsArchiveHandlers}. */
+export interface SettingsArchiveHandlerDeps {
+  getRuntime: () => WorkspaceRuntime;
+  globalRegistry: GlobalRegistryService;
+}
+
+type TypedHandlers = {
+  [K in keyof SettingsArchiveIpcChannelMap]: (req: SettingsArchiveIpcChannelMap[K]['req']) => Promise<SettingsArchiveIpcChannelMap[K]['res']>;
+};
+
+/** Builds the typed settings, archive/delete, search, stack-detection, and compaction IPC handlers. */
+export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps): TypedHandlers {
+  const { getRuntime, globalRegistry } = deps;
+  const readEffective = () => {
+    const rt = getRuntime();
+    const global = globalRegistry.settings.getGlobalSettings();
+    return { global, projectOverrides: rt.workspaceService.getProjectOverrides(), effective: rt.workspaceService.getSettings() };
+  };
+
+  return {
+    'settings:getEffective': async () => readEffective(),
+    'settings:updateGlobal': async (req) => {
+      globalRegistry.settings.updateGlobalSettings(req);
+      return readEffective();
+    },
+    'settings:updateProjectOverrides': async (req) => {
+      const rt = getRuntime();
+      if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+      rt.workspaceService.updateSettings(req);
+      return readEffective();
+    },
+    'settings:resetProjectOverrides': async () => {
+      const rt = getRuntime();
+      if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+      rt.workspaceService.resetProjectOverrides();
+      return readEffective();
+    },
+    'impromptu:delete': async (req) => globalRegistry.impromptu.delete(req.conversationId),
+    'workspace:remove': async (req) => {
+      const rt = getRuntime();
+      const res = globalRegistry.removeWorkspace(req.workspaceDir, { deleteWorktrees: req.deleteWorktrees });
+      if (rt.hasWorkspace) rt.workspaceService.removeRecentWorkspace(req.workspaceDir);
+      return res;
+    },
+    'conversation:setArchived': async (req) => getRuntime().dagLifecycle.setNodeArchived(req.nodeId, req.archived, Boolean(req.cascade)),
+    'conversation:deleteNode': async (req) => {
+      const rt = getRuntime();
+      const res = rt.dagLifecycle.deleteNode(req.nodeId, Boolean(req.cascade));
+      if (res.deletedNodeIds.length > 0) rt.projectGraph.cleanupRemovedNodes(res.deletedNodeIds);
+      return res;
+    },
+    'conversation:listArchived': async () => getRuntime().dagLifecycle.listArchived(getRuntime().projectId),
+    'conversation:compactNode': async (req) => {
+      const rt = getRuntime();
+      const node = rt.dagRepo.getNode(req.nodeId);
+      if (!node) throw new Error(`Conversation node "${req.nodeId}" not found.`);
+      const turns = rt.turnsRepo.listNodeTranscript(node.id);
+      const recent = turns.filter((t) => t.content.trim()).slice(-10);
+      const summaryLines = recent.map((t) => `- [${t.role}] ${t.content.replace(/\s+/g, ' ').trim().slice(0, 180)}`);
+      const handoffMarkdown = [
+        '<MATRIX_COGNITIVE_HANDOFF>',
+        `node: ${node.id} (${node.title})`,
+        `model: ${node.activeProvider}/${node.activeModelId}`,
+        `compacted_turns: ${turns.length}`,
+        'summary:',
+        ...(summaryLines.length ? summaryLines : ['- (No prior turns recorded)']),
+        '</MATRIX_COGNITIVE_HANDOFF>',
+      ].join('\n');
+      rt.dagRepo.updateNodeStatus(node.id, node.status, { cognitiveHandoffMd: handoffMarkdown });
+      rt.turnsRepo.createTurn({
+        projectId: rt.projectId, conversationNodeId: node.id,
+        role: 'system', status: 'COMPLETED', provider: node.activeProvider, modelId: node.activeModelId,
+        content: `Compacted ${turns.length} turn(s) into <MATRIX_COGNITIVE_HANDOFF> packet.\n\n${handoffMarkdown}`,
+      });
+      return { nodeId: node.id, handoffMarkdown, compactedTurns: turns.length };
+    },
+    'workspace:searchFiles': async (req) => {
+      const rt = getRuntime();
+      if (!rt.hasWorkspace) return req?.includeFolders ? { files: [], folders: [] } : { files: [] };
+      if (req?.includeFolders) return rt.workspaceService.searchFiles(req.query, req.limit ?? 40, true);
+      return { files: rt.workspaceService.searchFiles(req?.query, req?.limit ?? 40) };
+    },
+    'workspace:detectStack': async (req) => {
+      const dirPath = req?.dirPath?.trim() || getRuntime().workspaceDir;
+      if (!dirPath) return { dirPath: '', tags: [] };
+      return { dirPath, tags: detectDirectoryStack(dirPath) };
+    },
+    'finops:updateModelPricing': async (req) => {
+      const modelKey = req.modelId.trim();
+      if (!modelKey) throw new Error('modelId is required.');
+      const nextGlobal = globalRegistry.settings.updateGlobalSettings({ customPricingCatalog: { [modelKey]: req.pricing as ModelPricing | null } });
+      let updatedCount = 0;
+      if (req.recalculateExisting !== false) {
+        const rt = getRuntime(), keys = globalRegistry.vault.keysRepo.listKeys(), targetModel = { provider: req.provider, modelId: modelKey };
+        const customCatalog = nextGlobal.customPricingCatalog;
+        if (rt.hasWorkspace) updatedCount += recomputeWorkspaceUsageCosts({ db: rt.db.raw, customCatalog, keys, targetModel });
+        for (const ws of globalRegistry.listWorkspaces(false).active) {
+          if (rt.hasWorkspace && ws.workspaceDir === rt.workspaceDir) continue;
+          const dbPath = join(ws.workspaceDir, '.matrix', 'matrix.db');
+          if (!existsSync(dbPath)) continue;
+          const wdb = new MatrixDatabase(dbPath);
+          try { updatedCount += recomputeWorkspaceUsageCosts({ db: wdb.raw, customCatalog, keys, targetModel }); } finally { wdb.close(); }
+        }
+        updatedCount += recomputeImpromptuUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys, targetModel });
+      }
+      return { updatedCount, effectivePricing: getModelPricing(req.provider, modelKey, nextGlobal.customPricingCatalog), settings: readEffective() };
+    },
+  };
+}

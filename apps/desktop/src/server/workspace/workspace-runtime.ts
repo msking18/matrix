@@ -1,0 +1,177 @@
+/**
+ * @fileoverview Active workspace runtime container holding live SQLite, vault enclave,
+ * storage repositories, and domain services with clean DB close-before-reopen rebinding.
+ */
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import {
+  ApiKeysRepository, applyMigrations, DagLifecycleRepository, DagRepository,
+  MatrixDatabase, ProvenanceRepository, TurnsRepository, UsageLedgerRepository,
+} from '../../../../../packages/storage/src/index.ts';
+import { DlpSecretFirewall, VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
+import { DagActionsController } from '../../features/dag/dag-actions.controller.ts';
+import type { MatrixSettings } from '../registry/global-settings-store.ts';
+import { WorkspaceService } from './workspace-service.ts';
+import { ProjectGraphService } from '../project/project-graph-service.ts';
+import { TurnExecutionService } from '../turns/turn-execution-service.ts';
+import { AutomationsService } from '../project/automations-service.ts';
+import { McpRegistryService } from '../customizations/mcp-registry-service.ts';
+import { RulesManagerService } from '../customizations/rules-manager-service.ts';
+import { SkillsManagerService } from '../customizations/skills-manager-service.ts';
+import { SubAgentManager } from '../subagents/subagent-manager.ts';
+import { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
+import { migrateWorkspaceKeysToGlobal, type GlobalVaultStore } from '../registry/global-vault-store.ts';
+import { syncLegacyFeatureGroups } from '../project/legacy-feature-groups.helper.ts';
+import { resolveWorkspaceProjectId, seedWorkspaceIfEmpty } from './workspace-seed.ts';
+import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
+import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+
+/** Configuration overrides for constructing a {@link WorkspaceRuntime}. */
+export interface WorkspaceRuntimeOptions {
+  workspaceDir?: string | null; dbPath?: string; masterPassphrase?: string;
+  mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
+  seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
+}
+
+function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
+  const raw = explicitDbPath?.trim();
+  if (!raw) return join(targetDir, '.matrix', 'matrix.db');
+  if (raw === ':memory:' || raw.startsWith('file:')) return raw;
+  return resolve(raw);
+}
+
+/** Owns the active workspace's SQLite DB, security vault, and per-workspace services. */
+export class WorkspaceRuntime {
+  private readonly options: WorkspaceRuntimeOptions;
+  private readonly seedDemo: boolean;
+  private closed = true;
+  private _hasWorkspace = false;
+  private ownsEnclave = false;
+  private _db: MatrixDatabase | null = null;
+  private _dagRepo: DagRepository | null = null;
+  private _dagLifecycle: DagLifecycleRepository | null = null;
+  private _usageRepo: UsageLedgerRepository | null = null;
+  private _provRepo: ProvenanceRepository | null = null;
+  private _turnsRepo: TurnsRepository | null = null;
+  private _dagActions: DagActionsController | null = null;
+  private _projectGraph: ProjectGraphService | null = null;
+  private _turnService: TurnExecutionService | null = null;
+  private _automations: AutomationsService | null = null;
+
+  workspaceDir = ''; dbPath = ''; projectId = '';
+  enclave!: VaultEnclave; dlpFirewall!: DlpSecretFirewall; keysRepo!: ApiKeysRepository;
+  workspaceService!: WorkspaceService; mcpRegistry!: McpRegistryService;
+  skillsManager!: SkillsManagerService; rulesManager!: RulesManagerService; scanner!: CustomizationsScanner;
+  readonly workspaceSettingsStore = new WorkspaceSettingsStore();
+  readonly subagentManager = new SubAgentManager();
+  readonly backgroundTaskManager = new BackgroundTaskManager();
+
+  constructor(options: WorkspaceRuntimeOptions = {}) {
+    this.options = options;
+    this.seedDemo = options.seedDemo ?? (process.env.MATRIX_SEED_DEMO === '1');
+    if (options.workspaceDir === null) this.initUnbound();
+    else this.open(resolve(options.workspaceDir ?? process.cwd()), options.dbPath);
+  }
+
+  private req<T>(v: T | null): T { if (!this._hasWorkspace || v === null) throw new Error('No active project workspace is open'); return v; }
+  get hasWorkspace(): boolean { return this._hasWorkspace; }
+  get db(): MatrixDatabase { return this.req(this._db); }
+  get dagRepo(): DagRepository { return this.req(this._dagRepo); }
+  get dagLifecycle(): DagLifecycleRepository { return this.req(this._dagLifecycle); }
+  get usageRepo(): UsageLedgerRepository { return this.req(this._usageRepo); }
+  get provRepo(): ProvenanceRepository { return this.req(this._provRepo); }
+  get turnsRepo(): TurnsRepository { return this.req(this._turnsRepo); }
+  get dagActions(): DagActionsController { return this.req(this._dagActions); }
+  get projectGraph(): ProjectGraphService { return this.req(this._projectGraph); }
+  get turnService(): TurnExecutionService { return this.req(this._turnService); }
+  get automations(): AutomationsService { return this.req(this._automations); }
+
+  /** Returns `true` when demo workspace seeding is explicitly enabled. */
+  get isDemoSeeded(): boolean { return this.seedDemo; }
+
+  /** Closes current vault/DB handles first (avoiding Windows `EBUSY` locks) and rebinds to `nextDir`. */
+  rebind(nextDir: string, forcedDbPath?: string): void {
+    const targetDir = resolve(nextDir);
+    if (this._hasWorkspace && targetDir === this.workspaceDir && !forcedDbPath) return;
+    this.close();
+    this.open(targetDir, forcedDbPath);
+  }
+
+  /** Destroys owned vault enclave (never shared globalVault) and closes workspace SQLite connection. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this._hasWorkspace = false;
+    this.subagentManager.abortAll();
+    this.backgroundTaskManager.killAll();
+    this.mcpRegistry?.dispose();
+    try { if (this.ownsEnclave) this.enclave.destroy(); } finally {
+      this._db?.close();
+      this._db = null; this._dagRepo = null; this._dagLifecycle = null; this._usageRepo = null; this._provRepo = null;
+      this._turnsRepo = null; this._dagActions = null; this._projectGraph = null; this._turnService = null; this._automations = null;
+    }
+  }
+
+  private initUnbound(): void {
+    this._hasWorkspace = false; this.closed = true; this.workspaceDir = ''; this.dbPath = ''; this.projectId = '';
+    const gv = this.options.globalVault;
+    if (gv) { this.enclave = gv.enclave; this.dlpFirewall = gv.dlpFirewall; this.keysRepo = gv.keysRepo; this.ownsEnclave = false; }
+    else {
+      const passphrase = this.options.masterPassphrase ?? (process.env.MATRIX_VAULT_PASSPHRASE?.trim() || undefined);
+      this.enclave = new VaultEnclave(passphrase); this.dlpFirewall = new DlpSecretFirewall(); this.keysRepo = null as unknown as ApiKeysRepository; this.ownsEnclave = true;
+    }
+    this.workspaceSettingsStore.setWorkspaceDir('');
+    this.workspaceService = new WorkspaceService(null, this.options.getGlobalSettings, () => null);
+    this.mcpRegistry = new McpRegistryService('', { mcpGlobalPath: this.options.mcpGlobalPath });
+    this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
+    this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
+    this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo });
+    this.subagentManager.setWorkspaceDir('');
+    this.backgroundTaskManager.setStorePath('');
+  }
+
+  private open(targetDir: string, forcedDbPath?: string): void {
+    mkdirSync(join(targetDir, '.matrix'), { recursive: true });
+    const nextDbPath = resolveDbPath(targetDir, forcedDbPath);
+    const db = new MatrixDatabase(nextDbPath);
+    try {
+      syncLegacyFeatureGroups(db, targetDir);
+      applyMigrations(db);
+      const gv = this.options.globalVault;
+      const passphrase = this.options.masterPassphrase ?? (process.env.MATRIX_VAULT_PASSPHRASE?.trim() || undefined);
+      const enclave = gv ? gv.enclave : new VaultEnclave(passphrase);
+      const dlpFirewall = gv ? gv.dlpFirewall : new DlpSecretFirewall();
+      const keysRepo = gv ? gv.keysRepo : new ApiKeysRepository(db);
+      this.ownsEnclave = !gv;
+      if (gv) migrateWorkspaceKeysToGlobal(db, gv);
+
+      this.workspaceDir = targetDir; this.dbPath = nextDbPath; this._db = db;
+      this.enclave = enclave; this.dlpFirewall = dlpFirewall; this.keysRepo = keysRepo;
+      this._hasWorkspace = true; this.closed = false;
+
+      const dagRepo = new DagRepository(db), dagLifecycle = new DagLifecycleRepository(db), usageRepo = new UsageLedgerRepository(db);
+      const provRepo = new ProvenanceRepository(db), turnsRepo = new TurnsRepository(db);
+      const projectId = this.seedDemo ? seedWorkspaceIfEmpty(db, enclave, dlpFirewall, keysRepo, dagRepo, usageRepo, provRepo).projectId : resolveWorkspaceProjectId(db);
+      this.workspaceSettingsStore.setWorkspaceDir(targetDir);
+      const getWsSettings = () => this.workspaceSettingsStore.getSettings();
+      const workspaceService = new WorkspaceService(targetDir, this.options.getGlobalSettings, getWsSettings);
+      const projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
+      const turnService = new TurnExecutionService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, provRepo, keysRepo, turnsRepo, getSettings: () => workspaceService.getSettings(), isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
+      const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
+      const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath });
+      const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir });
+      const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
+      const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });
+
+      this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo;
+      this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo);
+      this.workspaceService = workspaceService; this._projectGraph = projectGraph; this._turnService = turnService; this._automations = automations;
+      this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
+      this.subagentManager.setWorkspaceDir(targetDir);
+      this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
+    } catch (err) {
+      if (!this.closed) this.close(); else db.close();
+      throw err;
+    }
+  }
+}

@@ -1,0 +1,83 @@
+/**
+ * @fileoverview Helper wiring `spawn_subagent`, `check_subagent`, `cancel_subagent`,
+ * and `revert_subagent` tool hooks to `SubAgentManager` (with fallback to direct delegation).
+ */
+import type { LLMProviderAdapter, NormalizedToolCall, ProviderId, ThinkingLevel } from '../../../../../packages/shared-types/src/index.ts';
+import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
+import type { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
+import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
+import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
+import type { SubAgentManager } from './subagent-manager.ts';
+import { type OrchestrationSettingsView, runSubAgentDelegation, type SubAgentDelegationParams } from './subagent-runner.ts';
+
+/** Workspace slice required by {@link buildSubAgentToolHooks}. */
+export interface SubAgentWiringWorkspace {
+  workspaceDir: string;
+  projectId: string;
+  turnsRepo: SubAgentDelegationParams['rt'] extends infer R ? R extends { turnsRepo?: infer T } ? T : never : never;
+  dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown };
+  dagRepo: NonNullable<SubAgentDelegationParams['rt']>['dagRepo'];
+  usageRepo: NonNullable<SubAgentDelegationParams['rt']>['usageRepo'];
+  provRepo: NonNullable<SubAgentDelegationParams['rt']>['provRepo'];
+  turnService: NonNullable<SubAgentDelegationParams['rt']>['turnService'];
+  scanner: CustomizationsScanner;
+  skillsManager: SkillsManagerService;
+  mcpRegistry: McpRegistryService;
+  dlpFirewall: NonNullable<SubAgentDelegationParams['rt']>['dlpFirewall'];
+  subagentManager?: SubAgentManager;
+}
+
+/** Input parameters for {@link buildSubAgentToolHooks}. */
+export interface BuildSubAgentHooksParams {
+  ws: SubAgentWiringWorkspace | null;
+  parentTarget: SubAgentDelegationParams['parentTarget'];
+  settings?: OrchestrationSettingsView;
+  sig: AbortSignal;
+  ckptId?: string;
+  batchId?: string;
+  workspaceSettings?: ToolExecContext['workspaceSettings'];
+  authorizeTool?: ToolExecContext['authorizeTool'];
+  scanner?: CustomizationsScanner;
+  skillsManager?: SkillsManagerService;
+  mcpRegistry?: McpRegistryService;
+  emitProgress: (message: string, meta?: Record<string, unknown>) => void;
+  resolveAdapter: (provider: ProviderId) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; fallbackReason?: string }>;
+  executeTool: (ctx: ToolExecContext, call: NormalizedToolCall) => Promise<{ output: string; diffText?: string; editedFile?: string }>;
+}
+
+/** Builds `spawnSubagent` and `subagentOps` hooks for `ToolExecContext`. */
+export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<ToolExecContext, 'spawnSubagent' | 'subagentOps'> {
+  const { ws, parentTarget, settings, sig, ckptId, batchId, workspaceSettings, authorizeTool, scanner, skillsManager, mcpRegistry, emitProgress, resolveAdapter, executeTool } = params;
+  const rt: SubAgentDelegationParams['rt'] = ws ? {
+    workspaceDir: ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
+    dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService,
+    scanner: ws.scanner ?? scanner, skillsManager: ws.skillsManager ?? skillsManager,
+    mcpRegistry: ws.mcpRegistry ?? mcpRegistry, dlpFirewall: ws.dlpFirewall,
+  } : null;
+
+  const spawnSubagent = (a: Record<string, unknown>) => {
+    const base = {
+      task: String(a.task ?? ''),
+      role: typeof a.role === 'string' ? a.role : undefined,
+      targetFiles: Array.isArray(a.targetFiles) ? a.targetFiles.map(String) : undefined,
+      thinkingLevel: typeof a.thinkingLevel === 'string' ? (a.thinkingLevel as ThinkingLevel) : undefined,
+      workspaceSettings, authorizeTool,
+      depth: 0, parentTarget, rt, settings, emitProgress, resolveAdapter, executeTool,
+    };
+    if (ws?.subagentManager) {
+      return ws.subagentManager.spawn({ ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId, parentSignal: sig });
+    }
+    return runSubAgentDelegation({ ...base, signal: sig, checkpointId: ckptId });
+  };
+
+  if (!ws?.subagentManager) return { spawnSubagent };
+  const mgr = ws.subagentManager;
+  return {
+    spawnSubagent,
+    subagentOps: {
+      check: async (a) => mgr.check(typeof a.subagentId === 'string' ? a.subagentId : undefined, parentTarget.nodeId),
+      cancel: async (a) => ({ ...(await mgr.cancel(String(a.subagentId ?? ''), { revert: Boolean(a.revert), workspaceDir: ws.workspaceDir, provRepo: ws.provRepo, projectId: ws.projectId })) }),
+      revert: async (a) => ({ ...(await mgr.revert(String(a.subagentId ?? ''), { workspaceDir: ws.workspaceDir, provRepo: ws.provRepo, projectId: ws.projectId })) }),
+    },
+  };
+}
