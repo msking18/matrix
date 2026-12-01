@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld(
     toggleMaximizeWindow: () => ipcRenderer.invoke('window:toggleMaximize'),
     isWindowMaximized: () => ipcRenderer.invoke('window:isMaximized'),
     closeWindow: () => ipcRenderer.invoke('window:close'),
+    getSessionToken: () => ipcRenderer.invoke('daemon:getSessionToken'),
+    openPopoutWindow: (opts = {}) => ipcRenderer.invoke('window:openPopout', opts),
+    quitDaemon: () => ipcRenderer.invoke('daemon:quit'),
     onMaximizedChange: (cb) => {
       if (typeof cb !== 'function') return () => {};
       const fn = (_ev, val) => cb(Boolean(val));
