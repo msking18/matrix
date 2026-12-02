@@ -1,6 +1,6 @@
 /**
  * @fileoverview Headless CLI command handlers for `matrix mcp` (`list`, `inspect`,
- * `enable`, `disable`, `call`) and `matrix import` (`list`, `run`).
+ * `enable`, `disable`, `call`, `import`, `status`, `logs`, `restart`) and `matrix import` (`list`, `run`).
  */
 
 import { existsSync, mkdirSync } from 'node:fs';
@@ -14,6 +14,9 @@ import type { ExternalSourceId } from '../../../desktop/src/server/importers/imp
 import { resolveWorkspaceProjectId } from '../../../desktop/src/server/workspace/workspace-seed.ts';
 import { WorkspaceSettingsStore, makeMcpToolKey } from '../../../desktop/src/server/workspace/workspace-settings-store.ts';
 import type { CliSubcommandResult } from './models-config.cmd.ts';
+import {
+  extractFlags, fmtTable, runMcpImportSubcommand, runMcpLogsSubcommand, runMcpRestartSubcommand, runMcpStatusSubcommand,
+} from './mcp-import-wizard.helper.ts';
 
 export interface McpImportCommandOptions {
   cwd?: string; dbPath?: string; globalDir?: string; globalDbPath?: string;
@@ -23,38 +26,30 @@ export interface McpImportCommandOptions {
 }
 
 const VALID_SOURCES = new Set<ExternalSourceId>(['antigravity', 'claude-code', 'codex']);
-const openReg = (o: McpImportCommandOptions) =>
-  new GlobalRegistryService({ globalDbPath: o.globalDbPath ?? (o.globalDir ? join(o.globalDir, 'global.db') : undefined), masterPassphrase: o.masterPassphrase });
+const openReg = (o: McpImportCommandOptions) => new GlobalRegistryService({
+  globalDbPath: o.globalDbPath ?? (o.globalDir ? join(o.globalDir, 'global.db') : (o.homeDir ? join(o.homeDir, '.matrix', 'global.db') : undefined)),
+  masterPassphrase: o.masterPassphrase,
+});
 
-function fmtTable(headers: string[], rows: string[][]): string {
-  const all = [headers, ...rows], w = headers.map((_, c) => all.reduce((m, r) => Math.max(m, (r[c] ?? '').length), 0));
-  return all.map((r) => r.map((v, c) => v.padEnd(w[c])).join(' | ')).join('\n');
-}
-
-function extractFlags(args: string[], valFlags: readonly string[], boolFlags: readonly string[]) {
-  const pos: string[] = [], vals: Record<string, string> = {}, bools = new Set<string>();
-  for (let i = 0; i < args.length; i++) {
-    const t = args[i]!;
-    if (boolFlags.includes(t)) { bools.add(t); continue; }
-    const eq = t.indexOf('=');
-    if (eq > 0 && valFlags.includes(t.slice(0, eq))) { vals[t.slice(0, eq)] = t.slice(eq + 1); continue; }
-    if (valFlags.includes(t) && i + 1 < args.length) { vals[t] = args[++i]!; continue; }
-    pos.push(t);
-  }
-  return { pos, vals, bools };
-}
-
-/** Handles `matrix mcp <list|inspect|enable|disable|call>` with workspace trust & DLP scrubbing. */
+/** Handles `matrix mcp <list|inspect|enable|disable|call|import|status|logs|restart>` with Vault & DLP support. */
 export async function runMatrixMcpCommand(args: string[], opts: McpImportCommandOptions = {}): Promise<CliSubcommandResult> {
   const [sub, ...rest] = args;
   const { pos, bools } = extractFlags(rest, [], ['--json', '--trust']);
   const json = Boolean(opts.json) || bools.has('--json'), trust = Boolean(opts.trust) || bools.has('--trust');
   const cwd = resolve(opts.cwd ?? process.cwd()), wsStore = new WorkspaceSettingsStore(cwd);
   const mcpGlobalPath = opts.mcpGlobalPath ?? (opts.globalDir ? join(opts.globalDir, 'mcp.json') : undefined);
-  const mcp = new McpRegistryService(cwd, { homeDir: opts.homeDir, mcpGlobalPath, disableHostDiscovery: opts.disableHostDiscovery });
+  const reg = openReg(opts);
+  const mcp = new McpRegistryService(cwd, {
+    homeDir: opts.homeDir, mcpGlobalPath, disableHostDiscovery: opts.disableHostDiscovery, globalVault: reg.vault,
+  });
   try {
+    const ws = wsStore.getSettings();
+    if (sub === 'import') return await runMcpImportSubcommand(rest, { cwd, json, mcp, reg, ws });
+    if (sub === 'status') return runMcpStatusSubcommand(rest, { cwd, json, mcp, reg, ws });
+    if (sub === 'logs') return runMcpLogsSubcommand(rest, { cwd, json, mcp, reg, ws });
+    if (sub === 'restart') return await runMcpRestartSubcommand(rest, { cwd, json, mcp, reg, ws });
     if (sub === 'list') {
-      const servers = mcp.listCatalog(wsStore.getSettings());
+      const servers = mcp.listCatalog(ws);
       if (json) return { exitCode: 0, stdout: JSON.stringify(servers, null, 2), stderr: '' };
       if (servers.length === 0) return { exitCode: 0, stdout: 'Matrix MCP Servers (0)\n  (no MCP servers configured)', stderr: '' };
       const rows = servers.map((s) => [s.serverId, s.scope, s.transport, s.enabled ? 'enabled' : 'disabled', String(s.pinnedTools.length), String(s.resources?.length ?? 0), String(s.prompts?.length ?? 0)]);
@@ -64,11 +59,11 @@ export async function runMatrixMcpCommand(args: string[], opts: McpImportCommand
       const serverId = pos[0];
       if (!serverId) return { exitCode: 1, stdout: '', stderr: 'Usage: matrix mcp inspect <serverId> [--trust] [--json]' };
       if (trust) {
-        const cur = new Set(wsStore.getSettings().trustedWorkspaceMcpServers ?? []);
+        const cur = new Set(ws.trustedWorkspaceMcpServers ?? []);
         if (!cur.has(serverId)) { cur.add(serverId); wsStore.updateSettings({ trustedWorkspaceMcpServers: [...cur] }); }
       }
-      const ws = wsStore.getSettings();
-      const res = await mcp.inspectServer(serverId, { trustWorkspaceServer: trust, trustedWorkspaceServers: ws.trustedWorkspaceMcpServers, workspaceOverlay: ws });
+      const freshWs = wsStore.getSettings();
+      const res = await mcp.inspectServer(serverId, { trustWorkspaceServer: trust, trustedWorkspaceServers: freshWs.trustedWorkspaceMcpServers, workspaceOverlay: freshWs });
       if (json) return { exitCode: 0, stdout: JSON.stringify(res, null, 2), stderr: '' };
       return {
         exitCode: 0, stderr: '',
@@ -83,7 +78,7 @@ export async function runMatrixMcpCommand(args: string[], opts: McpImportCommand
     if (sub === 'enable' || sub === 'disable') {
       const [serverId, toolName] = pos;
       if (!serverId) return { exitCode: 1, stdout: '', stderr: `Usage: matrix mcp ${sub} <serverId> [toolName]` };
-      const enabled = sub === 'enable', ws = wsStore.getSettings(), existing = mcp.getServer(serverId, ws);
+      const enabled = sub === 'enable', existing = mcp.getServer(serverId, ws);
       if (!existing) return { exitCode: 1, stdout: '', stderr: `Unknown MCP server "${serverId}".` };
       if (toolName) {
         const key = makeMcpToolKey(serverId, toolName), next = new Set(ws.disabledMcpTools ?? []);
@@ -111,18 +106,20 @@ export async function runMatrixMcpCommand(args: string[], opts: McpImportCommand
         if (!cand || typeof cand !== 'object' || Array.isArray(cand)) throw new Error('jsonArgs must be a JSON object.');
         parsedArgs = cand as Record<string, unknown>;
       }
-      const ws = wsStore.getSettings(), reg = openReg(opts);
-      try {
-        const res = await mcp.callTool(serverId, toolName, parsedArgs, {
-          dlpFirewall: reg.vault.dlpFirewall, trustedWorkspaceServers: ws.trustedWorkspaceMcpServers,
-          workspaceTrusted: trust || Boolean(ws.trustedWorkspaceMcpServers?.includes(serverId)),
-        });
-        if (!res.ok) return { exitCode: 1, stdout: json ? JSON.stringify(res, null, 2) : '', stderr: res.error ?? 'MCP tool call failed.' };
-        return { exitCode: 0, stdout: json ? JSON.stringify(res, null, 2) : (res.text || JSON.stringify(res.content, null, 2)), stderr: '' };
-      } finally { reg.close(); }
+      const res = await mcp.callTool(serverId, toolName, parsedArgs, {
+        dlpFirewall: reg.vault.dlpFirewall, trustedWorkspaceServers: ws.trustedWorkspaceMcpServers,
+        workspaceTrusted: trust || Boolean(ws.trustedWorkspaceMcpServers?.includes(serverId)),
+      });
+      if (!res.ok) return { exitCode: 1, stdout: json ? JSON.stringify(res, null, 2) : '', stderr: res.error ?? 'MCP tool call failed.' };
+      return { exitCode: 0, stdout: json ? JSON.stringify(res, null, 2) : (res.text || JSON.stringify(res.content, null, 2)), stderr: '' };
     }
-    return { exitCode: 2, stdout: '', stderr: `Unknown mcp subcommand "${sub ?? ''}". Expected "list", "inspect", "enable", "disable", or "call".` };
-  } catch (e: unknown) { return { exitCode: 1, stdout: '', stderr: e instanceof Error ? e.message : String(e) }; }
+    return { exitCode: 2, stdout: '', stderr: `Unknown mcp subcommand "${sub ?? ''}". Expected "list", "inspect", "enable", "disable", "call", "import", "status", "logs", or "restart".` };
+  } catch (e: unknown) {
+    return { exitCode: 1, stdout: '', stderr: e instanceof Error ? e.message : String(e) };
+  } finally {
+    mcp.dispose();
+    reg.close();
+  }
 }
 
 /** Handles `matrix import <list|run>` discovering and importing Antigravity, Claude Code, and Codex conversations. */

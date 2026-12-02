@@ -5,6 +5,7 @@
 
 import type { AgentRole, ProviderId, ThinkingLevel } from '../../../../packages/shared-types/src/index.ts';
 import type { TurnConcurrencyMode } from '../server/turns/run-queue.helper.ts';
+import type { McpApprovalPolicy, McpOAuthConfig } from '../server/customizations/mcp-registry.helper.ts';
 
 /** Supported FinOps dashboard time aggregation windows. */
 export type FinOpsTimeframe = 'live' | 'today' | '7d' | '30d' | 'all';
@@ -142,6 +143,7 @@ export interface McpServerUpsertInput {
   scope: 'workspace' | 'global'; serverId: string; transport: 'stdio' | 'sse' | 'streamable-http';
   mode: 'eager' | 'lazy'; enabled?: boolean; command?: string; args?: string[]; envKeys?: string[]; env?: Record<string, string>;
   url?: string; headers?: Record<string, string>; disabledTools?: string[]; manualTools?: McpToolSchemaInput[];
+  persistent?: boolean; perWorkspace?: boolean; approvalPolicy?: McpApprovalPolicy; oauth?: McpOAuthConfig;
 }
 
 /** Result returned from live or fallback MCP server tool discovery and SHA-256 pinning. */

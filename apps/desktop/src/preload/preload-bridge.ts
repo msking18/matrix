@@ -21,6 +21,8 @@ import type {
 export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMap> = new Set([
   'vault:storeKey', 'vault:listMaskedKeys', 'vault:updateKey', 'vault:deleteKey', 'vault:discoverModels',
   'vault:listAvailableModels', 'vault:listKeyModels', 'vault:setModelPreferences', 'vault:bulkSetModelVisibility',
+  'vault:setSecret', 'vault:listSecrets', 'vault:deleteSecret', 'workspace:getTrust', 'workspace:setTrust', 'workspace:setVaultAllowlist', 'mcp:migratePlaintextSecrets',
+  'mcp:startOAuth', 'mcp:getOAuthStatus', 'mcp:disconnectOAuth',
   'dag:getWorkspaceGraph', 'dag:hotSwapNodeModel', 'dag:forkArena',
   'conversation:createNode', 'conversation:updateNode', 'conversation:linkNodes', 'conversation:unlinkNodes',
   'conversation:upsertGroup', 'conversation:deleteGroup', 'conversation:purgeTempNodes', 'conversation:saveLayout',
@@ -32,6 +34,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'impromptu:list', 'impromptu:create', 'impromptu:update', 'impromptu:setArchived', 'impromptu:getTranscript', 'impromptu:promoteToProject',
   'customizations:getCatalog', 'mcp:upsertServer', 'mcp:deleteServer', 'mcp:probeTools',
   'mcp:inspectServer', 'mcp:setToolEnabled', 'mcp:callTool', 'mcp:readResource', 'mcp:getPrompt',
+  'mcp:scanImportSources', 'mcp:parseImportJson', 'mcp:importServers', 'mcp:getDiagnostics', 'mcp:getLogs', 'mcp:restartServer',
   'browser:getState', 'browser:refreshFrame', 'browser:setHeadless', 'browser:popOut',
   'skills:upsert', 'skills:delete', 'skills:read', 'memory:searchAll', 'memory:reopenDeadEnd',
   'rules:upsert', 'rules:delete', 'rules:read',

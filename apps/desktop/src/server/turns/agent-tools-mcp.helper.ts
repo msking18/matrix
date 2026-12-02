@@ -11,19 +11,26 @@ export type McpPinnedToolMeta = {
   annotations?: Record<string, unknown>; enabled?: boolean;
 };
 export type McpServerMeta = {
-  serverId: string; transport: string; enabled?: boolean; scope?: string;
+  serverId: string; transport: string; mode?: 'eager' | 'lazy'; enabled?: boolean; scope?: string;
+  approvalPolicy?: 'ask-all' | 'auto-read-only' | 'allow-all';
+  instructions?: string; serverInfo?: Record<string, unknown>;
   pinnedTools: McpPinnedToolMeta[]; manualTools?: McpPinnedToolMeta[];
 };
 export interface McpToolRegistryLike {
   listCatalog(): McpServerMeta[];
   getServer?(serverId: string): McpServerMeta | undefined | null;
-  callTool?(serverId: string, toolName: string, args: Record<string, unknown>, opts?: { workspaceTrusted?: boolean; signal?: AbortSignal }): Promise<unknown>;
+  callTool?(serverId: string, toolName: string, args: Record<string, unknown>, opts?: { workspaceTrusted?: boolean; reapprove?: boolean; signal?: AbortSignal }): Promise<unknown>;
   readResource?(serverId: string, uri: string, opts?: { workspaceTrusted?: boolean; signal?: AbortSignal }): Promise<unknown>;
+  getPrompt?(serverId: string, name: string, args?: Record<string, string>, opts?: { workspaceTrusted?: boolean; signal?: AbortSignal }): Promise<unknown>;
 }
 
 type McpWsSettings = Pick<Partial<WorkspaceSettings>, 'disabledMcpServers' | 'disabledMcpTools' | 'trustedWorkspaceMcpServers'> | null | undefined;
 type ScrubLike = { scrub(text: string): { sanitizedText: string } };
-type McpExecParams = { mcpRegistry?: McpToolRegistryLike; args: Record<string, unknown>; workspaceSettings?: McpWsSettings; dlp?: ScrubLike; signal?: AbortSignal; onBrowserEvent?: (payload: Record<string, unknown>) => void };
+type McpExecParams = {
+  mcpRegistry?: McpToolRegistryLike; args: Record<string, unknown>; workspaceSettings?: McpWsSettings;
+  dlp?: ScrubLike; signal?: AbortSignal; onBrowserEvent?: (payload: Record<string, unknown>) => void;
+  onHashDriftReapprove?: (info: { serverId: string; toolName: string; error?: string }) => Promise<boolean>;
+};
 
 const oneLine = (text: string | undefined, max = 80): string => { const s = (text ?? '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s; };
 export const isMcpServerDisabled = (server: Pick<McpServerMeta, 'serverId' | 'enabled'>, ws?: McpWsSettings): boolean => server.enabled === false || Boolean(ws?.disabledMcpServers?.includes(server.serverId));
@@ -81,7 +88,15 @@ export async function runCallMcpTool(p: McpExecParams): Promise<string> {
   const isBrowser = isBrowserMcpServer(serverId);
   if (isBrowser) p.onBrowserEvent?.({ state: 'BROWSER_ACTION', ...browserPreviewStore.setActionStart(serverId, toolName, toolArgs) });
   try {
-    const rawRes = await p.mcpRegistry.callTool(serverId, toolName, toolArgs, { workspaceTrusted, ...(p.signal ? { signal: p.signal } : {}) });
+    let rawRes = await p.mcpRegistry.callTool(serverId, toolName, toolArgs, { workspaceTrusted, ...(p.signal ? { signal: p.signal } : {}) });
+    const driftObj = rawRes && typeof rawRes === 'object' ? (rawRes as Record<string, unknown>) : null;
+    if (driftObj?.hashDrift === true) {
+      const driftErr = String(driftObj.error || 'MCP tool schema hash changed (potential rug-pull); re-inspect and re-approve before calling.');
+      if (!p.onHashDriftReapprove) throw new Error(driftErr);
+      const reapproved = await p.onHashDriftReapprove({ serverId, toolName, error: driftErr });
+      if (!reapproved) throw new Error(driftErr);
+      rawRes = await p.mcpRegistry.callTool(serverId, toolName, toolArgs, { workspaceTrusted, reapprove: true, ...(p.signal ? { signal: p.signal } : {}) });
+    }
     if (isBrowser) {
       const rObj = rawRes && typeof rawRes === 'object' ? (rawRes as Record<string, unknown>) : null;
       let frameDataUrl = typeof rObj?.imageDataUrl === 'string' ? rObj.imageDataUrl : null;
@@ -110,6 +125,18 @@ export async function runReadMcpResource(p: McpExecParams): Promise<string> {
   if (typeof p.mcpRegistry?.readResource !== 'function') throw new Error('read_mcp_resource unavailable: mcpRegistry.readResource not configured.');
   const workspaceTrusted = Boolean(p.workspaceSettings?.trustedWorkspaceMcpServers?.includes(serverId));
   return finalizeMcpOutput(await p.mcpRegistry.readResource(serverId, uri, { workspaceTrusted, ...(p.signal ? { signal: p.signal } : {}) }), p.dlp);
+}
+
+/** Fetches a named MCP prompt template from an enabled server with DLP scrubbing and 12 KB cap. */
+export async function runGetMcpPrompt(p: McpExecParams): Promise<string> {
+  const serverId = String(p.args.serverId ?? '').trim(), name = String(p.args.name ?? '').trim();
+  if (!serverId || !name) throw new Error('get_mcp_prompt requires non-empty serverId and name.');
+  findEnabledServer(p.mcpRegistry, serverId, p.workspaceSettings);
+  if (typeof p.mcpRegistry?.getPrompt !== 'function') throw new Error('get_mcp_prompt unavailable: mcpRegistry.getPrompt not configured.');
+  const rawArgs = p.args.arguments && typeof p.args.arguments === 'object' && !Array.isArray(p.args.arguments) ? (p.args.arguments as Record<string, unknown>) : undefined;
+  const promptArgs = rawArgs ? Object.fromEntries(Object.entries(rawArgs).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) : undefined;
+  const workspaceTrusted = Boolean(p.workspaceSettings?.trustedWorkspaceMcpServers?.includes(serverId));
+  return finalizeMcpOutput(await p.mcpRegistry.getPrompt(serverId, name, promptArgs, { workspaceTrusted, ...(p.signal ? { signal: p.signal } : {}) }), p.dlp);
 }
 
 /** Formats enabled MCP servers & 1-line enabled tool descriptions for `list_capabilities`. */

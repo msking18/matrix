@@ -107,7 +107,7 @@ export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): 
       });
     }
 
-    const mcpRegistry = workspaceRuntime?.mcpRegistry ?? new McpRegistryService('', customPaths);
+    const mcpRegistry = workspaceRuntime?.mcpRegistry ?? new McpRegistryService('', { ...customPaths, globalVault: globalRegistry.vault });
     const skillsManager = workspaceRuntime?.skillsManager ?? new SkillsManagerService('', customPaths);
     const scanner = workspaceRuntime?.scanner ?? new CustomizationsScanner('', { mcpRegistry, ...customPaths, seedDemo: false });
     const approvalBroker = opts.allowedTools?.length ? new HeadlessToolApprovalBroker(opts.allowedTools) : new ToolApprovalBroker();

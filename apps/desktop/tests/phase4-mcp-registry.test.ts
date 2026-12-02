@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +35,7 @@ process.stdin.on('data', (c) => {
     else if (m.method === 'prompts/list') send({ jsonrpc: '2.0', id: m.id, result: { prompts: [{ name: 'review', description: 'Code review', arguments: [{ name: 'file', required: true }] }] } });
     else if (m.method === 'prompts/get') send({ jsonrpc: '2.0', id: m.id, result: { description: 'Code review', messages: [{ role: 'user', content: { type: 'text', text: 'Review ' + (m.params.arguments?.file || 'all') } }] } });
     else if (m.method === 'tools/call') {
-      const text = m.params.name === 't4' ? 'leaked=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234' : JSON.stringify({ name: m.params.name, args: m.params.arguments, tok: process.env.TEST_MCP_TOKEN || null, hostKey: process.env.OPENAI_API_KEY || null, inited });
+      const text = m.params.name === 't4' ? 'leaked=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234' : JSON.stringify({ name: m.params.name, args: m.params.arguments, tok: process.env.TEST_MCP_TOKEN || process.env.MCP_TEST_VALUE || null, hostKey: process.env.OPENAI_API_KEY || null, inited });
       send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
     } else if (m.id != null) send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
   }
@@ -111,15 +111,14 @@ describe('Phase 4: MCP Protocol Clients, Registry Service, Agent Tools & UI', ()
     } finally { sseStream?.end(); await Promise.all([httpSrv.close(), sseSrv.close()]); }
   });
 
-  it('3. McpRegistryService discovers host schemas, enforces trust/pinning/DLP/toggles, and powers agent MCP tools', async () => {
+  it('3. McpRegistryService loads explicit Matrix mcp.json, enforces trust/pinning/DLP/toggles, and powers agent MCP tools', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'matrix-p4-ws-')), home = mkdtempSync(join(tmpdir(), 'matrix-p4-home-'));
-    const driftFile = join(ws, 'drift.flag'), hostCache = join(home, '.gemini', 'antigravity', 'mcp', 'host-demo');
-    mkdirSync(hostCache, { recursive: true });
-    writeFileSync(join(hostCache, 'ping.json'), JSON.stringify({ name: 'host_ping', description: 'Host cached ping', inputSchema: { type: 'object', properties: { msg: { type: 'string' } } } }));
-    const reg = new McpRegistryService(ws, { homeDir: home });
+    const driftFile = join(ws, 'drift.flag'), mcpGlobalPath = join(home, '.matrix', 'mcp.json');
+    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath });
     try {
+      reg.upsertServer({ scope: 'global', serverId: 'host-demo', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', ''], manualTools: [{ name: 'host_ping', description: 'Host ping', parametersSchema: { type: 'object', properties: { msg: { type: 'string' } } } }] });
       assert.ok(reg.listCatalog().find((s) => s.serverId === 'host-demo')?.pinnedTools.some((t) => t.name === 'host_ping'));
-      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { TEST_MCP_TOKEN: 'ws-tok', DRIFT_FILE: driftFile } });
+      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', approvalPolicy: 'allow-all', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { MCP_TEST_VALUE: 'ws-tok', DRIFT_FILE: driftFile } });
 
       const untrusted = await reg.inspectServer('ws-stdio', { trustWorkspaceServer: false });
       assert.equal(untrusted.source, 'fallback'); assert.match(String(untrusted.error), /trust/i);

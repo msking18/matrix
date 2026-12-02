@@ -25,6 +25,7 @@ import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import type { WorkspaceRuntimePool } from '../workspace/workspace-runtime-pool.ts';
 import type { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
 import { createPoolWorktreeHandlers } from './pool-worktree-handlers.ts';
+import { createMcpVaultIpcHandlers } from './mcp-vault-ipc-handlers.ts';
 
 export interface WorkbenchIpcHandlerDeps {
   getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker;
@@ -60,6 +61,7 @@ export function createWorkbenchIpcHandlers(
     ...createWorkspaceSettingsHandlers({ getRuntime, approvalBroker }),
     ...createCustomizationsIpcHandlers({ getRuntime, globalRegistry }),
     ...createImportIpcHandlers({ getRuntime }),
+    ...createMcpVaultIpcHandlers({ getRuntime, globalRegistry }),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
       : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),

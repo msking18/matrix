@@ -53,7 +53,7 @@ export function createCustomizationsIpcHandlers(deps: CustomizationsIpcHandlerDe
       const rt = getRuntime();
       return searchGroupedProjectMemories({ activeWorkspaceDir: rt.workspaceDir, recentWorkspaces: globalRegistry.listWorkspaces(false).active, input: req, agMemoryDataDir: rt.scanner.getAgMemoryDataDir?.() });
     },
-    ...createMcpIpcHandlers({ getRuntime }),
+    ...createMcpIpcHandlers({ getRuntime, globalRegistry }),
     'skills:upsert': async (req) => getRuntime().skillsManager.upsertSkill(req),
     'skills:delete': async (req) => getRuntime().skillsManager.deleteSkill(req),
     'skills:read': async (req) => getRuntime().skillsManager.readSkill(req),

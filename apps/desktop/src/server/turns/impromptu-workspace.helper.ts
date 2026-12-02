@@ -11,6 +11,7 @@ import { classifyShellCommand } from '../../../../../packages/sandbox/src/index.
 import { createCleanProcessEnv, DlpSecretFirewall, isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
 import type { ImpromptuStore } from '../registry/impromptu-store.ts';
 import type { ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
+import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 import type { SandboxExecResult } from './turn-execution-service.ts';
 
 const DEFAULT_SAFE_PREFIXES = ['git status', 'git diff', 'git log', 'node --version', 'npm test', 'ls', 'dir', 'pwd'] as const;
@@ -108,7 +109,7 @@ export function createImpromptuToolAuthorizer(params: {
   const sessionApprovedFolders = new Set<string>();
   const sessionCaps = new Set<ToolCapability>();
 
-  return async (capability: ToolCapability, call: NormalizedToolCall): Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; reason?: string }> => {
+  return async (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta): Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; reason?: string }> => {
     const conv = impromptuStore.get(conversationId);
     const defaultTempDir = impromptuStore.getDefaultTempDir(conversationId);
     const fallbackDir = conv?.workingDir || defaultTempDir;
@@ -123,7 +124,7 @@ export function createImpromptuToolAuthorizer(params: {
       if (hasFileCap && conv?.workingDir && isInsideDir(proposedDir, conv.workingDir)) {
         return { allowed: true, workingDir: conv.workingDir };
       }
-    } else if (conv?.workingDir && isInsideDir(proposedDir, conv.workingDir) && (conv.approvedCapabilities?.includes(capability) || sessionCaps.has(capability))) {
+    } else if (!meta?.mcpApprovalRequired && conv?.workingDir && isInsideDir(proposedDir, conv.workingDir) && (conv.approvedCapabilities?.includes(capability) || sessionCaps.has(capability))) {
       return { allowed: true, approvedElevation: capability === 'terminalExec', workingDir: conv.workingDir };
     }
 
@@ -132,7 +133,7 @@ export function createImpromptuToolAuthorizer(params: {
     const { approval, decision } = approvalBroker.requestApproval({
       ...(workspaceId ? { workspaceId } : {}),
       runId, nodeId: `impromptu:${conversationId}`, mode: 'impromptu', conversationId,
-      capability, toolName: call.name, targetPreview: preview,
+      capability, toolName: call.name, targetPreview: meta?.targetPreview || preview,
       folderPath: scopeFolder, permissionScope, workingDir: scopeFolder,
       isDefaultTempDir: isInsideDir(scopeFolder, defaultTempDir), interactive: true, signal,
     });
@@ -152,8 +153,12 @@ export function createImpromptuToolAuthorizer(params: {
       impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, ...(res.alwaysAllow ? { addCapability: 'fileRead' } : {}) });
       if (res.alwaysAllow) impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, addCapability: 'fileWrite' });
     } else {
-      if (res.alwaysAllow) sessionCaps.add(capability);
-      impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, ...(res.alwaysAllow ? { addCapability: capability } : {}) });
+      if (res.alwaysAllow && !meta?.mcpApprovalRequired) {
+        sessionCaps.add(capability);
+        impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, addCapability: capability });
+      } else {
+        impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir });
+      }
     }
     emitStatus({ state: 'TOOL_APPROVAL_RESOLVED', approvalId: approval.approvalId, approved: true, alwaysAllow: Boolean(res.alwaysAllow), workingDir: finalDir });
     return { allowed: true, approvedElevation: capability === 'terminalExec', workingDir: finalDir };

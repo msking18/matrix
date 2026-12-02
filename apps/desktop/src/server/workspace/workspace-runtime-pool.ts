@@ -68,7 +68,7 @@ export class WorkspaceRuntimePool {
       return { workspaceId: item.workspaceId, runtime: existing.runtime };
     }
     const runtime = new WorkspaceRuntime({
-      ...this.runtimeOptions, workspaceDir: item.workspaceDir,
+      ...this.runtimeOptions, workspaceDir: item.workspaceDir, workspaceId: item.workspaceId,
       ...(forcedDbPath ? { dbPath: forcedDbPath } : {}),
       globalVault: this.globalRegistry.vault,
       getGlobalSettings: () => this.globalRegistry.settings.getGlobalSettings(),

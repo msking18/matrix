@@ -179,8 +179,10 @@ describe('ControlPlaneServer & Dark-Mode UI E2E', () => {
     assert.equal(allowed.result.decision, 'AUTO_APPROVE');
     assert.equal(allowed.result.executed, true);
 
-    const catalog = await ipcOk<{ mcpServers: unknown[]; memory: { architectureNodes: unknown[]; deadEnds: Array<{ id: string }> } }>(baseUrl, 'customizations:getCatalog');
-    assert.ok(catalog.result.mcpServers.length >= 5 && catalog.result.memory.architectureNodes.length > 0 && catalog.result.memory.deadEnds.length > 0);
+    await ipcOk(baseUrl, 'mcp:upsertServer', { scope: 'workspace', serverId: 'e2e-catalog-srv', transport: 'streamable-http', mode: 'lazy', url: 'http://127.0.0.1:1/mcp' });
+    const catalog = await ipcOk<{ mcpServers: Array<{ serverId: string }>; memory: { architectureNodes: unknown[]; deadEnds: Array<{ id: string }> } }>(baseUrl, 'customizations:getCatalog');
+    assert.ok(catalog.result.mcpServers.some((s) => s.serverId === 'e2e-catalog-srv') && catalog.result.memory.architectureNodes.length > 0 && catalog.result.memory.deadEnds.length > 0);
+    await ipcOk(baseUrl, 'mcp:deleteServer', { serverId: 'e2e-catalog-srv', scope: 'workspace' });
     const reopened = await ipcOk<{ reopened: boolean; deadEnd: { status: string } | null }>(baseUrl, 'memory:reopenDeadEnd', { deadEndId: catalog.result.memory.deadEnds[0]!.id, reason: 'E2E revisit dead-end' });
     assert.equal(reopened.result.reopened, true);
     assert.equal(reopened.result.deadEnd?.status, 'REOPENED');

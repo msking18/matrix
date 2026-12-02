@@ -1,152 +1,176 @@
 /**
- * @fileoverview Passive, zero-spawn host MCP configuration and cached tool schema
- * discovery from `~/.gemini/config/mcp_config.json` and `~/.gemini/antigravity/mcp/`.
+ * @fileoverview Explicit multi-host MCP configuration discovery for the Import Wizard
+ * (`antigravity`, `claude-desktop`, `cursor`, `vscode`, and `codex` JSON/TOML). Zero passive merges.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord, normalizeProbedTools, type ProbedMcpTool } from './mcp-client-stdio.helper.ts';
 
-export interface DiscoveredHostMcpEntry {
-  serverId: string;
-  source: 'host-config' | 'host-cache' | 'host-config+cache';
-  configPath?: string;
-  cacheDir?: string;
-  transport: 'stdio' | 'sse' | 'streamable-http';
-  command?: string;
-  args: string[];
-  env?: Record<string, string>;
-  envKeys: string[];
-  url?: string;
-  headers?: Record<string, string>;
-  headerKeys: string[];
-  disabled?: boolean;
-  tools: ProbedMcpTool[];
+export type ImportHostSourceId = 'antigravity' | 'claude-desktop' | 'cursor' | 'vscode' | 'codex';
+
+export interface DiscoveredImportHostEntry {
+  source: ImportHostSourceId; serverId: string; configPath: string;
+  transport: 'stdio' | 'sse' | 'streamable-http'; command?: string; args: string[];
+  env?: Record<string, string>; envKeys: string[]; url?: string;
+  headers?: Record<string, string>; headerKeys: string[]; disabled?: boolean; tools: ProbedMcpTool[];
 }
+export interface HostImportDiscoveryOptions { homeDir?: string; workspaceDir?: string; platform?: NodeJS.Platform; appDataDir?: string; }
 
-export interface HostMcpDiscoveryOptions { homeDir?: string; geminiDir?: string; }
-
-const optStr = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
-const cleanStrRecord = (v: unknown): Record<string, string> | undefined => {
+const optStr = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+const cleanMap = (v: unknown): Record<string, string> | undefined => {
   if (!isRecord(v)) return undefined;
-  const out: Record<string, string> = {};
-  for (const [k, val] of Object.entries(v)) if (typeof val === 'string') out[k] = val;
+  const out = Object.fromEntries(Object.entries(v).filter(([, val]) => typeof val === 'string')) as Record<string, string>;
   return Object.keys(out).length > 0 ? out : undefined;
 };
-const cleanStrArray = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean) : [];
+const cleanArr = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean) : [];
+const readJsonSafe = (p: string): unknown => { if (!existsSync(p)) return null; try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } };
 
-function inferTransport(raw: Record<string, unknown>, url?: string): 'stdio' | 'sse' | 'streamable-http' {
-  const declared = (optStr(raw.transport) ?? optStr(raw.type) ?? '').toLowerCase();
-  if (declared === 'sse') return 'sse';
-  if (declared === 'streamable-http' || declared === 'http' || declared === 'streamablehttp') return 'streamable-http';
-  if (declared === 'stdio') return 'stdio';
+/** Infers MCP transport protocol from explicit config fields or endpoint URL. */
+export function inferMcpTransport(raw: Record<string, unknown>, url?: string): 'stdio' | 'sse' | 'streamable-http' {
+  const decl = (optStr(raw.transport) ?? optStr(raw.type) ?? '').toLowerCase();
+  if (decl === 'sse') return 'sse';
+  if (decl === 'streamable-http' || decl === 'http' || decl === 'streamablehttp') return 'streamable-http';
+  if (decl === 'stdio') return 'stdio';
   if (url) return /\/sse(\?|$)/i.test(url) ? 'sse' : 'streamable-http';
   return 'stdio';
 }
 
-function readJsonSafe(filePath: string): unknown {
-  if (!existsSync(filePath)) return null;
-  try { return JSON.parse(readFileSync(filePath, 'utf8')); } catch { return null; }
+const stripTomlComment = (line: string): string => {
+  let q: '"' | "'" | null = null, esc = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (esc) { esc = false; continue; }
+    if (ch === '\\' && q === '"') { esc = true; continue; }
+    if ((ch === '"' || ch === "'") && (!q || q === ch)) { q = q ? null : ch; continue; }
+    if (ch === '#' && !q) return line.slice(0, i);
+  }
+  return line;
+};
+const unquote = (s: string): string => { const t = s.trim(); return (t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")) ? t.slice(1, -1) : t; };
+const splitTopLevel = (body: string): string[] => {
+  const parts: string[] = []; let cur = '', q: '"' | "'" | null = null, esc = false;
+  for (const ch of body) {
+    if (esc) { cur += ch; esc = false; continue; }
+    if (ch === '\\' && q === '"') { cur += ch; esc = true; continue; }
+    if ((ch === '"' || ch === "'") && (!q || q === ch)) { q = q ? null : ch; cur += ch; continue; }
+    if (ch === ',' && !q) { if (cur.trim()) parts.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+};
+const parseTomlVal = (raw: string): unknown => {
+  const t = raw.trim();
+  if (t === 'true' || t === 'false') return t === 'true';
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) return t.slice(1, -1);
+  if (t.startsWith('[') && t.endsWith(']')) return splitTopLevel(t.slice(1, -1)).map(unquote);
+  if (t.startsWith('{') && t.endsWith('}')) {
+    const out: Record<string, string> = {};
+    for (const item of splitTopLevel(t.slice(1, -1))) { const eq = item.indexOf('='); if (eq > 0) out[unquote(item.slice(0, eq))] = unquote(item.slice(eq + 1)); }
+    return out;
+  }
+  return t;
+};
+
+/** Parses `[mcp_servers.<id>]` sections from a Codex `config.toml` file. */
+export function parseCodexTomlMcpServers(tomlText: string): Record<string, Record<string, unknown>> {
+  const servers: Record<string, Record<string, unknown>> = {}, lines = tomlText.split(/\r?\n/);
+  let curId = '', curSub: 'env' | 'headers' | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = stripTomlComment(lines[i]!).trim();
+    if (!line) continue;
+    if (line.startsWith('[') && line.endsWith(']')) {
+      const sec = line.slice(1, -1).trim(), sub = /\.(env|headers|http_headers)$/.exec(sec);
+      curSub = sub ? (sub[1] === 'env' ? 'env' : 'headers') : null;
+      const m = /^mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))$/.exec(sub ? sec.slice(0, sub.index) : sec);
+      curId = m ? (m[1] ?? m[2] ?? m[3] ?? '') : '';
+      if (curId) servers[curId] ??= {};
+      continue;
+    }
+    const eq = curId ? line.indexOf('=') : -1;
+    if (eq <= 0) continue;
+    const key = unquote(line.slice(0, eq));
+    let valStr = line.slice(eq + 1).trim();
+    while (valStr.startsWith('[') && !valStr.endsWith(']') && i + 1 < lines.length) valStr += ` ${stripTomlComment(lines[++i]!).trim()}`;
+    const val = parseTomlVal(valStr), target = servers[curId]!;
+    if (curSub) { if (typeof val === 'string') ((isRecord(target[curSub]) ? target[curSub] : (target[curSub] = {})) as Record<string, unknown>)[key] = val; }
+    else target[key === 'http_headers' ? 'headers' : key] = val;
+  }
+  return servers;
 }
 
-function loadHostConfigFile(filePath: string, byId: Map<string, DiscoveredHostMcpEntry>, pluginName?: string): void {
-  const parsed = readJsonSafe(filePath);
-  if (!isRecord(parsed)) return;
-  const map = isRecord(parsed.mcpServers) ? parsed.mcpServers : isRecord(parsed.servers) ? parsed.servers : null;
-  if (!map) return;
+function pushMapEntries(source: ImportHostSourceId, configPath: string, map: unknown, out: DiscoveredImportHostEntry[], pluginName?: string): void {
+  if (!isRecord(map)) return;
   for (const [rawId, cfg] of Object.entries(map)) {
     const baseId = rawId.trim();
     if (!baseId || !isRecord(cfg)) continue;
     const serverId = pluginName && baseId.toLowerCase() === 'mcp' ? `${pluginName}_${baseId}` : baseId;
-    const url = optStr(cfg.url) ?? optStr(cfg.serverUrl);
-    const command = optStr(cfg.command);
-    const args = cleanStrArray(cfg.args);
-    const env = cleanStrRecord(cfg.env);
-    const headers = cleanStrRecord(cfg.headers);
-    const prev = byId.get(serverId);
-    byId.set(serverId, {
-      serverId,
-      source: prev?.cacheDir ? 'host-config+cache' : 'host-config',
-      configPath: filePath,
-      ...(prev?.cacheDir ? { cacheDir: prev.cacheDir } : {}),
-      transport: inferTransport(cfg, url),
-      ...(command ? { command } : {}),
-      args,
-      ...(env ? { env } : {}),
-      envKeys: Object.keys(env ?? {}),
-      ...(url ? { url } : {}),
-      ...(headers ? { headers } : {}),
-      headerKeys: Object.keys(headers ?? {}),
-      ...(cfg.disabled === true ? { disabled: true } : {}),
-      tools: prev?.tools ?? [],
+    const url = optStr(cfg.url) ?? optStr(cfg.serverUrl), command = optStr(cfg.command);
+    const env = cleanMap(cfg.env), headers = cleanMap(cfg.headers) ?? cleanMap(cfg.http_headers);
+    out.push({
+      source, serverId, configPath, transport: inferMcpTransport(cfg, url), ...(command ? { command } : {}),
+      args: cleanArr(cfg.args), ...(env ? { env } : {}), envKeys: Object.keys(env ?? {}),
+      ...(url ? { url } : {}), ...(headers ? { headers } : {}), headerKeys: Object.keys(headers ?? {}),
+      ...(cfg.disabled === true || cfg.enabled === false ? { disabled: true } : {}), tools: [],
     });
   }
 }
 
-function loadPluginConfigs(pluginsDir: string, byId: Map<string, DiscoveredHostMcpEntry>): void {
-  if (!existsSync(pluginsDir)) return;
-  let dirs;
-  try { dirs = readdirSync(pluginsDir, { withFileTypes: true }); } catch { return; }
+function loadJsonServers(source: ImportHostSourceId, filePath: string, out: DiscoveredImportHostEntry[], pluginName?: string): void {
+  const parsed = readJsonSafe(filePath);
+  if (isRecord(parsed)) pushMapEntries(source, filePath, isRecord(parsed.mcpServers) ? parsed.mcpServers : parsed.servers, out, pluginName);
+}
+
+function attachAntigravityCache(geminiDir: string, entries: DiscoveredImportHostEntry[]): void {
+  const cacheRoot = join(geminiDir, 'antigravity', 'mcp');
+  if (!existsSync(cacheRoot)) return;
+  let dirs; try { dirs = readdirSync(cacheRoot, { withFileTypes: true }); } catch { return; }
   for (const d of dirs) {
     if (!d.isDirectory()) continue;
-    loadHostConfigFile(join(pluginsDir, d.name, 'mcp_config.json'), byId, d.name);
-  }
-}
-
-function loadCachedToolSchemas(serverDir: string): ProbedMcpTool[] {
-  let names: string[];
-  try { names = readdirSync(serverDir); } catch { return []; }
-  const rawTools: unknown[] = [];
-  for (const fileName of names) {
-    if (fileName.toLowerCase() === 'instructions.md' || !fileName.toLowerCase().endsWith('.json')) continue;
-    const parsed = readJsonSafe(join(serverDir, fileName));
-    if (!parsed) continue;
-    if (Array.isArray(parsed)) rawTools.push(...parsed);
-    else if (isRecord(parsed) && Array.isArray(parsed.tools)) rawTools.push(...parsed.tools);
-    else if (isRecord(parsed)) rawTools.push(parsed);
-  }
-  return normalizeProbedTools(rawTools).sort((a, b) => a.name.localeCompare(b.name));
-}
-
-function findMatchingServerId(byId: Map<string, DiscoveredHostMcpEntry>, dirName: string): string | null {
-  if (byId.has(dirName)) return dirName;
-  const lower = dirName.toLowerCase();
-  for (const id of byId.keys()) if (id.toLowerCase() === lower) return id;
-  for (const id of byId.keys()) if (lower.endsWith(`_${id.toLowerCase()}`)) return id;
-  return null;
-}
-
-/** Passively discovers host MCP server configs and cached Antigravity tool schemas without spawning processes. */
-export function discoverHostMcpServers(opts?: HostMcpDiscoveryOptions): DiscoveredHostMcpEntry[] {
-  const home = opts?.homeDir?.trim() || homedir();
-  const geminiDir = opts?.geminiDir?.trim() ? resolve(opts.geminiDir) : join(home, '.gemini');
-  const byId = new Map<string, DiscoveredHostMcpEntry>();
-
-  loadHostConfigFile(join(geminiDir, 'config', 'mcp_config.json'), byId);
-  loadHostConfigFile(join(geminiDir, 'antigravity', 'mcp_config.json'), byId);
-  loadPluginConfigs(join(geminiDir, 'config', 'plugins'), byId);
-  loadPluginConfigs(join(geminiDir, 'antigravity', 'plugins'), byId);
-
-  const cacheRoot = join(geminiDir, 'antigravity', 'mcp');
-  if (existsSync(cacheRoot)) {
-    let entries;
-    try { entries = readdirSync(cacheRoot, { withFileTypes: true }); } catch { entries = []; }
-    for (const dirent of entries) {
-      if (!dirent.isDirectory()) continue;
-      const cacheDir = join(cacheRoot, dirent.name);
-      const tools = loadCachedToolSchemas(cacheDir);
-      const matchedId = findMatchingServerId(byId, dirent.name);
-      if (matchedId) {
-        const existing = byId.get(matchedId)!;
-        byId.set(matchedId, { ...existing, source: 'host-config+cache', cacheDir, tools: tools.length > 0 ? tools : existing.tools });
-      } else if (tools.length > 0) {
-        byId.set(dirent.name, {
-          serverId: dirent.name, source: 'host-cache', cacheDir,
-          transport: 'stdio', args: [], envKeys: [], headerKeys: [], tools,
-        });
-      }
+    const files = (() => { try { return readdirSync(join(cacheRoot, d.name)); } catch { return []; } })();
+    const rawTools: unknown[] = [];
+    for (const f of files) {
+      if (f.toLowerCase() === 'instructions.md' || !f.toLowerCase().endsWith('.json')) continue;
+      const p = readJsonSafe(join(cacheRoot, d.name, f));
+      if (Array.isArray(p)) rawTools.push(...p); else if (isRecord(p) && Array.isArray(p.tools)) rawTools.push(...p.tools); else if (isRecord(p)) rawTools.push(p);
     }
+    const tools = normalizeProbedTools(rawTools).sort((a, b) => a.name.localeCompare(b.name));
+    if (!tools.length) continue;
+    const lower = d.name.toLowerCase();
+    const match = entries.find((e) => e.source === 'antigravity' && (e.serverId.toLowerCase() === lower || lower.endsWith(`_${e.serverId.toLowerCase()}`)));
+    if (match && !match.tools.length) match.tools = tools;
   }
-  return [...byId.values()].sort((a, b) => a.serverId.localeCompare(b.serverId));
+}
+
+/** Explicitly discovers MCP server definitions from external AI tools for the Import Wizard. */
+export function discoverImportHostConfigs(opts?: HostImportDiscoveryOptions): DiscoveredImportHostEntry[] {
+  const home = opts?.homeDir?.trim() || homedir(), ws = opts?.workspaceDir?.trim() ? resolve(opts.workspaceDir) : '';
+  const platform = opts?.platform ?? process.platform, out: DiscoveredImportHostEntry[] = [], geminiDir = join(home, '.gemini');
+  loadJsonServers('antigravity', join(geminiDir, 'config', 'mcp_config.json'), out);
+  loadJsonServers('antigravity', join(geminiDir, 'antigravity', 'mcp_config.json'), out);
+  for (const pRoot of [join(geminiDir, 'config', 'plugins'), join(geminiDir, 'antigravity', 'plugins')]) {
+    if (!existsSync(pRoot)) continue;
+    try {
+      for (const d of readdirSync(pRoot, { withFileTypes: true })) if (d.isDirectory()) loadJsonServers('antigravity', join(pRoot, d.name, 'mcp_config.json'), out, d.name);
+    } catch { /* ignore unreadable plugin root */ }
+  }
+  attachAntigravityCache(geminiDir, out);
+
+  const appData = opts?.appDataDir ?? (opts?.homeDir ? join(home, 'AppData', 'Roaming') : (process.env.APPDATA || join(home, 'AppData', 'Roaming')));
+  const claudeDesktop = platform === 'win32' ? join(appData, 'Claude', 'claude_desktop_config.json')
+    : platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+      : join(home, '.config', 'Claude', 'claude_desktop_config.json');
+  loadJsonServers('claude-desktop', claudeDesktop, out);
+  const claudeJson = readJsonSafe(join(home, '.claude.json'));
+  if (isRecord(claudeJson)) {
+    pushMapEntries('claude-desktop', join(home, '.claude.json'), claudeJson.mcpServers, out);
+    if (ws && isRecord(claudeJson.projects) && isRecord(claudeJson.projects[ws])) pushMapEntries('claude-desktop', join(home, '.claude.json'), claudeJson.projects[ws].mcpServers, out);
+  }
+  loadJsonServers('cursor', join(home, '.cursor', 'mcp.json'), out);
+  if (ws) { loadJsonServers('cursor', join(ws, '.cursor', 'mcp.json'), out); loadJsonServers('vscode', join(ws, '.vscode', 'mcp.json'), out); }
+  loadJsonServers('codex', join(home, '.codex', 'config.json'), out);
+  const codexToml = join(home, '.codex', 'config.toml');
+  if (existsSync(codexToml)) { try { pushMapEntries('codex', codexToml, parseCodexTomlMcpServers(readFileSync(codexToml, 'utf8')), out); } catch { /* ignore */ } }
+  return out;
 }

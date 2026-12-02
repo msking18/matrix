@@ -122,7 +122,26 @@ export function buildAtItems({ rawQ, isProj, ctx, fileResults, folderResults }) 
   return out.slice(0, 150);
 }
 
-/** Builds `/` action, skill, and workspace automation palette items. */
+/** Appends `/mcp:<serverId>:<promptName>` items from cached MCP server prompts. */
+export function pushMcpPromptSlashItems(out, ctx, q) {
+  const servers = ctx?.state?.mcpServers?.length ? ctx.state.mcpServers : (ctx?.state?.customizations?.mcpServers || []);
+  for (const m of servers) {
+    if (!m?.serverId || m.enabled === false) continue;
+    for (const p of m.prompts || []) {
+      if (!p?.name) continue;
+      const key = `mcp:${m.serverId}:${p.name}`;
+      if (!q || key.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q)) {
+        out.push({
+          kind: 'mcp-prompt', id: `${m.serverId}:${p.name}`, serverId: m.serverId, promptName: p.name,
+          arguments: Array.isArray(p.arguments) ? p.arguments : [],
+          label: `/${key}`, desc: p.description || `MCP prompt (${m.serverId})`, badge: 'MCP',
+        });
+      }
+    }
+  }
+}
+
+/** Builds `/` action, skill, MCP prompt, and workspace automation palette items. */
 export function buildSlashItems({ rawQ, isProj, ctx }) {
   const q = String(rawQ || '').toLowerCase();
   const out = [];
@@ -131,6 +150,7 @@ export function buildSlashItems({ rawQ, isProj, ctx }) {
     if (!q || c.id.includes(q) || c.desc.toLowerCase().includes(q)) out.push(c);
   }
   pushSkillMatches(out, ctx, q, '/');
+  pushMcpPromptSlashItems(out, ctx, q);
   if (isProj) {
     for (const a of ctx?.state?.automations || []) {
       const key = `auto:${a.id}`;

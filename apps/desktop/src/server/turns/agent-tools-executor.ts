@@ -21,11 +21,12 @@ import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspect
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
-import { formatCapabilitiesMcpServers, runCallMcpTool, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { formatCapabilitiesMcpServers, runCallMcpTool, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
 import type { FileLeaseGuard } from './file-lease-guard.ts';
 import { claimToolFileLeases, detectShellLeaseCollisions } from './file-lease-wiring.helper.ts';
+import { authorizeToolWithMcpPolicy, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 
 export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
 
@@ -54,12 +55,12 @@ export interface ToolExecContext {
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
   dagRepo?: DagRepository; turnsRepo?: TurnsRepository;
   scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService;
-  mcpRegistry?: McpToolRegistryLike;
+  mcpRegistry?: McpToolRegistryLike; eagerMcpToolMap?: Map<string, { serverId: string; toolName: string }>;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
   backgroundTaskManager?: BackgroundTaskManager;
   emitStatus?: (payload: Record<string, unknown>) => void;
   onBrowserEvent?: (payload: Record<string, unknown>) => void;
-  authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
+  authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
   signal?: AbortSignal; checkpointedShell?: Set<string>;
   spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
@@ -79,20 +80,10 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
   if (ctx.mode === 'impromptu' && IMPROMPTU_PROJECT_ONLY.has(call.name)) throw new Error(`Tool "${call.name}" denied in Impromptu mode (requires a project workspace).`);
 
-  let approvedElevation = false, authWorkingDir: string | undefined, extraExt: string | undefined;
   const cap = mapToolToCapability(call.name), liveWs = ctx.getWorkspaceSettings?.() ?? ctx.workspaceSettings;
-  if (cap && ctx.mode === 'impromptu') {
-    if (!ctx.authorizeTool) throw new Error('Tool denied in Impromptu mode: explicit user approval is required.');
-    const auth = await ctx.authorizeTool(cap, call);
-    if (!auth.allowed) throw new Error(auth.reason || `Tool "${call.name}" (${cap}) denied in Impromptu mode.`);
-    approvedElevation = Boolean(auth.approvedElevation); authWorkingDir = auth.workingDir;
-  } else if (cap && ctx.authorizeTool) {
-    const auth = await ctx.authorizeTool(cap, call);
-    if (!auth.allowed) throw new Error(auth.reason || `Tool "${call.name}" (${cap}) denied by workspace settings.`);
-    approvedElevation = Boolean(auth.approvedElevation); extraExt = auth.extraExternalFolder;
-  } else if (cap && liveWs?.permissions?.[cap] === 'deny') {
-    throw new Error(`Permission denied: "${cap}" is disabled in Workspace Settings.`);
-  }
+  const { approvedElevation, authWorkingDir, extraExternalFolder: extraExt } = await authorizeToolWithMcpPolicy({
+    mode: ctx.mode, call, capability: cap, liveWs, mcpRegistry: ctx.mcpRegistry, eagerMcpToolMap: ctx.eagerMcpToolMap, authorizeTool: ctx.authorizeTool,
+  });
   const effectiveWsDir = authWorkingDir ? resolve(authWorkingDir) : (ctx.workspaceDir ? resolve(ctx.workspaceDir) : '');
   if (ctx.mode === 'impromptu' && effectiveWsDir && cap) mkdirSync(effectiveWsDir, { recursive: true });
   const wsDir = ctx.mode === 'impromptu' ? effectiveWsDir : (ctx.workspaceDir ? resolve(ctx.workspaceDir) : '');
@@ -116,8 +107,15 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     return scrub({ output: buildCompactCapabilitiesJson({ mode: ctx.mode, tools: getModeToolDefinitions(ctx.mode).map((t) => t.name), skills, mcpServers, query: typeof args.query === 'string' ? args.query : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }) });
   }
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
-  if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
+  const driftReapprove = ctx.authorizeTool ? async ({ serverId, toolName }: { serverId: string; toolName: string }) => (await ctx.authorizeTool!('codeExec', call, { mcpApprovalRequired: true, targetPreview: `${serverId}::${toolName} [HASH DRIFT - RE-APPROVE]`, serverId, toolName })).allowed : undefined;
+  if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });
   if (call.name === 'read_mcp_resource') return scrub({ output: await runReadMcpResource({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  if (call.name === 'get_mcp_prompt') return scrub({ output: await runGetMcpPrompt({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  if (call.name.startsWith('mcp__')) {
+    const target = ctx.eagerMcpToolMap?.get(call.name);
+    if (!target) throw new Error(`Unknown eager MCP tool "${call.name}".`);
+    return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args: { serverId: target.serverId, toolName: target.toolName, arguments: args }, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });
+  }
   const memDir = ctx.memoryWorkspaceDir ? resolve(ctx.memoryWorkspaceDir) : wsDir;
   const memScanner = ctx.scanner ?? new CustomizationsScanner(memDir || process.cwd());
   if (call.name === 'search_memory') {

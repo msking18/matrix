@@ -8,6 +8,7 @@ import type { NormalizedToolCall } from '../../../../../packages/shared-types/sr
 import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceFolderConfig, WorkspacePermissions } from '../workspace/workspace-settings-store.ts';
 import type { PermissionScope, ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
+import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 
 /** Optional blanket folder/shell permission flags stored in workspace settings. */
 export interface ProjectAgentPermissions {
@@ -75,8 +76,10 @@ const resolveContainingFolder = (targetPath: string, toolName: string): string =
   return dirname(abs);
 };
 
-const summarizeTarget = (call: NormalizedToolCall): string => {
+const summarizeTarget = (call: NormalizedToolCall, meta?: McpToolAuthMeta): string => {
+  if (meta?.targetPreview) return meta.targetPreview.slice(0, 220);
   const a = (call.arguments ?? {}) as Record<string, unknown>;
+  if (call.name === 'call_mcp_tool' && a.serverId && a.toolName) return `${String(a.serverId)}::${String(a.toolName)}`.slice(0, 220);
   return String(a.command ?? a.filePath ?? a.path ?? a.task ?? a.query ?? call.name).slice(0, 220);
 };
 
@@ -111,7 +114,7 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     return res;
   };
 
-  return async (capability: ToolCapability, call: NormalizedToolCall): Promise<ProjectFolderAuthResult> => {
+  return async (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta): Promise<ProjectFolderAuthResult> => {
     const liveSettings = params.getWorkspaceSettings?.() ?? workspaceSettings;
     const perms = liveSettings?.permissions;
     const explicitMode = perms?.[capability];
@@ -130,10 +133,10 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     }
 
     if (capability !== 'fileRead' && capability !== 'fileWrite') {
-      if ((explicitMode ?? 'allow') === 'allow' || sessionCaps.has(capability)) return { allowed: true };
-      const res = await promptUser({ capability, toolName: call.name, targetPreview: summarizeTarget(call) });
+      if (!meta?.mcpApprovalRequired && ((explicitMode ?? 'allow') === 'allow' || sessionCaps.has(capability))) return { allowed: true };
+      const res = await promptUser({ capability, toolName: call.name, targetPreview: summarizeTarget(call, meta) });
       if (!res.approved) return { allowed: false, reason: res.reason || `User denied "${call.name}" (${capability}).` };
-      if (res.alwaysAllow) sessionCaps.add(capability);
+      if (res.alwaysAllow && !meta?.mcpApprovalRequired) sessionCaps.add(capability);
       return { allowed: true };
     }
 

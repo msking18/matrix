@@ -15,6 +15,7 @@ import { guardTurnRoute, isAllowedOrigin, isProtectedApiPath, readJsonBody, send
 import { handleDaemonEventsSse, parseSseTopics } from './sse-events-route.ts';
 import { handleNodeEventsSse, handleTurnSseStream } from './sse-turn-route.ts';
 import { handleAttachmentRoute } from './attachment-route.ts';
+import { handleMcpOAuthRoute } from './mcp-oauth-route.ts';
 import { bootstrapWorkspaceControlPlane, type BootstrappedControlPlane } from '../workspace/workspace-bootstrap.ts';
 
 /** Configuration options for `ControlPlaneServer`. */
@@ -81,7 +82,9 @@ export class ControlPlaneServer {
     });
     this.server = server;
     const info = server.address() as AddressInfo;
-    return (this.address = { host: this.host, port: info.port, url: `http://${this.host}:${info.port}` });
+    this.address = { host: this.host, port: info.port, url: `http://${this.host}:${info.port}` };
+    this.plane?.mcpOAuth?.setRedirectBaseUrl(this.address.url);
+    return this.address;
   }
 
   /** Stops the HTTP server and closes owned SQLite/Vault resources. */
@@ -107,10 +110,8 @@ export class ControlPlaneServer {
     if (!plane || !addr) { sendJson(res, 503, { ok: false, error: 'Control plane not initialized' }); return; }
 
     const url = new URL(req.url ?? '/', addr.url);
-    if (url.pathname === '/api/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null });
-      return;
-    }
+    if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
+    if (await handleMcpOAuthRoute(req, res, url, plane.mcpOAuth)) return;
     if (isProtectedApiPath(url.pathname) && !verifyDaemonAuth(req, this.authToken)) {
       sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' });
       return;

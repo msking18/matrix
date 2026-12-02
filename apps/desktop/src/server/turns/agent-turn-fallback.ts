@@ -13,6 +13,7 @@ import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-stor
 import { buildBoundedHistoryWithAnchors } from './prompt-budget.ts';
 import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
 
 /** Execution metadata passed into {@link runFallbackTurnStream}. */
 export interface FallbackContext {
@@ -117,6 +118,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     : '';
   const skillsCtx = hydrateMentionedSkills(ctx, input.skillNames);
   const mcpCtx = hydrateMentionedMcp(ctx, input.mcpServerIds);
+  const mcpInstr = formatActiveMcpInstructions(ctx.mcpRegistry, ctx.workspaceSettings, input.mcpServerIds);
   const gatePrompt = ctx.confidenceGate?.enabled
     ? `Step 0 Confidence Gate (${ctx.confidenceGate.thresholdPct}%): Before invoking any mutating, shell, or sub-agent tool on an ambiguous or multi-approach request, assess your confidence (0-100%). If confidence < ${ctx.confidenceGate.thresholdPct}% or multiple valid architectural approaches exist, DO NOT call mutating tools; reply immediately starting with "CLARIFICATION_REQUIRED:" followed by concise numbered questions/options.`
     : '';
@@ -153,6 +155,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     partitioned.folders.length ? `Mentioned folders: ${partitioned.folders.map((f) => `${f}/`).join(', ')}` : '',
     foldersCtx ? `Folder Context (structure only; use read_file to inspect file contents):\n${foldersCtx}` : '',
     mcpCtx ? `Attached MCP Servers:\n${mcpCtx}` : '',
+    mcpInstr ? `MCP Server Instructions:\n${mcpInstr}` : '',
     input.attachments?.length ? `Attachments: ${input.attachments.map((a) => `${a.name} (${a.kind}, ${a.sizeBytes}B)`).join(', ')}` : '',
   ].filter(Boolean).join('\n\n');
   const imageAttachments = (input.attachments ?? [])

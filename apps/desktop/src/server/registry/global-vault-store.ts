@@ -5,13 +5,15 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DlpSecretFirewall, VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
 import { ApiKeysRepository, type MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
+import { GlobalVaultSecretsStore } from './global-vault-secrets.ts';
 
-/** Global vault facade exposing repositories, enclave, and DLP firewall over `global.db`. */
+/** Global vault facade exposing repositories, enclave, DLP firewall, and named secrets over `global.db`. */
 export interface GlobalVaultStore {
   readonly vaultDb: MatrixDatabase;
   readonly keysRepo: ApiKeysRepository;
   readonly enclave: VaultEnclave;
   readonly dlpFirewall: DlpSecretFirewall;
+  readonly secrets: GlobalVaultSecretsStore;
   destroy(): void;
 }
 
@@ -103,9 +105,10 @@ export function createGlobalVaultStore(rawDb: DatabaseSync, options?: { masterPa
   const enclave = new VaultEnclave(passphrase);
   const dlpFirewall = new DlpSecretFirewall();
   const keysRepo = new ApiKeysRepository(vaultDb);
+  const secrets = new GlobalVaultSecretsStore(vaultDb, enclave, dlpFirewall);
   hydrateActiveKeys(keysRepo, enclave, dlpFirewall);
 
-  return { vaultDb, keysRepo, enclave, dlpFirewall, destroy: () => { enclave.destroy(); } };
+  return { vaultDb, keysRepo, enclave, dlpFirewall, secrets, destroy: () => { enclave.destroy(); } };
 }
 
 /** Migrates legacy workspace `api_keys` and `discovered_models` rows into `global.db` idempotently. */

@@ -1,6 +1,6 @@
 /** @fileoverview Inline `@` mention parsing, synchronized textarea highlight backdrop, and chat-bubble pill rendering. */
 
-const MENTION_TOKEN_RE = /(^|[\s(])(@(?:skill:|mcp:)?[^\s,;()[\]{}"'`<>]+|\/(?:auto:[^\s]+|compact|branch|archive|model|clear|skill)(?=\s|$))/g;
+const MENTION_TOKEN_RE = /(^|[\s(])(@(?:skill:|mcp:)?[^\s,;()[\]{}"'`<>]+|\/(?:auto:[^\s]+|mcp:[^\s]+|compact|branch|archive|model|clear|skill)(?=\s|$))/g;
 
 const classifyToken = (tok) => {
   if (tok.startsWith('@skill:') || tok.startsWith('/')) return 'is-skill';

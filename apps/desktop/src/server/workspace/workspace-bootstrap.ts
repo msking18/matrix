@@ -23,6 +23,10 @@ import { WorkspaceRuntimePool } from './workspace-runtime-pool.ts';
 import { ChatWorktreeService } from './chat-worktree-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
+import { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
+import { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
+import { McpSessionPool } from '../customizations/mcp-session-pool.helper.ts';
 import { createWorkbenchIpcHandlers } from '../ipc/workbench-ipc-handlers.ts';
 import { AgentTurnRunner } from '../turns/agent-turn-runner.ts';
 import { FileLeaseGuard } from '../turns/file-lease-guard.ts';
@@ -43,7 +47,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; approvalBroker: ToolApprovalBroker; worktreeService: ChatWorktreeService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; approvalBroker: ToolApprovalBroker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -62,6 +66,10 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
   const worktreeService = new ChatWorktreeService();
+  const mcpDiagnostics = new McpDiagnosticsService({ eventBus, dlpFirewall: globalRegistry.vault.dlpFirewall });
+  const mcpOAuth = new McpOAuthService({ globalVault: globalRegistry.vault, diagnostics: mcpDiagnostics });
+  const globalMcpPool = new McpSessionPool(undefined, { poolKey: 'global', diagnostics: mcpDiagnostics });
+  const globalMcpHttpPool = new McpHttpSessionPool({ diagnostics: mcpDiagnostics });
   const workspaceScope = new AsyncLocalStorage<string | undefined>();
   const fsDialog = options.fsDialog ?? new FsDialogService();
   let turnRunner!: AgentTurnRunner;
@@ -71,11 +79,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
       agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo,
+      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalVault: globalRegistry.vault,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
@@ -162,17 +172,23 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, approvalBroker, worktreeService, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, approvalBroker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
         try { turnRunner.abortAll(); } finally {
           try { pool.closeAll(); } finally {
-            try { unboundRuntime.close(); } finally { globalRegistry.close(); }
+            try { unboundRuntime.close(); } finally {
+              try { globalMcpPool.shutdown(); void globalMcpHttpPool.dispose(); } finally { globalRegistry.close(); }
+            }
           }
         }
       },
     };
   } catch (err) {
-    try { pool.closeAll(); } finally { try { unboundRuntime.close(); } finally { globalRegistry.close(); } }
+    try { pool.closeAll(); } finally {
+      try { unboundRuntime.close(); } finally {
+        try { globalMcpPool.shutdown(); void globalMcpHttpPool.dispose(); } finally { globalRegistry.close(); }
+      }
+    }
     throw err;
   }
 }
