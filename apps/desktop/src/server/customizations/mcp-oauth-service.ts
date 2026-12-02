@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { GlobalVaultStore } from '../registry/global-vault-store.ts';
 import type { McpDiagnosticsService } from './mcp-diagnostics.helper.ts';
-import { discoverOAuthMetadata, isHttp401Error, postOAuthTokenEndpoint } from './mcp-oauth-discovery.helper.ts';
+import { assertSafeOAuthUrl, discoverOAuthMetadata, isHttp401Error, postOAuthTokenEndpoint } from './mcp-oauth-discovery.helper.ts';
 import { buildOAuthTokenKey, McpOAuthStore, type McpOAuthStatus } from './mcp-oauth-store.ts';
 import type { McpOAuthConfig, McpRegistryScope } from './mcp-registry.helper.ts';
 
@@ -51,13 +51,17 @@ export class McpOAuthService {
     this.store = new McpOAuthStore(opts.globalVault.vaultDb, opts.globalVault.enclave, opts.globalVault.dlpFirewall);
     this.dlpFirewall = opts.globalVault.dlpFirewall;
     this.diagnostics = opts.diagnostics;
-    this.redirectBaseUrl = (opts.redirectBaseUrl ?? 'http://127.0.0.1:4173').replace(/\/+$/, '');
+    this.redirectBaseUrl = (opts.redirectBaseUrl ?? 'http://127.0.0.1:4173').trim().replace(/\/+$/, '');
+    assertSafeOAuthUrl(this.redirectBaseUrl, 'OAuth redirectBaseUrl', { loopbackOnly: true });
     this.fetchFn = opts.fetchFn ?? fetch;
     this.pendingTtlMs = opts.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
   }
 
   setRedirectBaseUrl(baseUrl: string): void {
-    if (baseUrl?.trim()) this.redirectBaseUrl = baseUrl.trim().replace(/\/+$/, '');
+    const trimmed = baseUrl?.trim().replace(/\/+$/, '');
+    if (!trimmed) return;
+    assertSafeOAuthUrl(trimmed, 'OAuth redirectBaseUrl', { loopbackOnly: true });
+    this.redirectBaseUrl = trimmed;
   }
 
   private pruneExpired(): void {
@@ -76,8 +80,10 @@ export class McpOAuthService {
     const state = randomBytes(24).toString('base64url');
     const poolKey = opts?.poolKey ?? resolveOAuthPoolKey(server.scope, server.perWorkspace, opts?.workspaceId);
     const tokenKey = buildOAuthTokenKey(server.serverId, poolKey);
-    const base = (opts?.redirectBaseUrl || this.redirectBaseUrl).replace(/\/+$/, '');
+    const base = (opts?.redirectBaseUrl || this.redirectBaseUrl).trim().replace(/\/+$/, '');
+    assertSafeOAuthUrl(base, 'OAuth redirectBaseUrl', { loopbackOnly: true });
     const redirectUri = server.oauth?.redirectUri?.trim() || `${base}/api/mcp/oauth/callback`;
+    assertSafeOAuthUrl(redirectUri, 'OAuth redirectUri', { loopbackOnly: true });
     const clientId = server.oauth?.clientId?.trim() || 'matrix-desktop';
     const expiresAtMs = Date.now() + this.pendingTtlMs;
     this.pendingFlows.set(state, {
@@ -117,11 +123,11 @@ export class McpOAuthService {
     const pending = state ? this.pendingFlows.get(state) : undefined;
     if (state) this.pendingFlows.delete(state);
     this.pruneExpired();
-    const errParam = url.searchParams.get('error')?.trim();
-    if (errParam) return { ok: false, status: 400, serverId: pending?.serverId, error: this.dlpFirewall.scrub(url.searchParams.get('error_description')?.trim() || errParam).sanitizedText };
-    const code = url.searchParams.get('code')?.trim() || '';
     if (!state || !pending) return { ok: false, status: 400, error: 'Invalid or already-used OAuth state.' };
     if (Date.now() > pending.expiresAt) return { ok: false, status: 400, serverId: pending.serverId, error: 'OAuth state expired.' };
+    const errParam = url.searchParams.get('error')?.trim();
+    if (errParam) return { ok: false, status: 400, serverId: pending.serverId, error: this.dlpFirewall.scrub(url.searchParams.get('error_description')?.trim() || errParam).sanitizedText };
+    const code = url.searchParams.get('code')?.trim() || '';
     if (!code) return { ok: false, status: 400, serverId: pending.serverId, error: 'Missing OAuth authorization code.' };
 
     const exchanged = await postOAuthTokenEndpoint(pending.tokenEndpoint, {

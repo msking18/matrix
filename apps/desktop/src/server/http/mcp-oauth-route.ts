@@ -71,8 +71,8 @@ export async function handleMcpOAuthRoute(
     } else {
       sendOAuthHtml(res, result.status || 400, 'MCP OAuth Failed', result.error || 'OAuth authorization failed.');
     }
-  } catch (err) {
-    sendOAuthHtml(res, 400, 'MCP OAuth Failed', err instanceof Error ? err.message : String(err));
+  } catch {
+    sendOAuthHtml(res, 400, 'MCP OAuth Failed', 'OAuth callback failed.');
   }
   return true;
 }

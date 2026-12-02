@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ControlPlaneServer } from '../src/server/http/control-plane-server.ts';
+import { handleMcpOAuthRoute } from '../src/server/http/mcp-oauth-route.ts';
 import { openGlobalRegistry } from '../src/server/workspace/bootstrap-helpers.ts';
 import { McpOAuthService } from '../src/server/customizations/mcp-oauth-service.ts';
 
@@ -115,45 +116,41 @@ test('OAuth 2.1 + S256 PKCE flow, single-use state callback, encrypted storage, 
   try {
     const addr = await cp.start(), plane = cp.getControlPlane()!;
     await plane.router.handle('mcp:upsertServer', { scope: 'global', serverId: 'remote-oauth', transport: 'streamable-http', mode: 'lazy', url: mock.mcpUrl });
-
     const unauthRes = await plane.router.handle('mcp:callTool', { serverId: 'remote-oauth', toolName: 'whoami' });
     assert.equal(unauthRes.ok, false);
     assert.equal((await plane.router.handle('mcp:getDiagnostics', { serverId: 'remote-oauth' })).diagnostics[0]?.status, 'auth_required');
-
     const started = await plane.router.handle('mcp:startOAuth', { serverId: 'remote-oauth' });
     const authUrl = new URL(started.authorizationUrl);
     assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
     assert.ok((authUrl.searchParams.get('code_challenge') ?? '').length >= 43);
     assert.ok((authUrl.searchParams.get('state') ?? '').length >= 24);
     assert.equal(authUrl.searchParams.get('redirect_uri'), `http://127.0.0.1:${addr.port}/api/mcp/oauth/callback`);
-
     const idpRes = await (await fetch(authUrl)).json() as { code: string; state: string };
     const cbUrl = `${addr.url}/api/mcp/oauth/callback?code=${encodeURIComponent(idpRes.code)}&state=${encodeURIComponent(idpRes.state)}`;
     const cbRes = await fetch(cbUrl), cbHtml = await cbRes.text();
     assert.equal(cbRes.status, 200);
     assert.equal(cbRes.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'");
     assert.equal(cbHtml.includes('tok_access_'), false); assert.equal(cbHtml.includes('tok_refresh_'), false);
-
     const row = plane.vaultDb.raw.prepare('SELECT token_key, encrypted_tokens FROM mcp_oauth_tokens WHERE server_id = ?').get('remote-oauth') as { token_key: string; encrypted_tokens: Uint8Array };
     assert.equal(row.token_key, 'global::remote-oauth');
     assert.equal(Buffer.from(row.encrypted_tokens).toString('utf8').includes('tok_access_'), false);
     assert.equal((await plane.router.handle('mcp:getOAuthStatus', { serverId: 'remote-oauth' })).connected, true);
-
     assert.equal((await fetch(cbUrl)).status, 400);
     assert.equal((await fetch(`${addr.url}/api/mcp/oauth/callback?code=x&state=unknown-nonce`)).status, 400);
-
+    const spoofRes = await fetch(`${addr.url}/api/mcp/oauth/callback?error=access_denied&error_description=spoofed`);
+    const spoofHtml = await spoofRes.text();
+    assert.equal(spoofRes.status, 400);
+    assert.ok(spoofHtml.includes('Invalid or already-used OAuth state.') && !spoofHtml.includes('spoofed'));
     const firstAccess = [...state.validAccessTokens][0];
     state.validAccessTokens.delete(firstAccess);
     const callRes = await plane.router.handle('mcp:callTool', { serverId: 'remote-oauth', toolName: 'whoami' });
     assert.equal(callRes.ok, true);
     assert.ok(state.tokenGrants.includes('refresh_token'));
     assert.match(callRes.text, /^authed:tok_access_/);
-
     state.validAccessTokens.clear(); state.validRefreshTokens.clear();
     const expiredCall = await plane.router.handle('mcp:callTool', { serverId: 'remote-oauth', toolName: 'whoami' });
     assert.equal(expiredCall.ok, false);
     assert.equal((await plane.router.handle('mcp:getDiagnostics', { serverId: 'remote-oauth' })).diagnostics[0]?.status, 'auth_required');
-
     const disc = await plane.router.handle('mcp:disconnectOAuth', { serverId: 'remote-oauth' });
     assert.equal(disc.disconnected, true);
     assert.equal((plane.vaultDb.raw.prepare('SELECT COUNT(*) AS c FROM mcp_oauth_tokens WHERE server_id = ?').get('remote-oauth') as { c: number }).c, 0);
@@ -162,17 +159,38 @@ test('OAuth 2.1 + S256 PKCE flow, single-use state callback, encrypted storage, 
   } finally { await cp.stop(); await mock.close(); safeRm(root); }
 });
 
-test('Expired pending OAuth state returns HTTP 400', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'matrix-p2-oauth-ttl-'));
-  const gReg = openGlobalRegistry({ globalDbPath: join(root, 'global.db'), masterPassphrase: 'ttl-pass' }, null);
+test('Expired state, SSRF/loopback URL checks, 302 redirect blocking, and route error scrubbing', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'matrix-p2-oauth-sec-'));
+  const gReg = openGlobalRegistry({ globalDbPath: join(root, 'global.db'), masterPassphrase: 'sec-pass' }, null);
+  const redirSrv = createServer((_req, res) => { res.writeHead(302, { Location: 'http://169.254.169.254/latest' }).end(); });
+  await new Promise<void>((r) => redirSrv.listen(0, '127.0.0.1', () => r()));
+  const redirOrigin = `http://127.0.0.1:${(redirSrv.address() as { port: number }).port}`;
   try {
-    const oauth = new McpOAuthService({ globalVault: gReg.vault, pendingTtlMs: 15 });
-    const started = await oauth.startOAuth({
+    const ttlOauth = new McpOAuthService({ globalVault: gReg.vault, pendingTtlMs: 15 });
+    const ttlStart = await ttlOauth.startOAuth({
       serverId: 'ttl-srv', scope: 'global', url: 'https://mcp.example.com/mcp',
       oauth: { authorizationUrl: 'https://auth.example.com/authorize', tokenUrl: 'https://auth.example.com/token' },
     });
     await new Promise((r) => setTimeout(r, 30));
-    const res = await oauth.handleCallback(new URL(`http://127.0.0.1:4173/api/mcp/oauth/callback?code=c1&state=${encodeURIComponent(started.state)}`));
-    assert.equal(res.ok, false); assert.equal(res.status, 400); assert.match(res.error ?? '', /expired|invalid/i);
-  } finally { gReg.close(); safeRm(root); }
+    const ttlRes = await ttlOauth.handleCallback(new URL(`http://127.0.0.1:4173/api/mcp/oauth/callback?code=c1&state=${encodeURIComponent(ttlStart.state)}`));
+    assert.equal(ttlRes.ok, false); assert.equal(ttlRes.status, 400); assert.match(ttlRes.error ?? '', /expired|invalid/i);
+
+    const oauth = new McpOAuthService({ globalVault: gReg.vault });
+    await assert.rejects(() => oauth.startOAuth({ serverId: 's1', scope: 'global', url: 'https://mcp.example.com/mcp', oauth: { authorizationUrl: 'http://169.254.169.254/auth', tokenUrl: 'https://auth.example.com/token' } }), /https:\/\/ or loopback/i);
+    await assert.rejects(() => oauth.startOAuth({ serverId: 's2', scope: 'global', url: 'https://mcp.example.com/mcp', oauth: { authorizationUrl: 'https://auth.example.com/auth', tokenUrl: 'https://auth.example.com/token', redirectUri: 'https://evil.example.com/cb' } }), /loopback/i);
+    const prBadFetch = (async () => new Response(JSON.stringify({ authorization_servers: ['http://169.254.169.254'] }), { status: 200 })) as typeof fetch;
+    await assert.rejects(() => oauth.startOAuth({ serverId: 's3', scope: 'global', url: 'https://mcp.example.com/mcp' }, { fetchFn: prBadFetch }), /https:\/\/ or loopback/i);
+    const asBadFetch = (async () => new Response(JSON.stringify({ authorization_endpoint: 'http://169.254.169.254/auth', token_endpoint: 'https://auth.example.com/token' }), { status: 200 })) as typeof fetch;
+    await assert.rejects(() => oauth.startOAuth({ serverId: 's4', scope: 'global', url: 'https://mcp.example.com/mcp' }, { fetchFn: asBadFetch }), /https:\/\/ or loopback/i);
+    await assert.rejects(() => oauth.startOAuth({ serverId: 's5', scope: 'global', url: `${redirOrigin}/mcp` }), /discovery failed/i);
+    const started = await oauth.startOAuth({ serverId: 's6', scope: 'global', url: 'https://mcp.example.com/mcp', oauth: { authorizationUrl: 'https://auth.example.com/auth', tokenUrl: `${redirOrigin}/token` } });
+    await assert.rejects(() => oauth.handleCallback(new URL(`http://127.0.0.1:4173/api/mcp/oauth/callback?code=c1&state=${encodeURIComponent(started.state)}`)));
+    let body = '', status = 0;
+    const mockRes = { writeHead(s: number) { status = s; return this; }, end(b: string) { body = b; } } as unknown as ServerResponse;
+    await handleMcpOAuthRoute({ method: 'GET' } as IncomingMessage, mockRes, new URL('http://127.0.0.1:4173/api/mcp/oauth/callback'), { handleCallback: async () => { throw new Error('SECRET_INTERNAL_TRACE'); } } as unknown as McpOAuthService);
+    assert.equal(status, 400); assert.ok(body.includes('OAuth callback failed.') && !body.includes('SECRET_INTERNAL_TRACE'));
+  } finally {
+    await new Promise<void>((r) => redirSrv.close(() => r()));
+    gReg.close(); safeRm(root);
+  }
 });
