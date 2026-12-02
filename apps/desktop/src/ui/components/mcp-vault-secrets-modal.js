@@ -13,11 +13,12 @@ const el = (tag, cls, text, props, styles) => {
 export function openMcpVaultSecretsModal(ctx, onUpdated) {
   const hasWs = Boolean(ctx?.state?.workspaceDir);
   mountModal('MCP Vault Secrets & Workspace Trust', false, (body, close) => {
-    const stack = el('div', 'view-stack', null, null, { gap: '12px' });
+    const col = (gap = '10px', extra) => el('div', null, null, null, { display: 'flex', flexDirection: 'column', gap, ...extra });
+    const stack = col('12px');
     const keyIn = mkIn('text', 'input mono', { placeholder: 'GITHUB_TOKEN', required: true });
     const valIn = mkIn('password', 'input mono', { placeholder: 'Paste secret value (write-only)...', required: true });
     const saveSecretBtn = el('button', 'btn btn-sm btn-primary', 'Save Vault Secret', { type: 'submit' });
-    const secretForm = el('form', 'view-stack', null, null, { gap: '8px' });
+    const secretForm = el('form', null, null, null, { display: 'flex', flexDirection: 'column', gap: '8px' });
     const secretGrid = el('div', 'form-grid');
     secretGrid.append(field('Secret Key Name', keyIn), field('Secret Value (Write-Only)', valIn));
     secretForm.append(
@@ -26,11 +27,11 @@ export function openMcpVaultSecretsModal(ctx, onUpdated) {
       saveSecretBtn,
     );
 
-    const secretsHost = el('div', 'view-stack', null, null, { gap: '6px', maxHeight: '170px', overflowY: 'auto' });
+    const secretsHost = col('6px', { maxHeight: '190px', overflowY: 'auto', paddingRight: '2px' });
     const trustCb = mkIn('checkbox', null, { checked: false, disabled: !hasWs });
-    const trustRow = el('label', 'toggle-row');
+    const trustRow = el('label', 'toggle-row', null, null, { flexShrink: '0' });
     trustRow.append(el('span', null, hasWs ? 'Trust active workspace for .matrix/mcp.json & Vault secrets' : 'Open a workspace to configure workspace trust & allowlist'), trustCb);
-    const allowHost = el('div', 'view-stack', null, null, { gap: '4px', maxHeight: '150px', overflowY: 'auto' });
+    const allowHost = col('4px', { maxHeight: '150px', overflowY: 'auto', paddingRight: '2px' });
     const saveAllowBtn = el('button', 'btn btn-sm btn-primary', 'Save Allowlist', { type: 'button', disabled: !hasWs });
 
     let secrets = [];
@@ -42,10 +43,10 @@ export function openMcpVaultSecretsModal(ctx, onUpdated) {
         secretsHost.replaceChildren(el('div', 'muted', 'No named Vault secrets stored yet.'));
       } else {
         secretsHost.replaceChildren(...secrets.map((s) => {
-          const row = el('div', 'posture-card card-header', null, null, { marginBottom: '0', padding: '7px 10px', minHeight: '0', flexWrap: 'wrap', gap: '6px' });
-          const left = el('div', 'topbar-left', null, null, { flexWrap: 'wrap', gap: '6px' });
-          left.append(el('strong', 'mono', s.keyName), el('span', 'badge mono', s.hint || 'sealed'), el('span', 'badge badge-gold mono', `\${vault:${s.keyName}}`));
-          const delBtn = el('button', 'btn btn-sm btn-danger', 'Delete', { type: 'button' });
+          const row = el('div', 'posture-card', null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', padding: '8px 10px', flexShrink: '0' });
+          const left = el('div', null, null, null, { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', minWidth: '0', flex: '1 1 220px' });
+          left.append(el('strong', 'mono', s.keyName, null, { wordBreak: 'break-all' }), el('span', 'badge mono', s.hint || 'sealed'), el('span', 'badge badge-gold mono', `\${vault:${s.keyName}}`, null, { wordBreak: 'break-all' }));
+          const delBtn = el('button', 'btn btn-sm btn-danger', 'Delete', { type: 'button' }, { flexShrink: '0' });
           delBtn.addEventListener('click', async () => {
             delBtn.disabled = true;
             try {
@@ -69,7 +70,7 @@ export function openMcpVaultSecretsModal(ctx, onUpdated) {
         allowHost.replaceChildren(el('div', 'muted', 'Create a Vault secret above to grant workspace access.'));
       } else {
         allowHost.replaceChildren(...secrets.map((s) => {
-          const lbl = el('label', 'toggle-row');
+          const lbl = el('label', 'toggle-row', null, null, { flexShrink: '0' });
           const cb = mkIn('checkbox', null, { checked: allowSet.has(s.keyName) });
           cb.addEventListener('change', () => { if (cb.checked) allowSet.add(s.keyName); else allowSet.delete(s.keyName); });
           lbl.append(el('span', 'mono', s.keyName), cb);
@@ -142,7 +143,7 @@ export function openMcpVaultSecretsModal(ctx, onUpdated) {
     const actions = el('div', 'modal-actions');
     actions.append(closeBtn);
 
-    const trustSection = el('div', 'posture-card view-stack', null, null, { gap: '8px', minHeight: '0' });
+    const trustSection = el('div', 'posture-card', null, null, { display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: '0' });
     trustSection.append(el('strong', null, 'Workspace Trust & Vault Key Allowlist'), trustRow, allowHost, saveAllowBtn);
     stack.append(secretForm, field('Stored Vault Secrets', secretsHost), trustSection, actions);
     body.append(stack);
