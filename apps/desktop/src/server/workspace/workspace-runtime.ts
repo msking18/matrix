@@ -122,7 +122,7 @@ export class WorkspaceRuntime {
     }
     this.workspaceSettingsStore.setWorkspaceDir('');
     this.workspaceService = new WorkspaceService(null, this.options.getGlobalSettings, () => null);
-    this.mcpRegistry = new McpRegistryService('', { mcpGlobalPath: this.options.mcpGlobalPath });
+    this.mcpRegistry = new McpRegistryService('', { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
     this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo });
@@ -158,7 +158,7 @@ export class WorkspaceRuntime {
       const projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
       const turnService = new TurnExecutionService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, provRepo, keysRepo, turnsRepo, getSettings: () => workspaceService.getSettings(), isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
-      const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath });
+      const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv });
       const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir });
       const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
       const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });

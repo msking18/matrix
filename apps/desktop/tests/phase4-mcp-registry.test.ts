@@ -35,7 +35,7 @@ process.stdin.on('data', (c) => {
     else if (m.method === 'prompts/list') send({ jsonrpc: '2.0', id: m.id, result: { prompts: [{ name: 'review', description: 'Code review', arguments: [{ name: 'file', required: true }] }] } });
     else if (m.method === 'prompts/get') send({ jsonrpc: '2.0', id: m.id, result: { description: 'Code review', messages: [{ role: 'user', content: { type: 'text', text: 'Review ' + (m.params.arguments?.file || 'all') } }] } });
     else if (m.method === 'tools/call') {
-      const text = m.params.name === 't4' ? 'leaked=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234' : JSON.stringify({ name: m.params.name, args: m.params.arguments, tok: process.env.TEST_MCP_TOKEN || null, hostKey: process.env.OPENAI_API_KEY || null, inited });
+      const text = m.params.name === 't4' ? 'leaked=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234' : JSON.stringify({ name: m.params.name, args: m.params.arguments, tok: process.env.TEST_MCP_TOKEN || process.env.MCP_TEST_VALUE || null, hostKey: process.env.OPENAI_API_KEY || null, inited });
       send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } });
     } else if (m.id != null) send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
   }
@@ -118,7 +118,7 @@ describe('Phase 4: MCP Protocol Clients, Registry Service, Agent Tools & UI', ()
     try {
       reg.upsertServer({ scope: 'global', serverId: 'host-demo', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', ''], manualTools: [{ name: 'host_ping', description: 'Host ping', parametersSchema: { type: 'object', properties: { msg: { type: 'string' } } } }] });
       assert.ok(reg.listCatalog().find((s) => s.serverId === 'host-demo')?.pinnedTools.some((t) => t.name === 'host_ping'));
-      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { TEST_MCP_TOKEN: 'ws-tok', DRIFT_FILE: driftFile } });
+      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { MCP_TEST_VALUE: 'ws-tok', DRIFT_FILE: driftFile } });
 
       const untrusted = await reg.inspectServer('ws-stdio', { trustWorkspaceServer: false });
       assert.equal(untrusted.source, 'fallback'); assert.match(String(untrusted.error), /trust/i);

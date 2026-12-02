@@ -10,30 +10,26 @@ import {
   type McpCallToolResult, type McpExecOptions, type McpGetPromptResult, type McpReadResourceResult, type McpTrustOptions,
 } from './mcp-execution.helper.ts';
 import { McpSessionPool } from './mcp-session-pool.helper.ts';
+import type { GlobalVaultStore } from '../registry/global-vault-store.ts';
+import { assertNoPlaintextSecrets } from './mcp-vault-secrets.helper.ts';
 import {
   applyWorkspaceOverlay, assertApprovalPolicy, assertScope, buildRecord, cleanStrArr, cleanStrMap,
   normalizeTools, pinTools, probedToManualTools, readConfigFile, SERVER_ID_RE, validateId, writeConfigFile,
-  type InternalServerRecord, type McpApprovalPolicy, type McpManualToolItem, type McpOAuthConfig,
-  type McpPinnedToolSummary, type McpRegistryOptions, type McpRegistryScope, type McpScope,
+  type InternalServerRecord, type McpRegistryOptions, type McpRegistryScope,
   type McpServerCatalogItem, type McpServerConfigRecord, type McpWorkspaceOverlay, type StoredMcpEntry,
 } from './mcp-registry.helper.ts';
 
-export {
-  type McpApprovalPolicy, type McpCallToolResult, type McpExecOptions, type McpGetPromptResult,
-  type McpManualToolItem, type McpOAuthConfig, type McpPinnedToolSummary, type McpReadResourceResult,
-  type McpRegistryOptions, type McpRegistryScope, type McpScope, type McpServerCatalogItem,
-  type McpServerConfigRecord, type McpWorkspaceOverlay,
-};
+export type { McpCallToolResult, McpExecOptions, McpGetPromptResult, McpReadResourceResult };
+export type {
+  McpApprovalPolicy, McpManualToolItem, McpOAuthConfig, McpPinnedToolSummary,
+  McpRegistryOptions, McpRegistryScope, McpScope, McpServerCatalogItem, McpServerConfigRecord, McpWorkspaceOverlay,
+} from './mcp-registry.helper.ts';
 
 const stripSecrets = ({ env: _e, headers: _h, ...rec }: InternalServerRecord): McpServerConfigRecord => ({
-  ...rec, args: [...rec.args], envKeys: [...rec.envKeys], headerKeys: [...rec.headerKeys],
-  disabledTools: [...(rec.disabledTools ?? [])],
+  ...rec, args: [...rec.args], envKeys: [...rec.envKeys], headerKeys: [...rec.headerKeys], disabledTools: [...(rec.disabledTools ?? [])],
   manualTools: rec.manualTools.map((m) => structuredClone(m)), pinnedTools: rec.pinnedTools.map((t) => structuredClone(t)),
-  ...(rec.resources ? { resources: structuredClone(rec.resources) } : {}),
-  ...(rec.resourceTemplates ? { resourceTemplates: structuredClone(rec.resourceTemplates) } : {}),
-  ...(rec.prompts ? { prompts: structuredClone(rec.prompts) } : {}),
-  ...(rec.serverInfo ? { serverInfo: structuredClone(rec.serverInfo) } : {}),
-  ...(rec.oauth ? { oauth: structuredClone(rec.oauth) } : {}),
+  ...(rec.resources ? { resources: structuredClone(rec.resources) } : {}), ...(rec.resourceTemplates ? { resourceTemplates: structuredClone(rec.resourceTemplates) } : {}),
+  ...(rec.prompts ? { prompts: structuredClone(rec.prompts) } : {}), ...(rec.serverInfo ? { serverInfo: structuredClone(rec.serverInfo) } : {}), ...(rec.oauth ? { oauth: structuredClone(rec.oauth) } : {}),
 });
 
 /** Manages Matrix-native global and workspace MCP servers with SHA-256 pins and safe execution. */
@@ -41,21 +37,26 @@ export class McpRegistryService {
   private workspaceDir: string;
   private readonly homeDir: string;
   private readonly globalConfigPath: string;
+  private readonly globalVault?: GlobalVaultStore;
   private readonly liveCache = new Map<string, Partial<StoredMcpEntry>>();
   private readonly pool = new McpSessionPool();
 
   constructor(workspaceDir: string, options?: McpRegistryOptions) {
     this.workspaceDir = workspaceDir?.trim() ? resolve(workspaceDir) : '';
     this.homeDir = options?.homeDir?.trim() || homedir();
+    this.globalVault = options?.globalVault;
     this.globalConfigPath = resolve(options?.mcpGlobalPath?.trim() || process.env.MATRIX_MCP_GLOBAL_PATH?.trim() || join(this.homeDir, '.matrix', 'mcp.json'));
   }
 
-  /** Returns the configured home directory used for `~/.matrix/mcp.json`. */
   getHomeDir(): string { return this.homeDir; }
-  /** Returns the active workspace directory (empty string if none). */
   getWorkspaceDir(): string { return this.workspaceDir; }
-  /** Switches active workspace directory when the control plane changes project. */
-  setWorkspaceDir(dir: string): void { this.workspaceDir = dir?.trim() ? resolve(dir) : ''; this.liveCache.clear(); this.pool.closeAll(); }
+  getVaultStore(): GlobalVaultStore | undefined { return this.globalVault; }
+  /** Returns active global and workspace `mcp.json` file paths. */
+  getScopePaths(): Array<{ scope: McpRegistryScope; filePath: string }> {
+    return this.workspaceDir ? [{ scope: 'global', filePath: this.globalConfigPath }, { scope: 'workspace', filePath: this.scopePath('workspace') }] : [{ scope: 'global', filePath: this.globalConfigPath }];
+  }
+  invalidateCache(): void { this.liveCache.clear(); this.pool.closeAll(); }
+  setWorkspaceDir(dir: string): void { this.workspaceDir = dir?.trim() ? resolve(dir) : ''; this.invalidateCache(); }
 
   private scopePath(scope: McpRegistryScope): string {
     if (scope === 'workspace' && !this.workspaceDir) throw new Error('No active project workspace is open');
@@ -64,8 +65,7 @@ export class McpRegistryService {
 
   private loadMerged(): Map<string, InternalServerRecord> {
     const map = new Map<string, InternalServerRecord>();
-    const scopes: Array<readonly [McpRegistryScope, string]> = this.workspaceDir ? [['global', this.globalConfigPath], ['workspace', this.scopePath('workspace')]] : [['global', this.globalConfigPath]];
-    for (const [scope, filePath] of scopes) {
+    for (const { scope, filePath } of this.getScopePaths()) {
       for (const [id, entry] of Object.entries(readConfigFile(filePath))) { if (SERVER_ID_RE.test(id) && entry && typeof entry === 'object') map.set(id, buildRecord(id, scope, entry, map.get(id))); }
     }
     for (const [id, cached] of this.liveCache) { const base = map.get(id); if (base) map.set(id, buildRecord(id, base.scope, cached, base)); }
@@ -91,22 +91,16 @@ export class McpRegistryService {
     const manualTools = input.manualTools !== undefined ? normalizeTools(input.manualTools) : (prev.manualTools ? normalizeTools(prev.manualTools) : this.loadMerged().get(serverId)?.manualTools ?? []);
     const disabledTools = input.disabledTools !== undefined ? cleanStrArr(input.disabledTools) : cleanStrArr(prev.disabledTools);
     const env = input.env !== undefined ? cleanStrMap(input.env) : prev.env, headers = input.headers !== undefined ? cleanStrMap(input.headers) : prev.headers;
+    assertNoPlaintextSecrets({ env: input.env !== undefined ? env : undefined, headers: input.headers !== undefined ? headers : undefined });
     const envKeys = input.envKeys !== undefined ? cleanStrArr(input.envKeys) : (env ? Object.keys(env) : prev.envKeys);
-    const persistent = typeof input.persistent === 'boolean' ? input.persistent : prev.persistent;
-    const perWorkspace = typeof input.perWorkspace === 'boolean' ? input.perWorkspace : prev.perWorkspace;
-    const nextPolicy = approvalPolicy ?? prev.approvalPolicy;
-    const oauth = input.oauth !== undefined ? input.oauth : prev.oauth;
+    const persistent = typeof input.persistent === 'boolean' ? input.persistent : prev.persistent, perWorkspace = typeof input.perWorkspace === 'boolean' ? input.perWorkspace : prev.perWorkspace;
+    const nextPolicy = approvalPolicy ?? prev.approvalPolicy, oauth = input.oauth !== undefined ? input.oauth : prev.oauth;
     entries[serverId] = {
       ...prev, transport: input.transport, mode: input.mode, enabled: input.enabled ?? prev.enabled ?? true,
-      ...(input.command !== undefined ? { command: input.command.trim() || undefined } : {}),
-      ...(input.args !== undefined ? { args: cleanStrArr(input.args) } : {}),
-      ...(envKeys ? { envKeys } : {}), ...(env ? { env } : {}),
-      ...(input.url !== undefined ? { url: input.url.trim() || undefined } : {}),
-      ...(headers ? { headers } : {}), disabledTools, manualTools,
-      ...(typeof persistent === 'boolean' ? { persistent } : {}),
-      ...(typeof perWorkspace === 'boolean' ? { perWorkspace } : {}),
-      ...(nextPolicy ? { approvalPolicy: nextPolicy } : {}), ...(oauth ? { oauth } : {}),
-      pinnedTools: pinTools(serverId, manualTools, input.mode, input.transport, disabledTools),
+      ...(input.command !== undefined ? { command: input.command.trim() || undefined } : {}), ...(input.args !== undefined ? { args: cleanStrArr(input.args) } : {}),
+      ...(envKeys ? { envKeys } : {}), ...(env ? { env } : {}), ...(input.url !== undefined ? { url: input.url.trim() || undefined } : {}), ...(headers ? { headers } : {}),
+      disabledTools, manualTools, ...(typeof persistent === 'boolean' ? { persistent } : {}), ...(typeof perWorkspace === 'boolean' ? { perWorkspace } : {}),
+      ...(nextPolicy ? { approvalPolicy: nextPolicy } : {}), ...(oauth ? { oauth } : {}), pinnedTools: pinTools(serverId, manualTools, input.mode, input.transport, disabledTools),
     };
     writeConfigFile(filePath, entries);
     this.liveCache.delete(serverId); this.pool.closeServer(serverId);
@@ -139,6 +133,13 @@ export class McpRegistryService {
     return this.getServer(id)!;
   }
 
+  private execBase(opts?: McpExecOptions) {
+    return {
+      ...opts, cwd: this.workspaceDir || undefined, workspaceDir: this.workspaceDir || undefined, pool: this.pool,
+      vaultSecrets: this.globalVault?.secrets, dlpFirewall: opts?.dlpFirewall ?? this.globalVault?.dlpFirewall,
+    };
+  }
+
   /** Runs paginated live inspection, caches tools/resources/prompts/serverInfo, and persists global/workspace pins. */
   async inspectServer(
     serverId: string, opts?: { timeoutMs?: number; workspaceOverlay?: McpWorkspaceOverlay } & McpTrustOptions,
@@ -149,7 +150,7 @@ export class McpRegistryService {
       ? { ...opts.workspaceOverlay, trustedWorkspaceMcpServers: [...new Set([...(opts.workspaceOverlay?.trustedWorkspaceMcpServers ?? []), id])] }
       : opts?.workspaceOverlay;
     try {
-      const live = await executeServerInspect(rec, { ...opts, cwd: this.workspaceDir || undefined, pool: this.pool });
+      const live = await executeServerInspect(rec, this.execBase(opts));
       const manualTools = probedToManualTools(live.tools);
       const patch: Partial<StoredMcpEntry> = {
         manualTools, pinnedTools: pinTools(id, manualTools, rec.mode, rec.transport, rec.disabledTools),
@@ -179,18 +180,18 @@ export class McpRegistryService {
   /** Executes an MCP tool with workspace trust gating, SHA-256 anti-rug-pull check, DLP scrubbing, and 64 KB cap. */
   async callTool(serverId: string, toolName: string, args: Record<string, unknown> = {}, opts?: McpExecOptions): Promise<McpCallToolResult> {
     const rec = this.loadMerged().get(validateId(serverId));
-    return rec ? executeCallTool(rec, toolName, args, { ...opts, cwd: this.workspaceDir || undefined, pool: this.pool }) : { ok: false, content: null, text: '', error: `Unknown MCP server "${serverId}".` };
+    return rec ? executeCallTool(rec, toolName, args, this.execBase(opts)) : { ok: false, content: null, text: '', error: `Unknown MCP server "${serverId}".` };
   }
 
   /** Reads an MCP resource URI with workspace trust gating, DLP scrubbing, and 64 KB cap. */
   async readResource(serverId: string, uri: string, opts?: McpExecOptions): Promise<McpReadResourceResult> {
     const rec = this.loadMerged().get(validateId(serverId));
-    return rec ? executeReadResource(rec, uri, { ...opts, cwd: this.workspaceDir || undefined, pool: this.pool }) : { ok: false, contents: null, text: '', error: `Unknown MCP server "${serverId}".` };
+    return rec ? executeReadResource(rec, uri, this.execBase(opts)) : { ok: false, contents: null, text: '', error: `Unknown MCP server "${serverId}".` };
   }
 
   /** Fetches an MCP prompt with workspace trust gating, DLP scrubbing, and 64 KB cap. */
   async getPrompt(serverId: string, name: string, args?: Record<string, string>, opts?: McpExecOptions): Promise<McpGetPromptResult> {
     const rec = this.loadMerged().get(validateId(serverId));
-    return rec ? executeGetPrompt(rec, name, args, { ...opts, cwd: this.workspaceDir || undefined, pool: this.pool }) : { ok: false, messages: null, text: '', error: `Unknown MCP server "${serverId}".` };
+    return rec ? executeGetPrompt(rec, name, args, this.execBase(opts)) : { ok: false, messages: null, text: '', error: `Unknown MCP server "${serverId}".` };
   }
 }

@@ -20,6 +20,7 @@ import type { SettingsArchiveIpcChannelMap } from './settings-archive-contracts.
 import type { RulesSubagentIpcChannelMap } from './rules-subagent-contracts.ts';
 import type { WorkspaceSettingsIpcChannelMap } from './workspace-settings-contracts.ts';
 import type { PoolWorktreeIpcChannelMap } from './pool-worktree-contracts.ts';
+import type { McpVaultIpcChannelMap } from './mcp-vault-contracts.ts';
 import type { ExternalConversationSummary } from '../server/importers/importer-types.ts';
 import type { McpImportCandidate, McpImportResult, SanitizedMcpImportCandidate } from '../server/customizations/mcp-import-wizard.helper.ts';
 
@@ -28,6 +29,7 @@ export type * from './settings-archive-contracts.ts';
 export type * from './rules-subagent-contracts.ts';
 export type * from './workspace-settings-contracts.ts';
 export type * from './pool-worktree-contracts.ts';
+export type * from './mcp-vault-contracts.ts';
 export type {
   AutomationKind,
   AutomationRecord,
@@ -70,7 +72,7 @@ export interface KeyModelEntryView extends DiscoveredModelView {
 }
 
 /** Extended IPC channel definitions merged into `DesktopIpcChannelMap`. */
-export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap, PoolWorktreeIpcChannelMap {
+export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap, PoolWorktreeIpcChannelMap, McpVaultIpcChannelMap {
   'workspace:getContext': { req: undefined; res: WorkspaceContextPayload };
   'workspace:switchProject': { req: { workspaceDir: string }; res: WorkspaceContextPayload };
   'project:openOrCreate': { req: OpenOrCreateProjectInput; res: WorkspaceContextPayload };

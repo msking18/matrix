@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { UniversalMcpHost } from '../../../../../packages/matrix-core/src/index.ts';
 import type { McpToolSchemaInput } from '../../ipc/harness-contracts.ts';
+import type { GlobalVaultStore } from '../registry/global-vault-store.ts';
 import type { ProbedMcpPrompt, ProbedMcpResource, ProbedMcpResourceTemplate, ProbedMcpTool } from './mcp-probe-helper.ts';
 
 export type McpRegistryScope = 'global' | 'workspace';
@@ -38,7 +39,7 @@ export interface McpServerConfigRecord extends McpServerCatalogItem {
   scope: McpRegistryScope; enabled: boolean; args: string[]; envKeys: string[]; headerKeys: string[];
 }
 /** Configuration overrides for {@link McpRegistryService}. */
-export interface McpRegistryOptions { homeDir?: string; mcpGlobalPath?: string; disableHostDiscovery?: boolean; }
+export interface McpRegistryOptions { homeDir?: string; mcpGlobalPath?: string; disableHostDiscovery?: boolean; globalVault?: GlobalVaultStore; }
 /** Workspace-level overrides applied onto merged MCP catalog items. */
 export interface McpWorkspaceOverlay {
   disabledMcpServers?: readonly string[]; disabledMcpTools?: readonly string[]; trustedWorkspaceMcpServers?: readonly string[];

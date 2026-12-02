@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
+import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import {
   importSelectedMcpServers,
   parseRawMcpJson,
@@ -153,7 +154,8 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
     mkdirSync(home, { recursive: true }); mkdirSync(ws, { recursive: true });
     setupMockHosts(home, ws);
     const mcpGlobalPath = join(home, '.matrix', 'mcp.json');
-    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath });
+    const regDb = new GlobalRegistryService({ globalDbPath: ':memory:', masterPassphrase: 'p2-t5' });
+    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath, globalVault: regDb.vault });
     try {
       const rawCand = scanImportSources({ homeDir: home, workspaceDir: ws }).find((c) => c.serverId === 'claude-gh')!;
       const san = sanitizeImportCandidate(rawCand);
@@ -162,7 +164,7 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
       assert.deepEqual(san.envKeys, ['GITHUB_TOKEN']);
       assert.equal(san.hasInlineSecrets, true);
 
-      const ipc = createMcpIpcHandlers({ getRuntime: () => ({ hasWorkspace: false, workspaceDir: ws, mcpRegistry: reg } as any) });
+      const ipc = createMcpIpcHandlers({ getRuntime: () => ({ hasWorkspace: false, workspaceDir: ws, mcpRegistry: reg } as any), globalRegistry: regDb });
       const scanned = await ipc['mcp:scanImportSources'](undefined);
       assert.ok(scanned.candidates.some((c) => c.serverId === 'vscode-sse'));
       for (const c of scanned.candidates) {
@@ -177,8 +179,10 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
       const hostImp = await ipc['mcp:importServers']({ scope: 'global', candidates: scanned.candidates, selectedIds: ['claude-gh', 'vscode-sse'] });
       assert.deepEqual(hostImp.importedIds.sort(), ['claude-gh', 'vscode-sse']);
       const savedDisk = JSON.parse(readFileSync(mcpGlobalPath, 'utf8')) as { mcpServers: Record<string, { env?: Record<string, string>; headers?: Record<string, string> }> };
-      assert.equal(savedDisk.mcpServers['claude-gh']?.env?.GITHUB_TOKEN, 'ghp_secret1234567890');
-      assert.equal(savedDisk.mcpServers['vscode-sse']?.headers?.Authorization, 'Bearer tok_abc123');
+      assert.equal(savedDisk.mcpServers['claude-gh']?.env?.GITHUB_TOKEN, '${vault:GITHUB_TOKEN}');
+      assert.equal(savedDisk.mcpServers['vscode-sse']?.headers?.Authorization, 'Bearer ${vault:AUTHORIZATION}');
+      assert.equal(await regDb.vault.secrets.getSecret('GITHUB_TOKEN'), 'ghp_secret1234567890');
+      assert.equal(await regDb.vault.secrets.getSecret('AUTHORIZATION'), 'tok_abc123');
 
       const parsed = await ipc['mcp:parseImportJson']({ rawJson: JSON.stringify({ servers: { 'pasted-1': { url: 'https://pasted.example/mcp' } } }) });
       assert.equal(parsed.candidates[0]?.serverId, 'pasted-1');
@@ -186,6 +190,6 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
       assert.deepEqual(imp.importedIds, ['pasted-1']);
       assert.equal(reg.getServer('pasted-1')?.scope, 'workspace');
       await assert.rejects(() => ipc['mcp:importServers']({ scope: 'workspace', candidates: null as any }), /candidates/i);
-    } finally { reg.dispose(); safeRm(root); }
+    } finally { reg.dispose(); regDb.close(); safeRm(root); }
   });
 });

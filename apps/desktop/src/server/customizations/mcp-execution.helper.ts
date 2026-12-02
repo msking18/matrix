@@ -14,6 +14,8 @@ import { normalizeProbedTools } from './mcp-client-stdio.helper.ts';
 import { POOLED_CALL_TIMEOUT_MS, type McpSessionPool } from './mcp-session-pool.helper.ts';
 import { applyHeadlessBrowserArgs, browserPreviewStore, extractBrowserImageFrame } from './browser-preview.helper.ts';
 import type { InternalServerRecord } from './mcp-registry.helper.ts';
+import type { GlobalVaultSecretsStore } from '../registry/global-vault-secrets.ts';
+import { resolveVaultRefsForServer } from './mcp-vault-secrets.helper.ts';
 
 export const MAX_MCP_RESULT_BYTES = 64 * 1024;
 const HASH_DRIFT_ERROR = 'MCP tool schema hash changed (potential rug-pull); re-inspect and re-approve before calling.';
@@ -21,7 +23,7 @@ const HASH_DRIFT_ERROR = 'MCP tool schema hash changed (potential rug-pull); re-
 export interface McpTrustOptions { trustWorkspaceServer?: boolean; workspaceTrusted?: boolean; trustedWorkspaceServers?: readonly string[]; }
 export interface McpExecOptions extends McpTrustOptions { reapprove?: boolean; timeoutMs?: number; dlpFirewall?: DlpSecretFirewall; signal?: AbortSignal; }
 /** Internal execution options injected by `McpRegistryService` (not part of the public IPC surface). */
-export type McpInternalExecOptions = McpExecOptions & { cwd?: string; pool?: McpSessionPool };
+export type McpInternalExecOptions = McpExecOptions & { cwd?: string; workspaceDir?: string; pool?: McpSessionPool; vaultSecrets?: GlobalVaultSecretsStore };
 export interface McpCallToolResult { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string; imageDataUrl?: string; }
 export interface McpReadResourceResult { ok: boolean; contents: unknown; text: string; error?: string; }
 export interface McpGetPromptResult { ok: boolean; description?: string; messages: unknown; text: string; error?: string; }
@@ -83,14 +85,23 @@ const httpOpts = (rec: InternalServerRecord, timeoutMs: number) => ({ url: rec.u
 const isStdio = (rec: InternalServerRecord): boolean => rec.transport === 'stdio' && Boolean(rec.command);
 const isHttp = (rec: InternalServerRecord): boolean => (rec.transport === 'sse' || rec.transport === 'streamable-http') && Boolean(rec.url);
 
+async function resolveRec(rec: InternalServerRecord, opts: McpInternalExecOptions): Promise<InternalServerRecord> {
+  const r = await resolveVaultRefsForServer({
+    server: rec, scope: rec.scope, workspaceDir: opts.workspaceDir ?? opts.cwd,
+    vaultSecrets: opts.vaultSecrets, dlpFirewall: opts.dlpFirewall,
+  });
+  return { ...rec, ...(r.env ? { env: r.env } : {}), ...(r.headers ? { headers: r.headers } : {}) };
+}
+
 /** Runs live paginated inspection over stdio or Streamable HTTP / Legacy SSE. */
 export async function executeServerInspect(
-  rec: InternalServerRecord, opts: { timeoutMs?: number; cwd?: string } & McpTrustOptions,
+  rec: InternalServerRecord, opts: { timeoutMs?: number; cwd?: string } & McpInternalExecOptions,
 ): Promise<McpServerInspectResult> {
   if (!isWorkspaceMcpTrusted(rec, opts)) throw new Error(`Workspace stdio MCP server "${rec.serverId}" requires explicit user trust before spawning.`);
+  const eff = await resolveRec(rec, opts);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
-  if (isStdio(rec)) return inspectStdioMcpServer(stdioOpts(rec, timeoutMs, opts.cwd));
-  if (isHttp(rec)) return inspectHttpMcpServer(httpOpts(rec, timeoutMs));
+  if (isStdio(eff)) return inspectStdioMcpServer(stdioOpts(eff, timeoutMs, opts.cwd));
+  if (isHttp(eff)) return inspectHttpMcpServer(httpOpts(eff, timeoutMs));
   throw new Error('Server has no live command or URL configured; using pinned fallback catalog.');
 }
 
@@ -105,7 +116,7 @@ const runSession = <T>(rec: InternalServerRecord, timeoutMs: number, cwd: string
 export async function executeCallTool(
   rec: InternalServerRecord, toolName: string, args: Record<string, unknown>, opts: McpInternalExecOptions,
 ): Promise<McpCallToolResult> {
-  const scrub = createScrubber(rec, opts.dlpFirewall);
+  let scrub = createScrubber(rec, opts.dlpFirewall);
   if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, content: null, text: '', error: `Workspace stdio MCP server "${rec.serverId}" is not trusted yet. Inspect and trust it before calling tools.` };
   const pinned = rec.pinnedTools.find((t) => t.name === toolName), manual = rec.manualTools.find((t) => t.name === toolName);
   if (pinned && manual && !opts.reapprove && computeToolSchemaHash({ name: manual.name, description: manual.description, parametersSchema: manual.parametersSchema }) !== pinned.pinnedHash) {
@@ -113,9 +124,11 @@ export async function executeCallTool(
   }
   const timeoutMs = opts.timeoutMs ?? (opts.pool && isStdio(rec) && rec.persistent !== false ? POOLED_CALL_TIMEOUT_MS : DEFAULT_MCP_TIMEOUT_MS);
   try {
+    const eff = await resolveRec(rec, opts);
+    scrub = createScrubber(eff, opts.dlpFirewall);
     let rpcRes: Record<string, unknown>;
     if (pinned?.pinnedHash && !opts.reapprove) {
-      const checked = await runSession(rec, timeoutMs, opts.cwd, async (rpc) => {
+      const checked = await runSession(eff, timeoutMs, opts.cwd, async (rpc) => {
         try {
           const live = normalizeProbedTools(await listAllPaginated(rpc, 'tools/list', 'tools')).find((t) => t.name === toolName);
           if (live && computeToolSchemaHash({ name: live.name, description: live.description, parametersSchema: live.inputSchema }) !== pinned.pinnedHash) return { drifted: true as const };
@@ -124,8 +137,8 @@ export async function executeCallTool(
       }, opts.pool);
       if (checked.drifted) return { ok: false, content: null, text: '', hashDrift: true, error: HASH_DRIFT_ERROR };
       rpcRes = checked.res;
-    } else if (isStdio(rec)) rpcRes = await runSession(rec, timeoutMs, opts.cwd, (rpc) => rpc.request('tools/call', { name: toolName, arguments: args }), opts.pool);
-    else if (isHttp(rec)) rpcRes = await callHttpMcpTool(httpOpts(rec, timeoutMs), toolName, args);
+    } else if (isStdio(eff)) rpcRes = await runSession(eff, timeoutMs, opts.cwd, (rpc) => rpc.request('tools/call', { name: toolName, arguments: args }), opts.pool);
+    else if (isHttp(eff)) rpcRes = await callHttpMcpTool(httpOpts(eff, timeoutMs), toolName, args);
     else return { ok: false, content: null, text: '', error: `MCP server "${rec.serverId}" has no live command or URL configured.` };
     const raw = rpcRes.content ?? rpcRes, isError = Boolean(rpcRes.isError);
     const imageDataUrl = !isError ? (extractBrowserImageFrame(raw) ?? undefined) : undefined;
@@ -139,12 +152,14 @@ export async function executeCallTool(
 export async function executeReadResource(
   rec: InternalServerRecord, uri: string, opts: McpInternalExecOptions,
 ): Promise<McpReadResourceResult> {
-  const scrub = createScrubber(rec, opts.dlpFirewall);
+  let scrub = createScrubber(rec, opts.dlpFirewall);
   if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, contents: null, text: '', error: `Workspace stdio MCP server "${rec.serverId}" is not trusted yet.` };
   const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
   try {
-    const res = isStdio(rec) ? await runSession(rec, timeoutMs, opts.cwd, (rpc) => rpc.request('resources/read', { uri }), opts.pool)
-      : isHttp(rec) ? await readHttpMcpResource(httpOpts(rec, timeoutMs), uri)
+    const eff = await resolveRec(rec, opts);
+    scrub = createScrubber(eff, opts.dlpFirewall);
+    const res = isStdio(eff) ? await runSession(eff, timeoutMs, opts.cwd, (rpc) => rpc.request('resources/read', { uri }), opts.pool)
+      : isHttp(eff) ? await readHttpMcpResource(httpOpts(eff, timeoutMs), uri)
         : (() => { throw new Error(`MCP server "${rec.serverId}" has no live command or URL configured.`); })();
     const raw = res.contents ?? res;
     return { ok: true, contents: capStructured(raw, scrub), text: capUtf8Bytes(scrub(extractText(raw))) };
@@ -157,12 +172,14 @@ export async function executeReadResource(
 export async function executeGetPrompt(
   rec: InternalServerRecord, name: string, args: Record<string, string> | undefined, opts: McpInternalExecOptions,
 ): Promise<McpGetPromptResult> {
-  const scrub = createScrubber(rec, opts.dlpFirewall);
+  let scrub = createScrubber(rec, opts.dlpFirewall);
   if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, messages: null, text: '', error: `Workspace stdio MCP server "${rec.serverId}" is not trusted yet.` };
   const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
   try {
-    const res = isStdio(rec) ? await runSession(rec, timeoutMs, opts.cwd, (rpc) => rpc.request('prompts/get', { name, ...(args ? { arguments: args } : {}) }), opts.pool)
-      : isHttp(rec) ? await getHttpMcpPrompt(httpOpts(rec, timeoutMs), name, args)
+    const eff = await resolveRec(rec, opts);
+    scrub = createScrubber(eff, opts.dlpFirewall);
+    const res = isStdio(eff) ? await runSession(eff, timeoutMs, opts.cwd, (rpc) => rpc.request('prompts/get', { name, ...(args ? { arguments: args } : {}) }), opts.pool)
+      : isHttp(eff) ? await getHttpMcpPrompt(httpOpts(eff, timeoutMs), name, args)
         : (() => { throw new Error(`MCP server "${rec.serverId}" has no live command or URL configured.`); })();
     const raw = res.messages ?? res;
     const description = typeof res.description === 'string' ? capUtf8Bytes(scrub(res.description)) : undefined;

@@ -3,10 +3,12 @@
  * per-tool enable/disable toggles, and DLP-scrubbed tool/resource/prompt execution.
  */
 import type { WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
+import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { makeMcpToolKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer } from '../customizations/browser-preview.helper.ts';
 import { closeServerInAllPools } from '../customizations/mcp-session-pool.helper.ts';
+import { sealImportCandidateSecrets } from '../customizations/mcp-vault-secrets.helper.ts';
 import {
   importSelectedMcpServers, parseRawMcpJson, sanitizeImportCandidate, scanImportSources,
   type McpImportCandidate, type SanitizedMcpImportCandidate,
@@ -44,8 +46,8 @@ function resolveHostCandidates(
 }
 
 /** Builds typed IPC handlers for all `mcp:*` control-plane channels. */
-export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime }): McpTypedHandlers {
-  const { getRuntime } = deps;
+export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime; globalRegistry?: GlobalRegistryService }): McpTypedHandlers {
+  const { getRuntime, globalRegistry } = deps;
   const execOpts = (rt: WorkspaceRuntime, serverId: string, timeoutMs?: number) => {
     const ws = getWs(rt);
     return {
@@ -134,7 +136,11 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime 
       const rt = getRuntime();
       if (!Array.isArray(req?.candidates)) throw new Error('Invalid MCP import request: "candidates" must be an array.');
       const resolved = resolveHostCandidates(rt, req.candidates);
-      return importSelectedMcpServers(rt.mcpRegistry, resolved, { scope: req.scope, selectedIds: req.selectedIds });
+      const vault = globalRegistry?.vault ?? rt.mcpRegistry.getVaultStore();
+      const ready = vault
+        ? await sealImportCandidateSecrets(resolved, { selectedIds: req.selectedIds, vaultSecrets: vault.secrets, dlpFirewall: vault.dlpFirewall })
+        : resolved;
+      return importSelectedMcpServers(rt.mcpRegistry, ready, { scope: req.scope, selectedIds: req.selectedIds });
     },
     'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
     'browser:refreshFrame': async (req) => {
