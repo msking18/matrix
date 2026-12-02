@@ -37,6 +37,7 @@ export interface McpServerCatalogItem {
   prompts?: ProbedMcpPrompt[]; serverInfo?: Record<string, unknown>; instructions?: string; lastProbeError?: string; trusted?: boolean;
   manualTools?: McpManualToolItem[]; persistent?: boolean;
   perWorkspace?: boolean; approvalPolicy?: McpApprovalPolicy; oauth?: McpOAuthConfig;
+  hasPlaintextSecrets?: boolean;
 }
 /** Detailed MCP registry record preserving scope and non-secret connection metadata. */
 export interface McpServerConfigRecord extends McpServerCatalogItem {

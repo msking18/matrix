@@ -7,7 +7,7 @@ import {
   assertApprovalPolicy, cleanStrArr, cleanStrMap, normalizeTools, pinTools,
   type InternalServerRecord, type McpRegistryOptions, type McpRegistryScope, type McpServerConfigRecord, type StoredMcpEntry,
 } from './mcp-registry.helper.ts';
-import { assertNoPlaintextSecrets } from './mcp-vault-secrets.helper.ts';
+import { assertNoPlaintextSecrets, detectPlaintextSecretsInConfig } from './mcp-vault-secrets.helper.ts';
 import { McpDiagnosticsService, type McpHealthStatus, type McpLogEntry, type McpServerDiagnosticRecord } from './mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
 import type { McpOAuthDisconnectResult, McpOAuthService, McpOAuthStartResult } from './mcp-oauth-service.ts';
@@ -145,9 +145,10 @@ export class McpPoolRouter {
 }
 
 /** Strips raw `env`/`headers` from an internal server record for safe catalog/IPC responses. */
-export const stripMcpSecrets = ({ env: _e, headers: _h, ...rec }: InternalServerRecord): McpServerConfigRecord => ({
+export const stripMcpSecrets = ({ env, headers, ...rec }: InternalServerRecord): McpServerConfigRecord => ({
   ...rec, args: [...rec.args], envKeys: [...rec.envKeys], headerKeys: [...rec.headerKeys], disabledTools: [...(rec.disabledTools ?? [])],
   manualTools: rec.manualTools.map((m) => structuredClone(m)), pinnedTools: rec.pinnedTools.map((t) => structuredClone(t)),
+  ...(detectPlaintextSecretsInConfig({ env, headers }).length > 0 ? { hasPlaintextSecrets: true } : {}),
   ...(rec.resources ? { resources: structuredClone(rec.resources) } : {}), ...(rec.resourceTemplates ? { resourceTemplates: structuredClone(rec.resourceTemplates) } : {}),
   ...(rec.prompts ? { prompts: structuredClone(rec.prompts) } : {}), ...(rec.serverInfo ? { serverInfo: structuredClone(rec.serverInfo) } : {}), ...(rec.oauth ? { oauth: structuredClone(rec.oauth) } : {}),
 });
