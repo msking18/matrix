@@ -113,6 +113,7 @@ export function injectMidTurnTaskEdits(params: {
 export function reconcileTurnTasksOnEnd(params: {
   mode: 'project' | 'impromptu';
   ws?: { workspaceId?: string; tasksRepo?: WorkspaceTasksRepository } | null;
+  workspaceId?: string;
   impromptuTasks?: ImpromptuTasksStore;
   projectId?: string;
   nodeId?: string;
@@ -129,11 +130,12 @@ export function reconcileTurnTasksOnEnd(params: {
     const changed = repo.reconcileDanglingInProgress(params.projectId, params.nodeId, nextStatus);
     if (changed.length === 0) return [];
     const tasks = repo.listTasks({ projectId: params.projectId, nodeId: params.nodeId });
+    const wsId = params.workspaceId ?? params.ws?.workspaceId;
     params.emit?.('status', { state: 'TASK_LIST_UPDATED', scopeKey: params.scopeKey, tasks });
     params.eventBus?.publish({
       topic: 'task.updated',
       source: 'turn-tasks-sync',
-      ...(params.ws?.workspaceId ? { workspaceId: params.ws.workspaceId } : {}),
+      ...(wsId ? { workspaceId: wsId } : {}),
       payload: {
         mode: 'project', scopeKey: params.scopeKey, projectId: params.projectId,
         nodeId: params.nodeId, conversationId: null, action: 'reconcile',

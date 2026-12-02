@@ -71,7 +71,11 @@ export class AgentTurnRunner {
     const persisted = persistTurnAttachments({ mode: input.mode, workspaceDir: target.ws?.workspaceDir, globalDbPath: this.deps.globalRegistry.dbPath, scopeId, attachments: input.attachments });
     const runInput = persisted.hydrated.length ? { ...input, attachments: persisted.hydrated } : input;
     const attMeta = buildTurnAttachmentMeta(runInput, persisted.meta);
-    const paused = maybePauseForConfidenceGate({ input: runInput, prompt, target, gateEnabled, gateThreshold, attMeta }); if (paused) return paused;
+    const paused = maybePauseForConfidenceGate({ input: runInput, prompt, target, gateEnabled, gateThreshold, attMeta });
+    if (paused) {
+      try { reconcileTurnTasksOnEnd({ mode: input.mode, ws: target.ws, workspaceId: target.workspaceId, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, scopeKey: target.scopeKey, eventBus: this.deps.eventBus }); } catch { /* best-effort task reconcile */ }
+      return paused;
+    }
     const runId = randomUUID(), ckptId = input.mode === 'project' ? `ckpt-${randomUUID().slice(0, 12)}` : undefined, history = target.turnStore.getTranscript();
     const userTurn = target.turnStore.createTurn({ role: 'user', status: 'COMPLETED', provider: target.provider, modelId: target.modelId, content: prompt, attachments: attMeta, skills: input.skillNames, mcpTools: input.mcpServerIds });
     const assistantTurn = target.turnStore.createTurn({ role: 'assistant', status: 'STREAMING', provider: target.provider, modelId: target.modelId, content: '', reasoningText: '', skills: input.skillNames, mcpTools: input.mcpServerIds, checkpointId: ckptId });
@@ -101,9 +105,10 @@ export class AgentTurnRunner {
 
   private async executeAsync(runId: string, turnId: string, ckptId: string | undefined, input: StartTurnInput & { thinkingLevel?: ThinkingLevel }, target: TargetBinding, history: PersistedTurnView[], ch: RunChannel, confidenceGate: { enabled: boolean; thresholdPct: number }, workspaceSettings: WorkspaceSettings | null): Promise<void> {
     const dlp = target.ws?.dlpFirewall ?? this.deps.dlpFirewall ?? this.deps.globalRegistry.vault.dlpFirewall ?? FALLBACK_DLP, scanner = target.ws?.scanner ?? this.deps.scanner, mcpRegistry = target.ws?.mcpRegistry ?? this.deps.mcpRegistry;
-    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false, succeeded = false; const usageAcc = createUsageAccumulator(target.modelId);
+    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false, succeeded = false, reconciled = false; const usageAcc = createUsageAccumulator(target.modelId);
     const { emit, flush: flushStream } = createTurnStreamEmitter({ runId, turnId, turnStore: target.turnStore, replay: ch.replay, subscribers: ch.subscribers }), t0 = Date.now(), sig = ch.controller.signal;
     const publishTurnBus = (topic: 'turn.started' | 'turn.completed' | 'turn.failed') => this.deps.eventBus?.publish({ topic, source: 'agent-turn-runner', ...(target.workspaceId ? { workspaceId: target.workspaceId } : {}), payload: { runId, turnId, mode: input.mode, nodeId: target.node?.id, scopeKey: target.scopeKey } });
+    const reconcileNow = () => { if (reconciled) return; reconciled = true; try { reconcileTurnTasksOnEnd({ mode: input.mode, ws: target.ws, workspaceId: target.workspaceId, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, scopeKey: target.scopeKey, eventBus: this.deps.eventBus, emit }); } catch { /* best-effort task reconcile */ } };
     try {
       emit('turn_started', { runId, turnId, mode: input.mode, provider: target.provider, modelId: target.modelId, ...(ckptId ? { checkpointId: ckptId } : {}) });
       publishTurnBus('turn.started');
@@ -171,9 +176,10 @@ export class AgentTurnRunner {
         const fb = await runFallbackTurnStream({ mode: input.mode, provider: target.provider, modelId: target.modelId, prompt: input.prompt.trim(), reason: fallbackReason ?? 'no active vault key', targetTitle: target.title, isTemporary: target.isTemporary, attachments: input.attachments, skills: input.skillNames, mcpServerIds: input.mcpServerIds, mcpRegistry, signal: sig }, (t, p, tn) => { const clean = scrubObj(dlp, p); if (t === 'thought_delta' && typeof clean.text === 'string') fullReasoning += clean.text; else if (t === 'assistant_delta' && typeof clean.text === 'string') fullContent += clean.text; emit(t, clean, tn); });
         usageAcc.inTok = fb.inputTokens; usageAcc.outTok = fb.outputTokens; warningCode = fb.warningCode; fullContent ||= dlp.scrub(fb.content).sanitizedText; fullReasoning ||= dlp.scrub(fb.reasoningText).sanitizedText;
       }
+      reconcileNow();
       finalizeTurnSuccess({ mode: input.mode, turnId, ckptId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, warningCode, pausedGate, fullContent, fullReasoning, t0, customCatalog: settings?.customPricingCatalog, globalRegistry: this.deps.globalRegistry, emit });
       succeeded = true;
-    } catch (err) { finalizeTurnFailure({ err, sig, mode: input.mode, turnId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, fullContent, fullReasoning, t0, dlp, globalRegistry: this.deps.globalRegistry, emit }); }
-    finally { try { reconcileTurnTasksOnEnd({ mode: input.mode, ws: target.ws, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, scopeKey: target.scopeKey, eventBus: this.deps.eventBus, emit }); } catch { /* best-effort task reconcile */ } flushStream(); this.approvalBroker.rejectForRun(runId); this.fileLeaseGuard.releaseRun(runId); this.runQueue.drainSteers(runId); ch.done = true; ch.subscribers.clear(); if (this.activeRunByScope.get(target.scopeKey) === runId) this.activeRunByScope.delete(target.scopeKey); publishTurnBus(succeeded ? 'turn.completed' : 'turn.failed'); ch.resolveDone(); ch.cleanupTimer = setTimeout(() => this.runs.delete(runId), 300_000); ch.cleanupTimer.unref(); const next = this.runQueue.shiftNext(target.scopeKey); if (next) void this.startTurn(next).catch(() => undefined); }
+    } catch (err) { reconcileNow(); finalizeTurnFailure({ err, sig, mode: input.mode, turnId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, fullContent, fullReasoning, t0, dlp, globalRegistry: this.deps.globalRegistry, emit }); }
+    finally { reconcileNow(); this.taskMutationTracker.clearScope(target.scopeKey); flushStream(); this.approvalBroker.rejectForRun(runId); this.fileLeaseGuard.releaseRun(runId); this.runQueue.drainSteers(runId); ch.done = true; ch.subscribers.clear(); if (this.activeRunByScope.get(target.scopeKey) === runId) this.activeRunByScope.delete(target.scopeKey); publishTurnBus(succeeded ? 'turn.completed' : 'turn.failed'); ch.resolveDone(); ch.cleanupTimer = setTimeout(() => this.runs.delete(runId), 300_000); ch.cleanupTimer.unref(); const next = this.runQueue.shiftNext(target.scopeKey); if (next) void this.startTurn(next).catch(() => undefined); }
   }
 }
