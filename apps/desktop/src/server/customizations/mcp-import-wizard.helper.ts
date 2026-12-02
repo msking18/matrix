@@ -35,6 +35,7 @@ export interface McpImportCandidate {
   inlineSecretKeys: string[];
   alreadyConfigured: boolean;
   selected?: boolean;
+  alsoFoundIn?: McpImportSourceKind[];
 }
 
 export type SanitizedMcpImportCandidate = Omit<McpImportCandidate, 'env' | 'headers'>;
@@ -89,16 +90,28 @@ function toCandidate(
   };
 }
 
-/** Scans supported AI host configs (`antigravity`, `claude-desktop`, `cursor`, `vscode`, `codex`). */
+/** Scans supported AI host configs (`antigravity`, `claude-desktop`, `cursor`, `vscode`, `codex`) and deduplicates by `serverId`. */
 export function scanImportSources(
   opts?: HostImportDiscoveryOptions,
   registry?: Pick<McpRegistryService, 'listCatalog'>,
 ): McpImportCandidate[] {
   const existing = new Set((registry?.listCatalog() ?? []).map((s) => s.serverId));
-  return discoverImportHostConfigs(opts)
+  const byId = new Map<string, McpImportCandidate>();
+  const raw = discoverImportHostConfigs(opts)
     .filter((e) => SERVER_ID_RE.test(e.serverId))
     .map((e) => toCandidate(e, existing))
     .sort((a, b) => a.serverId.localeCompare(b.serverId) || a.source.localeCompare(b.source));
+  for (const c of raw) {
+    const prev = byId.get(c.serverId);
+    if (!prev) { byId.set(c.serverId, c); continue; }
+    const alt = prev.alsoFoundIn ?? [];
+    if (!alt.includes(c.source)) prev.alsoFoundIn = [...alt, c.source];
+    if (c.hasInlineSecrets && !prev.hasInlineSecrets) {
+      prev.hasInlineSecrets = true;
+      prev.inlineSecretKeys = [...new Set([...prev.inlineSecretKeys, ...c.inlineSecretKeys])];
+    }
+  }
+  return [...byId.values()];
 }
 
 /** Parses pasted raw JSON (`{ mcpServers }` or VS Code `{ servers }`) into normalized candidates. */

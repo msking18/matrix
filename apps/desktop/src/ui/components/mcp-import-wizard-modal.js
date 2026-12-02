@@ -49,6 +49,12 @@ export function openMcpImportWizardModal(ctx, onImported) {
 
     const listHost = el('div', 'view-stack', null, null, { gap: '6px', maxHeight: '240px', overflowY: 'auto' });
     const countBadge = el('span', 'badge badge-gold mono', '0 selected');
+    const selBar = el('div', 'topbar-left', null, null, { gap: '6px', justifyContent: 'space-between' });
+    const selBtns = el('div', 'topbar-left', null, null, { gap: '4px' });
+    const selAllBtn = el('button', 'btn btn-sm btn-ghost', 'Select All', { type: 'button' });
+    const selNoneBtn = el('button', 'btn btn-sm btn-ghost', 'Deselect All', { type: 'button' });
+    selBtns.append(selAllBtn, selNoneBtn);
+    selBar.append(el('span', 'muted', 'Select servers to import:', null, { fontSize: '12px' }), selBtns);
     let candidates = [];
     const selectedKeys = new Set();
     const keyOf = (c, i) => `${c.source || 'raw'}:${c.serverId}:${i}`;
@@ -69,7 +75,8 @@ export function openMcpImportWizardModal(ctx, onImported) {
         const top = el('div', 'topbar-left', null, null, { flexWrap: 'wrap', gap: '6px' });
         const cb = mkIn('checkbox', null, { checked: selectedKeys.has(k) });
         cb.addEventListener('change', () => { if (cb.checked) selectedKeys.add(k); else selectedKeys.delete(k); syncCount(); });
-        top.append(cb, el('strong', 'mono', c.serverId), el('span', 'badge badge-gemini mono', c.source), el('span', 'badge mono', c.transport));
+        const srcText = c.alsoFoundIn?.length ? `${c.source} (+${c.alsoFoundIn.join(', ')})` : c.source;
+        top.append(cb, el('strong', 'mono', c.serverId), el('span', 'badge badge-gemini mono', srcText), el('span', 'badge mono', c.transport));
         if (c.alreadyConfigured) top.append(el('span', 'badge badge-gold mono', 'Already Configured'));
         if (c.hasInlineSecrets) top.append(el('span', 'badge badge-danger mono', `Secrets: ${(c.inlineSecretKeys || []).join(', ')}`));
         const summary = c.transport === 'stdio' ? `${c.command || ''} ${(c.args || []).join(' ')}`.trim() : (c.url || '');
@@ -109,6 +116,8 @@ export function openMcpImportWizardModal(ctx, onImported) {
       } finally { if (parseBtn.isConnected !== false) parseBtn.disabled = false; }
     });
     rescanBtn.addEventListener('click', () => { void runScan(); });
+    selAllBtn.addEventListener('click', () => { candidates.forEach((c, i) => selectedKeys.add(keyOf(c, i))); renderCandidates(); });
+    selNoneBtn.addEventListener('click', () => { selectedKeys.clear(); renderCandidates(); });
 
     const setTab = (mode) => {
       scanTabBtn.classList.toggle('is-active', mode === 'scan');
@@ -139,7 +148,7 @@ export function openMcpImportWizardModal(ctx, onImported) {
 
     const optGrid = el('div', 'form-grid');
     optGrid.append(field('Target Scope', scopeSel), migrateRow);
-    stack.append(tabs, scanPane, jsonPane, optGrid, listHost, actions);
+    stack.append(tabs, scanPane, jsonPane, optGrid, selBar, listHost, actions);
     form.append(stack);
     body.append(form);
     void runScan();
