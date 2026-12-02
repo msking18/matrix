@@ -96,6 +96,16 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
       assert.ok(statuses.some((s) => s.state === 'TASK_MILESTONE' && (s.task as { id?: string })?.id === 'task-1'));
       assert.equal(busEvents.length, 2);
       assert.equal(busEvents[0]!.workspaceId, 'ws-1');
+
+      const branchBCtx: ToolExecContext = { ...ctx, nodeId: 'node-b' };
+      await assert.rejects(
+        () => executeAgentTool(branchBCtx, { id: 't4', name: 'update_task', arguments: { taskId: 'task-1', status: 'completed' } }),
+        /another conversation node/i,
+      );
+      await assert.rejects(
+        () => executeAgentTool(ctx, { id: 't5', name: 'update_task', arguments: { taskId: 'task-1', title: '   ' } }),
+        /title cannot be empty/i,
+      );
     } finally { rt.close(); }
   }));
 
@@ -141,6 +151,7 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
       await assert.rejects(() => executeAgentTool(ctx, { id: 'bad2', name: 'update_task', arguments: { taskId: 's1', parentTaskId: 's2' } }), /impromptu|checklist/i);
       await assert.rejects(() => executeAgentTool(ctx, { id: 'bad3', name: 'list_tasks', arguments: { scope: 'workspace' } }), /impromptu|workspace/i);
       await assert.rejects(() => executeAgentTool(ctx, { id: 'bad4', name: 'update_task', arguments: { taskId: foreign.id, status: 'completed' } }), /conversation|belong|unknown/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad5', name: 'update_task', arguments: { taskId: 's1', title: '' } }), /title cannot be empty/i);
     } finally { rawDb.close(); }
   });
 

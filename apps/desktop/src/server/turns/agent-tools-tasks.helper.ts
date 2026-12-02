@@ -135,9 +135,11 @@ export function runUpdateTask(ctx: TaskToolExecContext, args: Record<string, unk
   assertProjectScope(ctx, args);
   const taskId = String(args.taskId ?? '').trim();
   if (!taskId) throw new Error('update_task requires a non-empty taskId.');
+  const nextTitle = args.title !== undefined ? String(args.title).trim() : undefined;
+  if (args.title !== undefined && !nextTitle) throw new Error('Task title cannot be empty.');
   const status = optStatus(args.status), sortOrder = optNum(args.sortOrder);
   const basePatch = {
-    ...(args.title !== undefined ? { title: String(args.title).trim() } : {}), ...(args.description !== undefined ? { description: String(args.description) } : {}),
+    ...(nextTitle !== undefined ? { title: nextTitle } : {}), ...(args.description !== undefined ? { description: String(args.description) } : {}),
     ...(status !== undefined ? { status } : {}), ...(sortOrder !== undefined ? { sortOrder } : {}),
     ...(args.resultSummary !== undefined ? { resultSummary: args.resultSummary === null ? null : String(args.resultSummary) } : {}),
   };
@@ -155,6 +157,7 @@ export function runUpdateTask(ctx: TaskToolExecContext, args: Record<string, unk
   const cur = ctx.tasksRepo.getTaskById(taskId);
   if (!cur) throw new Error(`Unknown workspace task "${taskId}".`);
   if (cur.projectId !== ctx.projectId) throw new Error(`Task "${taskId}" does not belong to the active project.`);
+  if (ctx.nodeId && cur.nodeId !== ctx.nodeId) throw new Error('Cannot update a task belonging to another conversation node.');
   const patch: TaskPatchInput = {
     ...basePatch, ...(args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId === null || args.parentTaskId === '' ? null : String(args.parentTaskId) } : {}),
     ...(args.ownerKind !== undefined ? { ownerKind: optOwner(args.ownerKind) } : {}), ...(args.ownerId !== undefined ? { ownerId: args.ownerId === null ? null : String(args.ownerId) } : {}),
