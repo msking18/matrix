@@ -26,6 +26,8 @@ export interface McpRpcClient {
 }
 export interface StdioMcpSessionOptions {
   command: string; args?: string[]; env?: Record<string, string>; cwd?: string; timeoutMs?: number;
+  onStderrLine?: (line: string) => void;
+  onExit?: (code: number | null) => void;
 }
 
 /** Structured JSON-RPC error returned by an MCP server. */

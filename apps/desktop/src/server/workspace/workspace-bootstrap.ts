@@ -23,6 +23,9 @@ import { WorkspaceRuntimePool } from './workspace-runtime-pool.ts';
 import { ChatWorktreeService } from './chat-worktree-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
+import { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
+import { McpSessionPool } from '../customizations/mcp-session-pool.helper.ts';
 import { createWorkbenchIpcHandlers } from '../ipc/workbench-ipc-handlers.ts';
 import { AgentTurnRunner } from '../turns/agent-turn-runner.ts';
 import { FileLeaseGuard } from '../turns/file-lease-guard.ts';
@@ -62,6 +65,9 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
   const worktreeService = new ChatWorktreeService();
+  const mcpDiagnostics = new McpDiagnosticsService({ eventBus, dlpFirewall: globalRegistry.vault.dlpFirewall });
+  const globalMcpPool = new McpSessionPool(undefined, { poolKey: 'global', diagnostics: mcpDiagnostics });
+  const globalMcpHttpPool = new McpHttpSessionPool({ diagnostics: mcpDiagnostics });
   const workspaceScope = new AsyncLocalStorage<string | undefined>();
   const fsDialog = options.fsDialog ?? new FsDialogService();
   let turnRunner!: AgentTurnRunner;
@@ -71,11 +77,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
       agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo,
+      globalMcpPool, globalMcpHttpPool, mcpDiagnostics,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalVault: globalRegistry.vault,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
@@ -166,13 +174,19 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       close: () => {
         try { turnRunner.abortAll(); } finally {
           try { pool.closeAll(); } finally {
-            try { unboundRuntime.close(); } finally { globalRegistry.close(); }
+            try { unboundRuntime.close(); } finally {
+              try { globalMcpPool.shutdown(); void globalMcpHttpPool.dispose(); } finally { globalRegistry.close(); }
+            }
           }
         }
       },
     };
   } catch (err) {
-    try { pool.closeAll(); } finally { try { unboundRuntime.close(); } finally { globalRegistry.close(); } }
+    try { pool.closeAll(); } finally {
+      try { unboundRuntime.close(); } finally {
+        try { globalMcpPool.shutdown(); void globalMcpHttpPool.dispose(); } finally { globalRegistry.close(); }
+      }
+    }
     throw err;
   }
 }

@@ -6,11 +6,13 @@ import {
   DEFAULT_MCP_TIMEOUT_MS, inspectViaRpc, isRecord, MCP_INIT_PARAMS, McpRpcError,
   type McpRpcClient, type McpServerInspectResult,
 } from './mcp-client-stdio.helper.ts';
+import type { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
 
 export type HttpMcpTransport = 'streamable-http' | 'http' | 'sse';
 export interface HttpMcpSessionOptions {
   url: string; headers?: Record<string, string>; transport?: HttpMcpTransport;
   timeoutMs?: number; fetchFn?: typeof fetch;
+  httpPool?: McpHttpSessionPool; poolKey?: string; serverId?: string;
 }
 export interface SseEventBlock { event: string; data: string; }
 
@@ -53,13 +55,13 @@ export function parseJsonRpcHttpBody(text: string, targetId: number): Record<str
   return null;
 }
 
-const unwrapRpcResult = (msg: Record<string, unknown> | null, method: string): Record<string, unknown> => {
+export const unwrapRpcResult = (msg: Record<string, unknown> | null, method: string): Record<string, unknown> => {
   if (!msg) throw new Error(`MCP HTTP server returned no JSON-RPC response for ${method}`);
   if (isRecord(msg.error)) throw new McpRpcError(String(msg.error.message ?? `MCP ${method} failed`), typeof msg.error.code === 'number' ? msg.error.code : undefined);
   return isRecord(msg.result) ? msg.result : {};
 };
 
-const applyInitMeta = (rpc: McpRpcClient, initRes: Record<string, unknown>): void => {
+export const applyInitMeta = (rpc: McpRpcClient, initRes: Record<string, unknown>): void => {
   if (isRecord(initRes.serverInfo)) rpc.serverInfo = initRes.serverInfo;
   if (isRecord(initRes.capabilities)) rpc.capabilities = initRes.capabilities;
   if (typeof initRes.instructions === 'string' && initRes.instructions.trim()) rpc.instructions = initRes.instructions.trim();
@@ -171,9 +173,12 @@ async function runLegacySseSession<T>(opts: HttpMcpSessionOptions, fn: (rpc: Mcp
   }
 }
 
-/** Runs an initialized HTTP MCP session using Streamable HTTP or Legacy SSE transport. */
+/** Runs an initialized HTTP MCP session using Streamable HTTP (pooled if `httpPool` provided) or Legacy SSE. */
 export async function runHttpMcpSession<T>(opts: HttpMcpSessionOptions, fn: (rpc: McpRpcClient) => Promise<T>): Promise<T> {
   if (!/^https?:\/\//i.test(opts.url)) throw new Error(`Invalid MCP HTTP URL: "${opts.url}"`);
+  if (opts.transport !== 'sse' && opts.httpPool && opts.serverId) {
+    return opts.httpPool.run(opts.poolKey ?? 'default', opts.serverId, opts, fn);
+  }
   return opts.transport === 'sse' ? runLegacySseSession(opts, fn) : runStreamableHttpSession(opts, fn);
 }
 

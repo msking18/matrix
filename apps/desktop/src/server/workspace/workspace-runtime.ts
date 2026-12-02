@@ -16,6 +16,9 @@ import { ProjectGraphService } from '../project/project-graph-service.ts';
 import { TurnExecutionService } from '../turns/turn-execution-service.ts';
 import { AutomationsService } from '../project/automations-service.ts';
 import { McpRegistryService } from '../customizations/mcp-registry-service.ts';
+import type { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
+import type { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
+import type { McpSessionPool } from '../customizations/mcp-session-pool.helper.ts';
 import { RulesManagerService } from '../customizations/rules-manager-service.ts';
 import { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import { SubAgentManager } from '../subagents/subagent-manager.ts';
@@ -28,9 +31,10 @@ import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
 
 /** Configuration overrides for constructing a {@link WorkspaceRuntime}. */
 export interface WorkspaceRuntimeOptions {
-  workspaceDir?: string | null; dbPath?: string; masterPassphrase?: string;
+  workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
@@ -122,7 +126,10 @@ export class WorkspaceRuntime {
     }
     this.workspaceSettingsStore.setWorkspaceDir('');
     this.workspaceService = new WorkspaceService(null, this.options.getGlobalSettings, () => null);
-    this.mcpRegistry = new McpRegistryService('', { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv });
+    this.mcpRegistry = new McpRegistryService('', {
+      mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, globalPool: this.options.globalMcpPool,
+      globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics,
+    });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
     this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo });
@@ -158,7 +165,10 @@ export class WorkspaceRuntime {
       const projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
       const turnService = new TurnExecutionService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, provRepo, keysRepo, turnsRepo, getSettings: () => workspaceService.getSettings(), isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
-      const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv });
+      const mcpRegistry = new McpRegistryService(targetDir, {
+        mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId,
+        globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics,
+      });
       const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir });
       const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
       const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });

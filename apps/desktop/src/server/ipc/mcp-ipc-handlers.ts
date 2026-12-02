@@ -19,6 +19,7 @@ export type McpIpcChannels =
   | 'mcp:upsertServer' | 'mcp:deleteServer' | 'mcp:probeTools' | 'mcp:inspectServer'
   | 'mcp:setToolEnabled' | 'mcp:callTool' | 'mcp:readResource' | 'mcp:getPrompt'
   | 'mcp:scanImportSources' | 'mcp:parseImportJson' | 'mcp:importServers'
+  | 'mcp:getDiagnostics' | 'mcp:getLogs' | 'mcp:restartServer'
   | 'browser:getState' | 'browser:refreshFrame' | 'browser:setHeadless' | 'browser:popOut';
 
 type McpTypedHandlers = {
@@ -142,6 +143,9 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime;
         : resolved;
       return importSelectedMcpServers(rt.mcpRegistry, ready, { scope: req.scope, selectedIds: req.selectedIds });
     },
+    'mcp:getDiagnostics': async (req) => ({ diagnostics: getRuntime().mcpRegistry.getDiagnostics(req?.serverId) }),
+    'mcp:getLogs': async (req) => ({ serverId: req.serverId, logs: getRuntime().mcpRegistry.getLogs(req.serverId, req?.limit) }),
+    'mcp:restartServer': async (req) => getRuntime().mcpRegistry.restartServer(req.serverId),
     'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
     'browser:refreshFrame': async (req) => {
       const rt = getRuntime();

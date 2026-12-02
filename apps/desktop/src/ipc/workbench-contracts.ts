@@ -23,6 +23,7 @@ import type { PoolWorktreeIpcChannelMap } from './pool-worktree-contracts.ts';
 import type { McpVaultIpcChannelMap } from './mcp-vault-contracts.ts';
 import type { ExternalConversationSummary } from '../server/importers/importer-types.ts';
 import type { McpImportCandidate, McpImportResult, SanitizedMcpImportCandidate } from '../server/customizations/mcp-import-wizard.helper.ts';
+import type { McpHealthStatus, McpLogEntry, McpServerDiagnosticRecord } from '../server/customizations/mcp-diagnostics.helper.ts';
 
 export type * from './harness-contracts.ts';
 export type * from './settings-archive-contracts.ts';
@@ -141,6 +142,9 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'mcp:scanImportSources': { req: { includeDisabled?: boolean } | undefined; res: { candidates: SanitizedMcpImportCandidate[] } };
   'mcp:parseImportJson': { req: { rawJson: string }; res: { candidates: McpImportCandidate[] } };
   'mcp:importServers': { req: { scope: 'global' | 'workspace'; candidates: Array<McpImportCandidate | SanitizedMcpImportCandidate>; selectedIds?: string[] }; res: McpImportResult };
+  'mcp:getDiagnostics': { req: { serverId?: string; workspaceId?: string } | undefined; res: { diagnostics: McpServerDiagnosticRecord[] } };
+  'mcp:getLogs': { req: { serverId: string; limit?: number; workspaceId?: string }; res: { serverId: string; logs: McpLogEntry[] } };
+  'mcp:restartServer': { req: { serverId: string; workspaceId?: string }; res: { ok: boolean; serverId: string; poolKey: string; status: McpHealthStatus } };
   'browser:getState': { req: undefined; res: Record<string, unknown> };
   'browser:refreshFrame': { req: { serverId?: string } | undefined; res: Record<string, unknown> };
   'browser:setHeadless': { req: { headless: boolean; serverId?: string }; res: Record<string, unknown> };

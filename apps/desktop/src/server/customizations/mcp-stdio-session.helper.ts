@@ -31,6 +31,7 @@ export function killProcessTree(child: ChildProcess, sync = false): void {
 /** Initialized stdio MCP server connection that stays alive until {@link StdioMcpHandle.close}. */
 export interface StdioMcpHandle {
   readonly rpc: McpRpcClient;
+  readonly pid?: number;
   /** `true` once the child exited or `close()` ran; a closed handle can never be reused. */
   readonly closed: boolean;
   /** Overrides the per-request timeout used for subsequent requests. */
@@ -52,14 +53,27 @@ export async function openStdioMcpSession(opts: StdioMcpSessionOptions & { initT
     ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(quoteWinArg).join(' ')}"`], { ...spawnOpts, windowsVerbatimArguments: true })
     : spawn(command, args, spawnOpts);
 
-  let nextId = 1, buf = '', stderr = '', closed = false;
+  let nextId = 1, buf = '', stderr = '', stderrBuf = '', closed = false;
   const pending = new Map<number, { resolve: (r: Record<string, unknown>) => void; reject: (e: Error) => void }>();
   const failAll = (err: Error): void => { for (const [id, p] of pending) { pending.delete(id); p.reject(err); } };
+  const flushStderr = (flushTail = false): void => {
+    const lines = stderrBuf.split(/\r?\n/);
+    stderrBuf = flushTail ? '' : (lines.pop() ?? '');
+    for (const line of lines) { const t = line.trimEnd(); if (t) opts.onStderrLine?.(t); }
+  };
 
-  child.stderr?.on('data', (c: Buffer) => { if (stderr.length < 600) stderr += c.toString('utf8'); });
+  child.stderr?.on('data', (c: Buffer) => {
+    const chunk = c.toString('utf8');
+    if (stderr.length < 600) stderr += chunk;
+    stderrBuf += chunk;
+    flushStderr(false);
+  });
   child.stdin?.on('error', () => { /* EPIPE after server exit is surfaced via pending requests */ });
-  child.on('error', (err) => { closed = true; failAll(err instanceof Error ? err : new Error(String(err))); });
-  child.on('exit', (code) => { const was = closed; closed = true; if (!was) failAll(new Error(`MCP stdio exited (${code ?? 'null'})${stderr.trim() ? `: ${stderr.trim()}` : ''}`)); });
+  child.on('error', (err) => { closed = true; flushStderr(true); failAll(err instanceof Error ? err : new Error(String(err))); });
+  child.on('exit', (code) => {
+    const was = closed; closed = true; flushStderr(true);
+    if (!was) { opts.onExit?.(code); failAll(new Error(`MCP stdio exited (${code ?? 'null'})${stderr.trim() ? `: ${stderr.trim()}` : ''}`)); }
+  });
   child.stdout?.on('data', (chunk: Buffer) => {
     buf += chunk.toString('utf8');
     const lines = buf.split(/\r?\n/);
@@ -111,7 +125,7 @@ export async function openStdioMcpSession(opts: StdioMcpSessionOptions & { initT
   } catch (err) { close(); throw err; }
 
   return {
-    rpc, get closed() { return closed; },
+    rpc, get pid() { return child.pid; }, get closed() { return closed; },
     setRequestTimeout(ms: number) { if (ms > 0) reqTimeoutMs = ms; },
     close, killSync: () => { closed = true; killProcessTree(child, true); },
   };
