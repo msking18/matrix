@@ -141,7 +141,7 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'mcp:getPrompt': { req: { serverId: string; name: string; arguments?: Record<string, string>; timeoutMs?: number }; res: { ok: boolean; description?: string; messages: unknown; text: string; error?: string } };
   'mcp:scanImportSources': { req: { includeDisabled?: boolean } | undefined; res: { candidates: SanitizedMcpImportCandidate[] } };
   'mcp:parseImportJson': { req: { rawJson: string }; res: { candidates: McpImportCandidate[] } };
-  'mcp:importServers': { req: { scope: 'global' | 'workspace'; candidates: Array<McpImportCandidate | SanitizedMcpImportCandidate>; selectedIds?: string[] }; res: McpImportResult };
+  'mcp:importServers': { req: { scope: 'global' | 'workspace'; candidates: Array<McpImportCandidate | SanitizedMcpImportCandidate>; selectedIds?: string[]; migrateSecrets?: boolean }; res: McpImportResult };
   'mcp:getDiagnostics': { req: { serverId?: string; workspaceId?: string } | undefined; res: { diagnostics: McpServerDiagnosticRecord[] } };
   'mcp:getLogs': { req: { serverId: string; limit?: number; workspaceId?: string }; res: { serverId: string; logs: McpLogEntry[] } };
   'mcp:restartServer': { req: { serverId: string; workspaceId?: string }; res: { ok: boolean; serverId: string; poolKey: string; status: McpHealthStatus } };

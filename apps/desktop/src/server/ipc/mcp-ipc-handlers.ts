@@ -137,7 +137,7 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime;
       const rt = getRuntime();
       if (!Array.isArray(req?.candidates)) throw new Error('Invalid MCP import request: "candidates" must be an array.');
       const resolved = resolveHostCandidates(rt, req.candidates);
-      const vault = globalRegistry?.vault ?? rt.mcpRegistry.getVaultStore();
+      const vault = req.migrateSecrets !== false ? (globalRegistry?.vault ?? rt.mcpRegistry.getVaultStore()) : undefined;
       const ready = vault
         ? await sealImportCandidateSecrets(resolved, { selectedIds: req.selectedIds, vaultSecrets: vault.secrets, dlpFirewall: vault.dlpFirewall })
         : resolved;

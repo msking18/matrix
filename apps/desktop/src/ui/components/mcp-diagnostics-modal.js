@@ -48,8 +48,12 @@ export function openMcpDiagnosticsModal(ctx, server, onChanged) {
         try {
           const res = await ctx.invokeIpc('mcp:startOAuth', { serverId });
           if (res?.authorizationUrl) {
-            try { window?.open?.(res.authorizationUrl, '_blank', 'noopener'); } catch { /* headless */ }
-            void ctx.invokeIpc('browser:popOut', { url: res.authorizationUrl }).catch(() => {});
+            try {
+              const pop = await ctx.invokeIpc('browser:popOut', { url: res.authorizationUrl });
+              if (pop?.ok === false && typeof window !== 'undefined') window?.open?.(res.authorizationUrl, '_blank', 'noopener');
+            } catch {
+              if (typeof window !== 'undefined') window?.open?.(res.authorizationUrl, '_blank', 'noopener');
+            }
           }
           ctx.showToast?.('OAuth authorization URL generated');
           renderOAuth(st, res?.authorizationUrl);

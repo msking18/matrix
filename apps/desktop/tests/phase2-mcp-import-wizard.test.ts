@@ -176,6 +176,7 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
       assert.equal(scannedJson.includes('Bearer tok_abc123'), false);
       assert.equal(scannedJson.includes('sk-test-secret-999'), false);
 
+      await assert.rejects(() => ipc['mcp:importServers']({ scope: 'global', candidates: scanned.candidates, selectedIds: ['claude-gh'], migrateSecrets: false }), /plaintext|secret|vault/i);
       const hostImp = await ipc['mcp:importServers']({ scope: 'global', candidates: scanned.candidates, selectedIds: ['claude-gh', 'vscode-sse'] });
       assert.deepEqual(hostImp.importedIds.sort(), ['claude-gh', 'vscode-sse']);
       const savedDisk = JSON.parse(readFileSync(mcpGlobalPath, 'utf8')) as { mcpServers: Record<string, { env?: Record<string, string>; headers?: Record<string, string> }> };

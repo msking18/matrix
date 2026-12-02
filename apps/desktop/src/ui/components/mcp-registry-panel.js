@@ -121,7 +121,7 @@ export function renderMcpRegistryPanel(host, mcpServers, ctx, onRefresh, onResca
         if (ctx?.state) ctx.state.workspaceTrust = tRes;
         dirty = true;
       }
-      if (dirty && host.rendered === card) paint();
+      if (dirty && (host.firstElementChild === card || host.firstChild === card || host.rendered === card)) paint();
     });
   }
 }

@@ -17,12 +17,7 @@ const safeRm = (d: string) => { try { rmSync(d, { recursive: true, force: true, 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
 function installMockDom() {
-  const modalRoot: Record<string, any> = {
-    tagName: 'DIV', id: 'modal-root', children: [], style: {}, attrs: {}, listeners: new Map(),
-    replaceChildren(...kids: any[]) { this.children = [...kids]; },
-    append(...kids: any[]) { this.children.push(...kids); },
-    querySelectorAll() { return []; },
-  };
+  const winOpens: string[] = [];
   const mkNode = (tag: string): Record<string, any> => ({
     tagName: tag.toUpperCase(), className: '', textContent: '', value: '', checked: false, disabled: false,
     style: {}, children: [], attrs: {}, listeners: new Map(),
@@ -40,6 +35,7 @@ function installMockDom() {
     },
     querySelectorAll() { return []; },
   });
+  const modalRoot = Object.assign(mkNode('div'), { id: 'modal-root' });
   const prevDoc = (globalThis as any).document;
   const prevWin = (globalThis as any).window;
   (globalThis as any).document = {
@@ -47,29 +43,19 @@ function installMockDom() {
     createTextNode: (t: string) => ({ nodeType: 3, textContent: t }),
     getElementById: (id: string) => (id === 'modal-root' ? modalRoot : null),
   };
-  (globalThis as any).window = { addEventListener() {}, removeEventListener() {}, open() { return null; } };
-  return {
-    modalRoot,
-    restore() { (globalThis as any).document = prevDoc; (globalThis as any).window = prevWin; },
-  };
+  (globalThis as any).window = { addEventListener() {}, removeEventListener() {}, open(u: string) { winOpens.push(u); return null; } };
+  return { modalRoot, winOpens, restore() { (globalThis as any).document = prevDoc; (globalThis as any).window = prevWin; } };
 }
 
-const walk = (n: any, fn: (x: any) => void) => {
-  if (!n || typeof n !== 'object') return;
-  fn(n);
-  for (const c of n.children || []) walk(c, fn);
-};
-const findBtns = (root: any, re: RegExp) => {
-  const out: any[] = [];
-  walk(root, (n) => { if (n.tagName === 'BUTTON' && re.test(String(n.textContent || ''))) out.push(n); });
-  return out;
-};
+const walk = (n: any, fn: (x: any) => void) => { if (n && typeof n === 'object') { fn(n); for (const c of n.children || []) walk(c, fn); } };
+const findBtns = (root: any, re: RegExp) => { const out: any[] = []; walk(root, (n) => { if (n.tagName === 'BUTTON' && re.test(String(n.textContent || ''))) out.push(n); }); return out; };
 
 describe('Phase 2 Task 7: MCP Manager UI & CLI Parity', () => {
   it('1. renderMcpRegistryPanel shows health badges, Import Wizard, Vault Secrets, Restart/Logs/OAuth, and banners', async () => {
     const dom = installMockDom();
     const ipcCalls: Array<{ ch: string; payload: any }> = [];
-    const host = { replaceChildren(n: any) { this.rendered = n; }, rendered: null as any };
+    const host = { children: [] as any[], get firstElementChild() { return this.children[0] || null; }, replaceChildren(...kids: any[]) { this.children = [...kids]; } };
+    let failPopOut = false;
     const servers = [
       { serverId: 'srv-ok', scope: 'global', transport: 'stdio', mode: 'lazy', enabled: true, pinnedTools: [] },
       { serverId: 'srv-auth', scope: 'global', transport: 'streamable-http', mode: 'lazy', enabled: true, url: 'https://mcp.example/mcp', oauth: { clientId: 'cid' }, pinnedTools: [] },
@@ -81,58 +67,68 @@ describe('Phase 2 Task 7: MCP Manager UI & CLI Parity', () => {
       showToast: () => {},
       invokeIpc: async (ch: string, payload?: any) => {
         ipcCalls.push({ ch, payload });
-        if (ch === 'mcp:getDiagnostics') {
-          return {
-            diagnostics: [
-              { poolKey: 'global', serverId: 'srv-ok', status: 'connected', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 1 },
-              { poolKey: 'global', serverId: 'srv-auth', status: 'auth_required', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 0 },
-              { poolKey: 'ws1', serverId: 'srv-err', status: 'error', lastError: 'boom', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 2 },
-              { poolKey: 'global', serverId: 'srv-stop', status: 'stopped', lastCheckedAt: '', logCount: 0 },
-            ],
-          };
-        }
+        if (ch === 'mcp:getDiagnostics') return { diagnostics: [
+          { poolKey: 'global', serverId: 'srv-ok', status: 'connected', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 1 },
+          { poolKey: 'global', serverId: 'srv-auth', status: 'auth_required', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 0 },
+          { poolKey: 'ws1', serverId: 'srv-err', status: 'error', lastError: 'boom', lastCheckedAt: '2026-12-02T00:00:00Z', logCount: 2 },
+          { poolKey: 'global', serverId: 'srv-stop', status: 'stopped', lastCheckedAt: '', logCount: 0 },
+        ] };
         if (ch === 'workspace:getTrust') return { workspaceDir: '/ws/demo', trusted: false, allowlist: [] };
         if (ch === 'mcp:getLogs') return { serverId: payload?.serverId, logs: [{ timestamp: '2026-12-02T00:00:00Z', level: 'info', stream: 'lifecycle', message: 'started' }] };
         if (ch === 'mcp:getOAuthStatus') return { serverId: payload?.serverId, tokenKey: 'k', connected: false, hasRefreshToken: false };
         if (ch === 'mcp:scanImportSources') return { candidates: [{ source: 'cursor', serverId: 'cur-1', transport: 'stdio', mode: 'lazy', enabled: true, args: [], envKeys: [], headerKeys: [], hasInlineSecrets: false, inlineSecretKeys: [], alreadyConfigured: false, selected: true }] };
         if (ch === 'vault:listSecrets') return { secrets: [{ keyName: 'GH_PAT', hint: '...1234', updatedAt: '2026-12-02T00:00:00Z' }] };
+        if (ch === 'mcp:startOAuth') return { authorizationUrl: 'https://auth.example/authorize?client_id=cid' };
+        if (ch === 'browser:popOut') { if (failPopOut) throw new Error('popOut unavailable'); return { ok: true, url: payload?.url }; }
         return { ok: true, trusted: true, allowlist: [], migratedCount: 1, migratedServers: ['srv-err'], migratedKeys: ['TOK'], hasPlaintext: false };
       },
     };
     try {
       renderMcpRegistryPanel(host, servers, ctx, async () => {}, async () => {});
       await tick();
-      const text = JSON.stringify(host.rendered);
+      const text = JSON.stringify(host.firstElementChild);
       for (const st of ['connected', 'auth_required', 'error', 'stopped']) assert.match(text, new RegExp(st));
       assert.doesNotMatch(text, /"builtin"/);
-      assert.ok(findBtns(host.rendered, /Import Wizard/i).length >= 1);
-      assert.ok(findBtns(host.rendered, /Vault Secrets/i).length >= 1);
-      assert.ok(findBtns(host.rendered, /^Restart$/i).length >= 1);
-      assert.ok(findBtns(host.rendered, /^Logs$/i).length >= 1);
-      assert.ok(findBtns(host.rendered, /OAuth/i).length >= 1);
+      assert.ok(findBtns(host.firstElementChild, /Import Wizard/i).length >= 1);
+      assert.ok(findBtns(host.firstElementChild, /Vault Secrets/i).length >= 1);
+      assert.ok(findBtns(host.firstElementChild, /^Restart$/i).length >= 1);
+      assert.ok(findBtns(host.firstElementChild, /^Logs$/i).length >= 1);
+      assert.ok(findBtns(host.firstElementChild, /OAuth/i).length >= 1);
       assert.match(text, /Migrate Plaintext Secrets/i);
       assert.match(text, /Trust Workspace/i);
 
-      await findBtns(host.rendered, /^Restart$/i)[0].listeners.get('click')[0]();
+      const fcHost = { c: null as any, get firstChild() { return this.c; }, replaceChildren(n: any) { this.c = n; } };
+      renderMcpRegistryPanel(fcHost, servers, { ...ctx, state: { workspaceDir: '/ws/demo' } }, async () => {}, async () => {});
+      await tick();
+      assert.match(JSON.stringify(fcHost.firstChild), /connected/);
+
+      await findBtns(host.firstElementChild, /^Restart$/i)[0].listeners.get('click')[0]();
       assert.ok(ipcCalls.some((c) => c.ch === 'mcp:restartServer'));
-      await findBtns(host.rendered, /Migrate Plaintext Secrets/i)[0].listeners.get('click')[0]();
+      await findBtns(host.firstElementChild, /Migrate Plaintext Secrets/i)[0].listeners.get('click')[0]();
       assert.ok(ipcCalls.some((c) => c.ch === 'mcp:migratePlaintextSecrets'));
-      await findBtns(host.rendered, /Trust Workspace/i)[0].listeners.get('click')[0]();
+      await findBtns(host.firstElementChild, /Trust Workspace/i)[0].listeners.get('click')[0]();
       assert.ok(ipcCalls.some((c) => c.ch === 'workspace:setTrust' && c.payload?.trusted === true));
 
-      findBtns(host.rendered, /Import Wizard/i)[0].listeners.get('click')[0]();
+      findBtns(host.firstElementChild, /Import Wizard/i)[0].listeners.get('click')[0]();
       await tick();
       assert.ok(ipcCalls.some((c) => c.ch === 'mcp:scanImportSources'));
       assert.match(JSON.stringify(dom.modalRoot), /cur-1/);
 
-      findBtns(host.rendered, /Vault Secrets/i)[0].listeners.get('click')[0]();
+      findBtns(host.firstElementChild, /Vault Secrets/i)[0].listeners.get('click')[0]();
       await tick();
       assert.ok(ipcCalls.some((c) => c.ch === 'vault:listSecrets'));
       assert.match(JSON.stringify(dom.modalRoot), /GH_PAT/);
 
-      findBtns(host.rendered, /^Logs$/i)[0].listeners.get('click')[0]();
+      findBtns(host.firstElementChild, /^Logs$/i)[0].listeners.get('click')[0]();
       await tick();
       assert.ok(ipcCalls.some((c) => c.ch === 'mcp:getLogs'));
+      await findBtns(host.firstElementChild, /OAuth/i)[0].listeners.get('click')[0]();
+      await tick();
+      await findBtns(dom.modalRoot, /Sign In \(OAuth\)/i)[0].listeners.get('click')[0]();
+      assert.equal(dom.winOpens.length, 0);
+      failPopOut = true;
+      await findBtns(dom.modalRoot, /Sign In \(OAuth\)/i)[0].listeners.get('click')[0]();
+      assert.equal(dom.winOpens.length, 1);
 
       openMcpServerModal(ctx, null, async () => {});
       const modalJson = JSON.stringify(dom.modalRoot);
@@ -147,12 +143,8 @@ describe('Phase 2 Task 7: MCP Manager UI & CLI Parity', () => {
     const root = mkdtempSync(join(tmpdir(), 'matrix-p2-cli-'));
     const home = join(root, 'home'), ws = join(root, 'ws'), globalDir = join(home, '.matrix');
     const mcpGlobal = join(globalDir, 'mcp.json');
-    mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
-    mkdirSync(globalDir, { recursive: true });
-    mkdirSync(join(ws, '.matrix'), { recursive: true });
-    writeFileSync(join(home, '.gemini', 'antigravity', 'mcp_config.json'), JSON.stringify({
-      mcpServers: { 'ag-echo': { command: process.execPath, args: ['-e', 'process.exit(0)'] } },
-    }));
+    mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true }); mkdirSync(globalDir, { recursive: true }); mkdirSync(join(ws, '.matrix'), { recursive: true });
+    writeFileSync(join(home, '.gemini', 'antigravity', 'mcp_config.json'), JSON.stringify({ mcpServers: { 'ag-echo': { command: process.execPath, args: ['-e', 'process.exit(0)'] } } }));
     const reg = new GlobalRegistryService({ globalDbPath: join(globalDir, 'global.db'), masterPassphrase: 'cli-pass' });
     const echoScript = `let b='';process.stdin.on('data',c=>{b+=c;const ls=b.split(/\\r?\\n/);b=ls.pop()||'';for(const l of ls){if(!l.trim())continue;const m=JSON.parse(l);if(m.method==='notifications/initialized')continue;const r=m.method==='initialize'?{protocolVersion:'2024-11-05',capabilities:{tools:{}}}:m.method==='tools/list'?{tools:[{name:'ping',description:'Ping',inputSchema:{type:'object',properties:{}}}]}:{content:[{type:'text',text:'env:'+(process.env.DEMO_TOK||'missing')}]};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:r})+'\\n');}});`;
     try {
@@ -160,11 +152,12 @@ describe('Phase 2 Task 7: MCP Manager UI & CLI Parity', () => {
       reg.close();
 
       const cliOpts = { cwd: ws, homeDir: home, globalDir, mcpGlobalPath: mcpGlobal, masterPassphrase: 'cli-pass' };
-      const rawJson = JSON.stringify({
-        mcpServers: {
-          'json-srv': { command: process.execPath, args: ['-e', echoScript], env: { API_TOKEN: 'ghp_cli_import_secret_123456', DEMO_TOK: '${vault:CLI_SECRET}' } },
-        },
-      });
+      const dryRaw = JSON.stringify({ mcpServers: { 'dry-srv': { url: 'https://dry.example/mcp', env: { TOK: 'ghp_dry_secret_111' }, headers: { Authorization: 'Bearer dry_hdr_222' } } } });
+      const dryRun = await runMatrixMcpCommand(['import', dryRaw, '--dry-run', '--json'], cliOpts);
+      assert.equal(dryRun.exitCode, 0, dryRun.stderr);
+      assert.equal(dryRun.stdout.includes('ghp_dry_secret_111') || dryRun.stdout.includes('dry_hdr_222'), false);
+      assert.equal('env' in JSON.parse(dryRun.stdout)[0] || 'headers' in JSON.parse(dryRun.stdout)[0], false);
+      const rawJson = JSON.stringify({ mcpServers: { 'json-srv': { command: process.execPath, args: ['-e', echoScript], env: { API_TOKEN: 'ghp_cli_import_secret_123456', DEMO_TOK: '${vault:CLI_SECRET}' } } } });
       const impJson = await runMatrixMcpCommand(['import', rawJson, '--scope', 'global', '--json'], cliOpts);
       assert.equal(impJson.exitCode, 0, impJson.stderr);
       assert.ok(JSON.parse(impJson.stdout).importedIds.includes('json-srv'));

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  importSelectedMcpServers, parseRawMcpJson, scanImportSources, type McpImportCandidate,
+  importSelectedMcpServers, parseRawMcpJson, sanitizeImportCandidate, scanImportSources, type McpImportCandidate,
 } from '../../../desktop/src/server/customizations/mcp-import-wizard.helper.ts';
 import { sealImportCandidateSecrets } from '../../../desktop/src/server/customizations/mcp-vault-secrets.helper.ts';
 import type { McpRegistryScope, McpWorkspaceOverlay } from '../../../desktop/src/server/customizations/mcp-registry.helper.ts';
@@ -75,7 +75,7 @@ export async function runMcpImportSubcommand(args: string[], ctx: McpCliSubcomma
     : (bools.has('--all') ? candidates.map((c) => c.serverId) : undefined);
 
   if (bools.has('--dry-run')) {
-    if (json) return { exitCode: 0, stdout: JSON.stringify(candidates, null, 2), stderr: '' };
+    if (json) return { exitCode: 0, stdout: JSON.stringify(candidates.map(sanitizeImportCandidate), null, 2), stderr: '' };
     if (candidates.length === 0) return { exitCode: 0, stdout: 'MCP Import Candidates (0)\n  (none discovered)', stderr: '' };
     const rows = candidates.map((c) => [c.serverId, c.source, c.transport, c.hasInlineSecrets ? c.inlineSecretKeys.join(',') : 'none', c.alreadyConfigured ? 'yes' : 'no']);
     return { exitCode: 0, stdout: `MCP Import Candidates (${candidates.length})\n${fmtTable(['Server ID', 'Source', 'Transport', 'Secrets', 'Exists'], rows)}`, stderr: '' };
