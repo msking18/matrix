@@ -11,6 +11,7 @@ import {
   assertScope, cleanStrArr, cleanStrMap, probedToManualTools, SERVER_ID_RE,
   type McpManualToolItem, type McpRegistryScope, type McpServerCatalogItem,
 } from './mcp-registry.helper.ts';
+import { detectPlaintextSecretsInConfig } from './mcp-vault-secrets.helper.ts';
 import type { McpRegistryService } from './mcp-registry-service.ts';
 
 export type McpImportSourceKind = ImportHostSourceId | 'raw-json';
@@ -51,28 +52,12 @@ export function sanitizeImportCandidate(c: McpImportCandidate): SanitizedMcpImpo
   return rest;
 }
 
-const VAULT_OR_ENV_REF_RE = /^\$\{[^}]+\}$/;
-const SECRET_ENV_KEY_RE = /(?:token|secret|key|pass(?:word|wd)?|auth|credential|bearer|pat)/i;
-const SECRET_HDR_KEY_RE = /(?:authorization|x-api-key|api-key|token|secret|cookie)/i;
-const SECRET_VAL_RE = /^(?:ghp_|gho_|ghu_|ghs_|github_pat_|sk-[a-zA-Z0-9]|xox[baprs]-|AIza[0-9A-Za-z_-]|AKIA[0-9A-Z]{16}|Bearer\s+\S+|Basic\s+\S+)/i;
-
 /** Returns env/header keys that contain non-placeholder inline secret literals. */
 export function detectInlineSecretKeys(
   env?: Record<string, string>,
   headers?: Record<string, string>,
 ): string[] {
-  const flagged: string[] = [];
-  for (const [k, v] of Object.entries(env ?? {})) {
-    const val = v.trim();
-    if (!val || VAULT_OR_ENV_REF_RE.test(val)) continue;
-    if (SECRET_ENV_KEY_RE.test(k) || SECRET_VAL_RE.test(val)) flagged.push(k);
-  }
-  for (const [k, v] of Object.entries(headers ?? {})) {
-    const val = v.trim();
-    if (!val || VAULT_OR_ENV_REF_RE.test(val)) continue;
-    if (SECRET_HDR_KEY_RE.test(k) || SECRET_VAL_RE.test(val)) flagged.push(k);
-  }
-  return Array.from(new Set(flagged));
+  return Array.from(new Set(detectPlaintextSecretsInConfig({ env, headers }).map((f) => f.key)));
 }
 
 function toCandidate(
@@ -173,7 +158,7 @@ export function importSelectedMcpServers(
     const isChosen = selectedSet ? selectedSet.has(c.serverId) : c.selected !== false;
     if (!isChosen) { skippedIds.push(c.serverId); continue; }
     const saved = registry.upsertServer({
-      scope, serverId: c.serverId, transport: c.transport, mode: c.mode ?? 'lazy', enabled: c.enabled ?? true,
+      scope, serverId: c.serverId, transport: c.transport, mode: c.mode ?? 'lazy', enabled: c.enabled ?? true, approvalPolicy: 'ask-all',
       ...(c.command ? { command: c.command } : {}), ...(c.args?.length ? { args: c.args } : {}),
       ...(c.env ? { env: c.env } : {}), ...(c.envKeys?.length ? { envKeys: c.envKeys } : {}),
       ...(c.url ? { url: c.url } : {}), ...(c.headers ? { headers: c.headers } : {}),

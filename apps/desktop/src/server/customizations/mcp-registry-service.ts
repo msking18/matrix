@@ -70,7 +70,10 @@ export class McpRegistryService {
 
   /** Returns detailed MCP records with plaintext `env` and `headers` stripped (`envKeys`/`headerKeys` only). */
   listDetailed(overlay?: McpWorkspaceOverlay): McpServerConfigRecord[] {
-    return applyWorkspaceOverlay([...this.loadMerged().values()].sort((a, b) => a.serverId.localeCompare(b.serverId)).map(stripMcpSecrets), overlay);
+    const items = applyWorkspaceOverlay([...this.loadMerged().values()].sort((a, b) => a.serverId.localeCompare(b.serverId)).map(stripMcpSecrets), overlay);
+    if (!this.globalVault?.secrets) return items;
+    const wsTrusted = this.globalVault.secrets.isWorkspaceTrusted(this.workspaceDir);
+    return items.map((s) => (s.scope === 'workspace' ? { ...s, trusted: wsTrusted } : s));
   }
   /** Returns sanitized MCP catalog items compatible with `customizations:getCatalog`. */
   listCatalog(overlay?: McpWorkspaceOverlay): McpServerCatalogItem[] { return this.listDetailed(overlay); }
@@ -149,7 +152,7 @@ export class McpRegistryService {
       const raw = err instanceof Error ? err.message : String(err), dlp = opts?.dlpFirewall ?? this.globalVault?.dlpFirewall;
       const error = dlp ? dlp.scrub(raw).sanitizedText : raw;
       this.liveCache.set(id, { ...(this.liveCache.get(id) ?? {}), lastProbeError: error });
-      return { ...this.getServer(id, overlay)!, trusted: isWorkspaceMcpTrusted(rec, opts), lastProbeError: error, source: 'fallback', error };
+      return { ...this.getServer(id, overlay)!, trusted: isWorkspaceMcpTrusted(rec, this.execBase(rec, opts)), lastProbeError: error, source: 'fallback', error };
     }
   }
 

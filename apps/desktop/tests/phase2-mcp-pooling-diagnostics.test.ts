@@ -69,7 +69,8 @@ test('1. WorkspaceRuntimePool shares global stdio MCP server across workspaces a
     const pwA = JSON.parse((await oA.runtime.mcpRegistry.callTool('g-perws', 'ping', {})).text);
     const pwB = JSON.parse((await oB.runtime.mcpRegistry.callTool('g-perws', 'ping', {})).text);
     assert.notEqual(pwA.pid, pwB.pid);
-    assert.equal(JSON.parse((await oA.runtime.mcpRegistry.callTool('ws-only', 'ping', {}, { workspaceTrusted: true })).text).count, 1);
+    globalRegistry.vault.secrets.setWorkspaceTrusted(oA.runtime.workspaceDir, true);
+    assert.equal(JSON.parse((await oA.runtime.mcpRegistry.callTool('ws-only', 'ping', {})).text).count, 1);
 
     assert.equal(pool.closeWorkspace(oA.workspaceId), true);
     const gB2 = JSON.parse((await oB.runtime.mcpRegistry.callTool('g-shared', 'ping', {})).text);

@@ -76,6 +76,7 @@ describe('Phase 2 Task 5: MCP Protocol Completeness & Prefix-Cache Stability', (
       });
       assert.match(res.output, /Audit src\/app\.ts/);
       assert.doesNotMatch(res.output, /ghp_1234567890abcdefghijklmnopqrstuvwxyz1234/);
+      await assert.rejects(() => executeAgentTool({ mode: 'project', workspaceDir: ws, mcpRegistry: reg, workspaceSettings: { permissions: { codeExec: 'deny' } } as any }, { id: 'gp2', name: 'get_mcp_prompt', arguments: { serverId: 'docs-mcp', name: 'audit' } }), /codeExec|denied|disabled/i);
     } finally { reg.dispose(); safeRm(ws); safeRm(home); }
   });
 

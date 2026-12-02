@@ -103,7 +103,7 @@ export function resolveMcpToolApprovalDecision(params: {
   if (codeExecPerm === 'deny') {
     return { mode: 'deny', reason: 'Permission denied: "codeExec" is disabled in Workspace Settings.', ...(riskHint ? { riskHint } : {}) };
   }
-  const policy = params.server?.approvalPolicy;
+  const policy = params.server?.approvalPolicy ?? 'ask-all';
   if (policy === 'allow-all') return { mode: 'allow', ...(riskHint ? { riskHint } : {}) };
   if (policy === 'auto-read-only') {
     const ann = params.pinnedTool?.annotations;
@@ -118,13 +118,7 @@ export function resolveMcpToolApprovalDecision(params: {
       ...(riskHint ? { riskHint } : {}),
     };
   }
-  if (policy === 'ask-all') {
-    return { mode: 'ask', reason: 'MCP server approvalPolicy is set to ask-all.', ...(riskHint ? { riskHint } : {}) };
-  }
-  if (codeExecPerm === 'ask') {
-    return { mode: 'ask', reason: 'Workspace codeExec permission is set to ask.', ...(riskHint ? { riskHint } : {}) };
-  }
-  return { mode: 'allow', ...(riskHint ? { riskHint } : {}) };
+  return { mode: 'ask', reason: 'MCP server approvalPolicy is set to ask-all.', ...(riskHint ? { riskHint } : {}) };
 }
 
 /** Enforces MCP approval policies or standard capability authorization before tool execution. */

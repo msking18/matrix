@@ -173,12 +173,12 @@ export function buildUpsertStoredEntry(serverId: string, input: McpServerUpsertI
   assertNoPlaintextSecrets({ env: input.env !== undefined ? env : undefined, headers: input.headers !== undefined ? headers : undefined });
   const envKeys = input.envKeys !== undefined ? cleanStrArr(input.envKeys) : (env ? Object.keys(env) : prev.envKeys);
   const persistent = typeof input.persistent === 'boolean' ? input.persistent : prev.persistent, perWorkspace = typeof input.perWorkspace === 'boolean' ? input.perWorkspace : prev.perWorkspace;
-  const nextPolicy = approvalPolicy ?? prev.approvalPolicy, oauth = input.oauth !== undefined ? input.oauth : prev.oauth;
+  const nextPolicy = approvalPolicy ?? prev.approvalPolicy ?? 'ask-all', oauth = input.oauth !== undefined ? input.oauth : prev.oauth;
   return {
     ...prev, transport: input.transport, mode: input.mode, enabled: input.enabled ?? prev.enabled ?? true,
     ...(input.command !== undefined ? { command: input.command.trim() || undefined } : {}), ...(input.args !== undefined ? { args: cleanStrArr(input.args) } : {}),
     ...(envKeys ? { envKeys } : {}), ...(env ? { env } : {}), ...(input.url !== undefined ? { url: input.url.trim() || undefined } : {}), ...(headers ? { headers } : {}),
     disabledTools, manualTools, ...(typeof persistent === 'boolean' ? { persistent } : {}), ...(typeof perWorkspace === 'boolean' ? { perWorkspace } : {}),
-    ...(nextPolicy ? { approvalPolicy: nextPolicy } : {}), ...(oauth ? { oauth } : {}), pinnedTools: pinTools(serverId, manualTools, input.mode, input.transport, disabledTools),
+    approvalPolicy: nextPolicy, ...(oauth ? { oauth } : {}), pinnedTools: pinTools(serverId, manualTools, input.mode, input.transport, disabledTools),
   };
 }

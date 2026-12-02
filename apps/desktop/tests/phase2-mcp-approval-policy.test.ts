@@ -137,6 +137,7 @@ describe('Phase 2 Task 6: Annotation-Aware MCP Approval Policies & Anti-Rug-Pull
     assert.equal(formatMcpRiskHint({ readOnlyHint: true }), '[read-only]');
     assert.equal(formatMcpRiskHint({ destructiveHint: true, openWorldHint: true }), '[destructive] [open-world]');
     assert.equal(resolveMcpToolApprovalDecision({ server: { serverId: 'gh', approvalPolicy: 'auto-read-only' }, pinnedTool: { name: 'r', annotations: { readOnlyHint: true, destructiveHint: true } }, wsSettings: { permissions: { codeExec: 'allow' } } as any }).mode, 'ask');
+    assert.equal(resolveMcpToolApprovalDecision({ server: { serverId: 'gh' }, pinnedTool: { name: 'r', annotations: { readOnlyHint: true } }, wsSettings: { permissions: { codeExec: 'allow' } } as any }).mode, 'ask');
 
     const { ws, home, reg, eager } = await setupServer('ask-all');
     try {

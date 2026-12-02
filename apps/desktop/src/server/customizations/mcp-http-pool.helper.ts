@@ -150,8 +150,8 @@ export class McpHttpSessionPool {
     if (this.entries.get(key) === entry) this.entries.delete(key);
     const sid = entry.sessionId;
     entry.sessionId = undefined; entry.initialized = false;
-    if (sid) await this.sendDelete(entry, sid);
     this.diagnostics?.recordStatus(entry.poolKey, entry.serverId, { status: 'stopped', sessionId: null });
+    if (sid) await this.sendDelete(entry, sid);
   }
 
   /** Closes the cached HTTP session for `(poolKey, serverId)` and sends HTTP `DELETE`. */

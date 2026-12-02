@@ -118,7 +118,7 @@ describe('Phase 4: MCP Protocol Clients, Registry Service, Agent Tools & UI', ()
     try {
       reg.upsertServer({ scope: 'global', serverId: 'host-demo', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', ''], manualTools: [{ name: 'host_ping', description: 'Host ping', parametersSchema: { type: 'object', properties: { msg: { type: 'string' } } } }] });
       assert.ok(reg.listCatalog().find((s) => s.serverId === 'host-demo')?.pinnedTools.some((t) => t.name === 'host_ping'));
-      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { MCP_TEST_VALUE: 'ws-tok', DRIFT_FILE: driftFile } });
+      reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', approvalPolicy: 'allow-all', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { MCP_TEST_VALUE: 'ws-tok', DRIFT_FILE: driftFile } });
 
       const untrusted = await reg.inspectServer('ws-stdio', { trustWorkspaceServer: false });
       assert.equal(untrusted.source, 'fallback'); assert.match(String(untrusted.error), /trust/i);
