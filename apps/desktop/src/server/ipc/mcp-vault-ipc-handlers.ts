@@ -9,7 +9,7 @@ import { hasPlaintextSecrets, migratePlaintextSecretsToVault } from '../customiz
 
 /** Dependencies injected into {@link createMcpVaultIpcHandlers}. */
 export interface McpVaultIpcHandlerDeps {
-  getRuntime: () => WorkspaceRuntime;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime;
   globalRegistry: GlobalRegistryService;
 }
 
@@ -42,5 +42,8 @@ export function createMcpVaultIpcHandlers(deps: McpVaultIpcHandlerDeps): McpVaul
       });
       return { ...res, hasPlaintext: hasPlaintextSecrets(rt.mcpRegistry) };
     },
+    'mcp:startOAuth': async (req) => getRuntime(req?.workspaceId).mcpRegistry.startOAuth(req.serverId, { redirectBaseUrl: req.redirectBaseUrl }),
+    'mcp:getOAuthStatus': async (req) => getRuntime(req?.workspaceId).mcpRegistry.getOAuthStatus(req.serverId),
+    'mcp:disconnectOAuth': async (req) => getRuntime(req?.workspaceId).mcpRegistry.disconnectOAuth(req.serverId),
   };
 }

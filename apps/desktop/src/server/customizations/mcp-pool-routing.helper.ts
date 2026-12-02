@@ -10,6 +10,8 @@ import {
 import { assertNoPlaintextSecrets } from './mcp-vault-secrets.helper.ts';
 import { McpDiagnosticsService, type McpHealthStatus, type McpLogEntry, type McpServerDiagnosticRecord } from './mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
+import type { McpOAuthDisconnectResult, McpOAuthService, McpOAuthStartResult } from './mcp-oauth-service.ts';
+import type { McpOAuthStatus } from './mcp-oauth-store.ts';
 import { McpSessionPool } from './mcp-session-pool.helper.ts';
 
 export interface McpPoolRouterOptions {
@@ -19,6 +21,7 @@ export interface McpPoolRouterOptions {
   globalPool?: McpSessionPool;
   globalHttpPool?: McpHttpSessionPool;
   diagnostics: McpDiagnosticsService;
+  oauthService?: McpOAuthService;
 }
 
 export interface RoutedPools {
@@ -36,6 +39,7 @@ export class McpPoolRouter {
   private readonly globalPool?: McpSessionPool;
   private readonly globalHttpPool?: McpHttpSessionPool;
   readonly diagnostics: McpDiagnosticsService;
+  readonly oauthService?: McpOAuthService;
 
   constructor(opts: McpPoolRouterOptions) {
     this.workspacePoolKey = opts.workspacePoolKey;
@@ -44,6 +48,7 @@ export class McpPoolRouter {
     this.globalPool = opts.globalPool;
     this.globalHttpPool = opts.globalHttpPool;
     this.diagnostics = opts.diagnostics;
+    this.oauthService = opts.oauthService;
   }
 
   /** Selects the stdio/HTTP pools and `poolKey` for `rec`. */
@@ -114,6 +119,29 @@ export class McpPoolRouter {
     this.diagnostics.recordStatus(poolKey, rec.serverId, { status: 'stopped', pid: null, sessionId: null });
     return { ok: true, serverId: rec.serverId, poolKey, status: 'stopped' };
   }
+
+  /** Starts an OAuth 2.1 + PKCE authorization flow for `rec` scoped to its routed pool. */
+  async startOAuth(rec: InternalServerRecord, opts?: { redirectBaseUrl?: string }): Promise<McpOAuthStartResult> {
+    if (!this.oauthService) throw new Error('OAuth service is not configured.');
+    const { poolKey, httpPool } = this.route(rec);
+    return this.oauthService.startOAuth(rec, {
+      poolKey, redirectBaseUrl: opts?.redirectBaseUrl, onConnected: () => httpPool.closeServer(poolKey, rec.serverId),
+    });
+  }
+
+  /** Returns sanitized OAuth connection status for `rec`. */
+  async getOAuthStatus(rec: InternalServerRecord): Promise<McpOAuthStatus> {
+    const { poolKey } = this.route(rec);
+    if (!this.oauthService) return { serverId: rec.serverId, tokenKey: `${poolKey}::${rec.serverId}`, connected: false, hasRefreshToken: false };
+    return this.oauthService.getStatus(rec, { poolKey });
+  }
+
+  /** Wipes OAuth tokens for `rec` and closes its pooled HTTP session (`DELETE`). */
+  async disconnectOAuth(rec: InternalServerRecord): Promise<McpOAuthDisconnectResult> {
+    const { poolKey, httpPool } = this.route(rec);
+    if (!this.oauthService) { await httpPool.closeServer(poolKey, rec.serverId); return { ok: true, serverId: rec.serverId, disconnected: false }; }
+    return this.oauthService.disconnect(rec, { poolKey, closeHttpSession: () => httpPool.closeServer(poolKey, rec.serverId) });
+  }
 }
 
 /** Strips raw `env`/`headers` from an internal server record for safe catalog/IPC responses. */
@@ -130,7 +158,7 @@ export function createMcpPoolRouter(options?: McpRegistryOptions): McpPoolRouter
   const workspacePoolKey = options?.workspaceId?.trim() || 'workspace';
   const httpPool = options?.httpPool ?? new McpHttpSessionPool({ diagnostics });
   const pool = new McpSessionPool(undefined, { poolKey: workspacePoolKey, diagnostics, httpPool });
-  return new McpPoolRouter({ workspacePoolKey, pool, httpPool, globalPool: options?.globalPool, globalHttpPool: options?.globalHttpPool, diagnostics });
+  return new McpPoolRouter({ workspacePoolKey, pool, httpPool, globalPool: options?.globalPool, globalHttpPool: options?.globalHttpPool, diagnostics, oauthService: options?.oauthService });
 }
 
 /** Builds a validated, secret-guarded `StoredMcpEntry` for `McpRegistryService.upsertServer`. */

@@ -18,6 +18,7 @@ import { AutomationsService } from '../project/automations-service.ts';
 import { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import type { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
 import type { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
+import type { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
 import type { McpSessionPool } from '../customizations/mcp-session-pool.helper.ts';
 import { RulesManagerService } from '../customizations/rules-manager-service.ts';
 import { SkillsManagerService } from '../customizations/skills-manager-service.ts';
@@ -34,7 +35,7 @@ export interface WorkspaceRuntimeOptions {
   workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
-  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
@@ -136,7 +137,7 @@ export class WorkspaceRuntime {
     this.workspaceService = new WorkspaceService(null, this.options.getGlobalSettings, () => null);
     this.mcpRegistry = new McpRegistryService('', {
       mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, globalPool: this.options.globalMcpPool,
-      globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics,
+      globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth,
     });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
@@ -175,7 +176,7 @@ export class WorkspaceRuntime {
       const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const mcpRegistry = new McpRegistryService(targetDir, {
         mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId,
-        globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics,
+        globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth,
       });
       const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir });
       const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });

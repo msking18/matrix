@@ -9,6 +9,7 @@ import { inspectViaRpc, normalizeProbedTools } from './mcp-client-stdio.helper.t
 import { POOLED_CALL_TIMEOUT_MS, type McpSessionPool } from './mcp-session-pool.helper.ts';
 import type { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
 import type { McpDiagnosticsService } from './mcp-diagnostics.helper.ts';
+import type { McpOAuthService } from './mcp-oauth-service.ts';
 import { applyHeadlessBrowserArgs, browserPreviewStore, extractBrowserImageFrame } from './browser-preview.helper.ts';
 import type { InternalServerRecord } from './mcp-registry.helper.ts';
 import type { GlobalVaultSecretsStore } from '../registry/global-vault-secrets.ts';
@@ -22,7 +23,7 @@ export interface McpExecOptions extends McpTrustOptions { reapprove?: boolean; t
 /** Internal execution options injected by `McpRegistryService` (not part of the public IPC surface). */
 export type McpInternalExecOptions = McpExecOptions & {
   cwd?: string; workspaceDir?: string; pool?: McpSessionPool; httpPool?: McpHttpSessionPool;
-  poolKey?: string; diagnostics?: McpDiagnosticsService; vaultSecrets?: GlobalVaultSecretsStore;
+  poolKey?: string; diagnostics?: McpDiagnosticsService; vaultSecrets?: GlobalVaultSecretsStore; oauthService?: McpOAuthService;
 };
 export interface McpCallToolResult { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string; imageDataUrl?: string; }
 export interface McpReadResourceResult { ok: boolean; contents: unknown; text: string; error?: string; }
@@ -83,8 +84,9 @@ const stdioOpts = (rec: InternalServerRecord, timeoutMs: number, opts: McpIntern
   command: rec.command!, args: applyHeadlessBrowserArgs(rec, browserPreviewStore.getState().headless), env: rec.env, cwd: opts.cwd, timeoutMs,
   ...(!pooled && opts.diagnostics && opts.poolKey ? { onStderrLine: (line: string) => { opts.diagnostics?.appendLog(opts.poolKey!, rec.serverId, { level: 'warn', stream: 'stderr', message: line }); } } : {}),
 });
-const httpOpts = (rec: InternalServerRecord, timeoutMs: number, opts: McpInternalExecOptions) => ({
-  url: rec.url!, headers: rec.headers, transport: rec.transport as 'sse' | 'streamable-http', timeoutMs,
+const httpOpts = (rec: InternalServerRecord, timeoutMs: number, opts: McpInternalExecOptions, bearerToken?: string | null) => ({
+  url: rec.url!, transport: rec.transport as 'sse' | 'streamable-http', timeoutMs,
+  headers: bearerToken && !Object.keys(rec.headers ?? {}).some((k) => k.toLowerCase() === 'authorization') ? { ...(rec.headers ?? {}), Authorization: `Bearer ${bearerToken}` } : rec.headers,
   ...(rec.persistent !== false && opts.httpPool ? { httpPool: opts.httpPool, poolKey: opts.poolKey, serverId: rec.serverId } : {}),
 });
 
@@ -103,11 +105,13 @@ async function runSession<T>(rec: InternalServerRecord, timeoutMs: number, opts:
     return res;
   }
   if (isHttp(rec)) {
-    const res = await runHttpMcpSession(httpOpts(rec, timeoutMs, opts), fn);
-    if (opts.diagnostics && opts.poolKey && (rec.transport === 'sse' || rec.persistent === false || !opts.httpPool)) {
-      opts.diagnostics.recordStatus(opts.poolKey, rec.serverId, { status: 'connected', lastError: null });
-    }
-    return res;
+    const execHttp = async (token: string | null): Promise<T> => {
+      const res = await runHttpMcpSession(httpOpts(rec, timeoutMs, opts, token), fn);
+      if (opts.diagnostics && opts.poolKey && (rec.transport === 'sse' || rec.persistent === false || !opts.httpPool)) opts.diagnostics.recordStatus(opts.poolKey, rec.serverId, { status: 'connected', lastError: null });
+      return res;
+    };
+    if (!opts.oauthService) return execHttp(null);
+    return opts.oauthService.executeWithToken(rec, { poolKey: opts.poolKey, onUnauthorized: () => opts.httpPool?.closeServer(opts.poolKey ?? 'default', rec.serverId) }, execHttp);
   }
   throw new Error(`MCP server "${rec.serverId}" has no live command or URL configured.`);
 }

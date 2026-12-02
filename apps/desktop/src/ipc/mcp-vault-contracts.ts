@@ -3,8 +3,10 @@
  * per-workspace Vault allowlists, and legacy plaintext `mcp.json` secret migration.
  */
 import type { VaultSecretMetadata, WorkspaceTrustState } from '../server/registry/global-vault-secrets.ts';
+import type { McpOAuthDisconnectResult, McpOAuthStartResult } from '../server/customizations/mcp-oauth-service.ts';
+import type { McpOAuthStatus } from '../server/customizations/mcp-oauth-store.ts';
 
-export type { VaultSecretMetadata, WorkspaceTrustState };
+export type { McpOAuthDisconnectResult, McpOAuthStartResult, McpOAuthStatus, VaultSecretMetadata, WorkspaceTrustState };
 
 /** IPC channel definitions for Vault named secrets, workspace trust/allowlist, and MCP secret migration. */
 export interface McpVaultIpcChannelMap {
@@ -18,4 +20,7 @@ export interface McpVaultIpcChannelMap {
     req: undefined;
     res: { migratedCount: number; migratedServers: string[]; migratedKeys: string[]; hasPlaintext: boolean };
   };
+  'mcp:startOAuth': { req: { serverId: string; redirectBaseUrl?: string; workspaceId?: string }; res: McpOAuthStartResult };
+  'mcp:getOAuthStatus': { req: { serverId: string; workspaceId?: string }; res: McpOAuthStatus };
+  'mcp:disconnectOAuth': { req: { serverId: string; workspaceId?: string }; res: McpOAuthDisconnectResult };
 }

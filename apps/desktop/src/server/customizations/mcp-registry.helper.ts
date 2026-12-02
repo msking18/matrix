@@ -9,6 +9,7 @@ import type { McpToolSchemaInput } from '../../ipc/harness-contracts.ts';
 import type { GlobalVaultStore } from '../registry/global-vault-store.ts';
 import type { McpDiagnosticsService } from './mcp-diagnostics.helper.ts';
 import type { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
+import type { McpOAuthService } from './mcp-oauth-service.ts';
 import type { McpSessionPool } from './mcp-session-pool.helper.ts';
 import type { ProbedMcpPrompt, ProbedMcpResource, ProbedMcpResourceTemplate, ProbedMcpTool } from './mcp-probe-helper.ts';
 
@@ -45,7 +46,7 @@ export interface McpServerConfigRecord extends McpServerCatalogItem {
 export interface McpRegistryOptions {
   homeDir?: string; mcpGlobalPath?: string; disableHostDiscovery?: boolean; globalVault?: GlobalVaultStore;
   workspaceId?: string; globalPool?: McpSessionPool; globalHttpPool?: McpHttpSessionPool;
-  httpPool?: McpHttpSessionPool; diagnostics?: McpDiagnosticsService;
+  httpPool?: McpHttpSessionPool; diagnostics?: McpDiagnosticsService; oauthService?: McpOAuthService;
 }
 /** Workspace-level overrides applied onto merged MCP catalog items. */
 export interface McpWorkspaceOverlay {

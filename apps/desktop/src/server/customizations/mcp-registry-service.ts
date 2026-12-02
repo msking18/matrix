@@ -10,6 +10,8 @@ import {
   type McpCallToolResult, type McpExecOptions, type McpGetPromptResult, type McpReadResourceResult, type McpTrustOptions,
 } from './mcp-execution.helper.ts';
 import type { McpHealthStatus, McpLogEntry, McpServerDiagnosticRecord } from './mcp-diagnostics.helper.ts';
+import type { McpOAuthDisconnectResult, McpOAuthStartResult } from './mcp-oauth-service.ts';
+import type { McpOAuthStatus } from './mcp-oauth-store.ts';
 import { buildUpsertStoredEntry, createMcpPoolRouter, stripMcpSecrets, type McpPoolRouter } from './mcp-pool-routing.helper.ts';
 import type { GlobalVaultStore } from '../registry/global-vault-store.ts';
 import {
@@ -118,7 +120,7 @@ export class McpRegistryService {
     return {
       ...opts, cwd: r.isGlobalShared ? undefined : (this.workspaceDir || undefined), workspaceDir: this.workspaceDir || undefined,
       pool: r.stdioPool, httpPool: r.httpPool, poolKey: r.poolKey, diagnostics: this.router.diagnostics,
-      vaultSecrets: this.globalVault?.secrets, dlpFirewall: opts?.dlpFirewall ?? this.globalVault?.dlpFirewall,
+      vaultSecrets: this.globalVault?.secrets, dlpFirewall: opts?.dlpFirewall ?? this.globalVault?.dlpFirewall, oauthService: this.router.oauthService,
     };
   }
 
@@ -163,12 +165,16 @@ export class McpRegistryService {
   getDiagnostics(serverId?: string): McpServerDiagnosticRecord[] { return this.router.getDiagnostics([...this.loadMerged().values()], serverId ? validateId(serverId) : undefined); }
   /** Returns bounded DLP-scrubbed stderr/protocol/lifecycle logs for `serverId`. */
   getLogs(serverId: string, limit?: number): McpLogEntry[] { const id = validateId(serverId); return this.router.getLogs(this.loadMerged().get(id), id, limit); }
-  /** Closes pooled stdio and HTTP sessions for `serverId` so the next call restarts cleanly. */
-  async restartServer(serverId: string): Promise<{ ok: boolean; serverId: string; poolKey: string; status: McpHealthStatus }> {
+  private reqRec(serverId: string): InternalServerRecord {
     const id = validateId(serverId), rec = this.loadMerged().get(id);
     if (!rec) throw new Error(`Unknown MCP server "${id}".`);
-    return this.router.restartServer(rec);
+    return rec;
   }
+  /** Closes pooled stdio and HTTP sessions for `serverId` so the next call restarts cleanly. */
+  async restartServer(serverId: string): Promise<{ ok: boolean; serverId: string; poolKey: string; status: McpHealthStatus }> { return this.router.restartServer(this.reqRec(serverId)); }
+  startOAuth(serverId: string, opts?: { redirectBaseUrl?: string }): Promise<McpOAuthStartResult> { return this.router.startOAuth(this.reqRec(serverId), opts); }
+  getOAuthStatus(serverId: string): Promise<McpOAuthStatus> { return this.router.getOAuthStatus(this.reqRec(serverId)); }
+  disconnectOAuth(serverId: string): Promise<McpOAuthDisconnectResult> { return this.router.disconnectOAuth(this.reqRec(serverId)); }
 
   /** Executes an MCP tool with workspace trust gating, SHA-256 anti-rug-pull check, DLP scrubbing, and 64 KB cap. */
   async callTool(serverId: string, toolName: string, args: Record<string, unknown> = {}, opts?: McpExecOptions): Promise<McpCallToolResult> {

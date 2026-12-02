@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { DEFAULT_MCP_TIMEOUT_MS, isRecord, MCP_INIT_PARAMS, type McpRpcClient } from './mcp-client-stdio.helper.ts';
-import { parseJsonRpcHttpBody, unwrapRpcResult } from './mcp-client-http.helper.ts';
+import { McpHttpStatusError, parseJsonRpcHttpBody, unwrapRpcResult } from './mcp-client-http.helper.ts';
 import type { McpDiagnosticsService } from './mcp-diagnostics.helper.ts';
 
 export interface HttpPoolSessionOptions { url: string; headers?: Record<string, string>; timeoutMs?: number; fetchFn?: typeof fetch; }
@@ -20,7 +20,7 @@ interface HttpPoolEntry {
 
 const poolEntryKey = (poolKey: string, serverId: string): string => `${poolKey}::${serverId}`;
 const configFingerprint = (url: string, headers?: Record<string, string>): string => {
-  const sorted = Object.entries(headers ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const sorted = Object.entries(headers ?? {}).filter(([k]) => k.toLowerCase() !== 'authorization').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash('sha256').update(JSON.stringify([url, sorted])).digest('hex').slice(0, 16);
 };
 
@@ -46,7 +46,7 @@ export class McpHttpSessionPool {
     if (!entry) {
       entry = { key, poolKey, serverId, url: opts.url, headers: opts.headers, fingerprint: fp, fetchFn: opts.fetchFn, initialized: false, initPromise: null, nextId: 1, disposed: false };
       this.entries.set(key, entry);
-    } else entry.fetchFn = opts.fetchFn ?? entry.fetchFn;
+    } else { entry.fetchFn = opts.fetchFn ?? entry.fetchFn; entry.headers = opts.headers; }
 
     const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
     await this.ensureSession(entry, timeoutMs);
@@ -135,7 +135,7 @@ export class McpHttpSessionPool {
 
   private async buildHttpError(res: Response): Promise<Error> {
     await res.text().catch(() => '');
-    return new Error(`MCP HTTP ${res.status} ${res.statusText}`.trim());
+    return new McpHttpStatusError(res.status, res.statusText, res.headers.get('www-authenticate') ?? undefined);
   }
 
   private async sendDelete(entry: HttpPoolEntry, sid: string): Promise<void> {

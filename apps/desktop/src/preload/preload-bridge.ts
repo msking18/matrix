@@ -22,6 +22,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'vault:storeKey', 'vault:listMaskedKeys', 'vault:updateKey', 'vault:deleteKey', 'vault:discoverModels',
   'vault:listAvailableModels', 'vault:listKeyModels', 'vault:setModelPreferences', 'vault:bulkSetModelVisibility',
   'vault:setSecret', 'vault:listSecrets', 'vault:deleteSecret', 'workspace:getTrust', 'workspace:setTrust', 'workspace:setVaultAllowlist', 'mcp:migratePlaintextSecrets',
+  'mcp:startOAuth', 'mcp:getOAuthStatus', 'mcp:disconnectOAuth',
   'dag:getWorkspaceGraph', 'dag:hotSwapNodeModel', 'dag:forkArena',
   'conversation:createNode', 'conversation:updateNode', 'conversation:linkNodes', 'conversation:unlinkNodes',
   'conversation:upsertGroup', 'conversation:deleteGroup', 'conversation:purgeTempNodes', 'conversation:saveLayout',

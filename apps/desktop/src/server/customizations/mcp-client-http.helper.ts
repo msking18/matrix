@@ -16,6 +16,17 @@ export interface HttpMcpSessionOptions {
 }
 export interface SseEventBlock { event: string; data: string; }
 
+/** Typed HTTP error carrying status code and `WWW-Authenticate` header for 401 OAuth recovery. */
+export class McpHttpStatusError extends Error {
+  readonly status: number;
+  readonly wwwAuthenticate?: string;
+  constructor(status: number, statusText: string, wwwAuthenticate?: string) {
+    super(`MCP HTTP ${status} ${statusText}`.trim());
+    this.status = status;
+    if (wwwAuthenticate) this.wwwAuthenticate = wwwAuthenticate;
+  }
+}
+
 /** Parses multi-line SSE `event:`/`data:` blocks delimited by blank lines (`\r?\n\r?\n`). */
 export function parseSseBlocks(text: string): SseEventBlock[] {
   const blocks: SseEventBlock[] = [];
@@ -80,7 +91,7 @@ async function runStreamableHttpSession<T>(opts: HttpMcpSessionOptions, fn: (rpc
     });
     const nextSid = res.headers.get('mcp-session-id');
     if (nextSid) sessionId = nextSid;
-    if (!res.ok) throw new Error(`MCP HTTP ${res.status} ${res.statusText}`.trim());
+    if (!res.ok) throw new McpHttpStatusError(res.status, res.statusText, res.headers.get('www-authenticate') ?? undefined);
     return res;
   };
   const rpc: McpRpcClient = {
@@ -126,7 +137,7 @@ async function runLegacySseSession<T>(opts: HttpMcpSessionOptions, fn: (rpc: Mcp
 
   try {
     const res = await fetchImpl(opts.url, { method: 'GET', headers: { Accept: 'text/event-stream', ...(opts.headers ?? {}) }, signal: ac.signal });
-    if (!res.ok || !res.body) throw new Error(!res.ok ? `MCP SSE ${res.status} ${res.statusText}`.trim() : 'MCP SSE response has no readable body');
+    if (!res.ok || !res.body) throw !res.ok ? new McpHttpStatusError(res.status, res.statusText, res.headers.get('www-authenticate') ?? undefined) : new Error('MCP SSE response has no readable body');
     reader = res.body.getReader();
     void (async () => {
       const dec = new TextDecoder();
