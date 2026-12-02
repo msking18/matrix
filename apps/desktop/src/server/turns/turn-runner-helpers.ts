@@ -15,6 +15,7 @@ import {
 import type { ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
 import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { createProjectFolderAuthorizer } from './folder-permission.helper.ts';
+import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 import { buildStepWireMessages } from './context-compactor.helper.ts';
 export { NodeContinuationQueue, enqueueSubAgentContinuations, type ContinuationFollowUp, type EnqueueSubAgentContinuationsParams } from './turn-continuation-queue.ts';
 
@@ -35,8 +36,10 @@ export function isClarificationGateResponse(text: string): boolean {
   return /^\s*CLARIFICATION_REQUIRED\s*:/i.test(text);
 }
 
-function summarizeCallTarget(call: NormalizedToolCall): string {
+function summarizeCallTarget(call: NormalizedToolCall, meta?: McpToolAuthMeta): string {
+  if (meta?.targetPreview) return meta.targetPreview.slice(0, 220);
   const a = call.arguments ?? {};
+  if (call.name === 'call_mcp_tool' && a.serverId && a.toolName) return `${String(a.serverId)}::${String(a.toolName)}`.slice(0, 220);
   return String(a.filePath ?? a.path ?? a.command ?? a.task ?? a.query ?? call.name).slice(0, 200);
 }
 
@@ -50,13 +53,13 @@ export function createToolAuthorizer(params: {
   const folderAuth = workspaceDir
     ? createProjectFolderAuthorizer({ runId, nodeId, workspaceId, workspaceRoot: workspaceDir, workspaceSettings: getWorkspaceSettings?.() ?? workspaceSettings, getWorkspaceSettings, approvalBroker, signal, emitStatus })
     : null;
-  return async (capability: ToolCapability, call: NormalizedToolCall): Promise<{ allowed: boolean; approvedElevation?: boolean; extraExternalFolder?: string; reason?: string }> => {
+  return async (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta): Promise<{ allowed: boolean; approvedElevation?: boolean; extraExternalFolder?: string; reason?: string }> => {
     const live = getWorkspaceSettings?.() ?? workspaceSettings;
     const mode = live?.permissions?.[capability] ?? 'allow';
     if (mode === 'deny') return { allowed: false, reason: `Permission denied: "${capability}" is set to Deny in Workspace Settings.` };
-    if (folderAuth) return folderAuth(capability, call);
-    if (mode === 'allow') return { allowed: true };
-    const { approval, decision } = approvalBroker.requestApproval({ ...(workspaceId ? { workspaceId } : {}), runId, nodeId, capability, toolName: call.name, targetPreview: summarizeCallTarget(call), interactive: true, signal });
+    if (folderAuth) return folderAuth(capability, call, meta);
+    if (mode === 'allow' && !meta?.mcpApprovalRequired) return { allowed: true };
+    const { approval, decision } = approvalBroker.requestApproval({ ...(workspaceId ? { workspaceId } : {}), runId, nodeId, capability, toolName: call.name, targetPreview: summarizeCallTarget(call, meta), interactive: true, signal });
     emitStatus({ state: 'TOOL_APPROVAL_REQUIRED', ...approval });
     const res = await decision;
     emitStatus({ state: 'TOOL_APPROVAL_RESOLVED', approvalId: approval.approvalId, approved: res.approved, alwaysAllow: Boolean(res.alwaysAllow), reason: res.reason });
