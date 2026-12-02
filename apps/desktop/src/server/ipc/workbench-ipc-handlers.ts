@@ -17,6 +17,7 @@ import { createRulesSubagentHandlers } from './rules-subagent-handlers.ts';
 import { createSettingsArchiveHandlers } from './settings-archive-handlers.ts';
 import { createWorkspaceSettingsHandlers } from './workspace-settings-handlers.ts';
 import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import type { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
 import { revertConversationToTurn } from '../turns/turn-revert-service.ts';
 import { reconcileWorkspaceDiskProvenance } from '../turns/shell-provenance.helper.ts';
 import { backfillProvenanceSpanCosts } from '../registry/pricing-recompute.helper.ts';
@@ -26,9 +27,11 @@ import type { WorkspaceRuntimePool } from '../workspace/workspace-runtime-pool.t
 import type { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
 import { createPoolWorktreeHandlers } from './pool-worktree-handlers.ts';
 import { createMcpVaultIpcHandlers } from './mcp-vault-ipc-handlers.ts';
+import { createAgentTaskIpcHandlers } from './agent-tasks-ipc-handlers.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 
 export interface WorkbenchIpcHandlerDeps {
-  getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker; taskMutationTracker?: TaskMutationTracker; eventBus?: DaemonEventBus;
   pool?: WorkspaceRuntimePool; worktreeService?: ChatWorktreeService; syncOpenedWorkspace?: (rt: WorkspaceRuntime) => Promise<void>;
   runInWorkspaceScope?: <T>(workspaceId: string | undefined, fn: () => Promise<T>) => Promise<T>;
   turnRunner: { startTurn(input: StartTurnInput): Promise<StartTurnResult>; abortAndAwaitScope(scopeKey: string): Promise<boolean>; getActiveRunId?(scopeKey: string): string | undefined; sendSubAgentMessage(subagentId: string, prompt: string): Promise<WorkbenchIpcChannelMap['subagent:sendMessage']['res']> };
@@ -62,6 +65,7 @@ export function createWorkbenchIpcHandlers(
     ...createCustomizationsIpcHandlers({ getRuntime, globalRegistry }),
     ...createImportIpcHandlers({ getRuntime }),
     ...createMcpVaultIpcHandlers({ getRuntime, globalRegistry }),
+    ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
       : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),
@@ -88,7 +92,9 @@ export function createWorkbenchIpcHandlers(
     'settings:update': async (req) => getRuntime().workspaceService.updateSettings(req),
     'conversation:createNode': async (req) => {
       const rt = getRuntime();
-      return rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, req, rt.turnsRepo);
+      const created = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, req, rt.turnsRepo);
+      if (req.parentNodeId) rt.tasksRepo.cloneIncompleteTasksForBranch({ projectId: rt.projectId, sourceNodeId: req.parentNodeId, targetNodeId: created.node.id });
+      return created;
     },
     'conversation:updateNode': async (req) => getRuntime().projectGraph.updateConversationNode(getRuntime().db, req),
     'conversation:linkNodes': async (req) => {
@@ -156,7 +162,7 @@ export function createWorkbenchIpcHandlers(
         const ws = await activateRebound(dir);
         const rt = getRuntime();
         return {
-          workspace: ws as unknown as Record<string, unknown>, projectId: rt.projectId, turnsRepo: rt.turnsRepo,
+          workspace: ws as unknown as Record<string, unknown>, projectId: rt.projectId, turnsRepo: rt.turnsRepo, tasksRepo: rt.tasksRepo,
           createRootNode: (title, prov, modelId) => {
             const r = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title, phase: 'DESIGN', provider: prov, modelId, nodeType: 'ROOT', role: 'planner' });
             return { nodeId: r.node.id };

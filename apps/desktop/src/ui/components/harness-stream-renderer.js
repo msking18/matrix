@@ -1,7 +1,7 @@
 /** @fileoverview CSP-safe Markdown/diff renderer and live SSE + historical transcript trail controller. */
 import { renderSafeMarkdown } from './markdown-renderer.js';
-import { createStepRow, createSubAgentStepRow } from './harness-step-row.js';
-import { createApprovalCard } from './harness-approval-card.js';
+import { createStepRow } from './harness-step-row.js';
+import { applyStreamStatusEvent } from './harness-stream-status.helper.js';
 import { formatApiError } from './error-formatter.js';
 import { createStreamFrameScheduler, createThoughtPacer } from './stream-frame-scheduler.js';
 import { renderChatAttachmentStrip } from './harness-composer-chips.js';
@@ -115,7 +115,7 @@ function createAssistantTurn(opts, trailOpts) {
     const aborted = st === 'FAILED' || st === 'ABORTED';
     for (const s of allSteps) s.stop(aborted); for (const s of subStepsById.values()) s.stop?.(aborted);
   };
-  const applyEvent = (evt) => {
+  const applyEvent = (evt, evtOpts) => {
     const p = evt?.payload || {}, t = evt?.eventType, tName = p.toolName || evt?.toolName;
     if (t === 'thought_delta') { appendThought(p.text); return done; }
     if (t === 'assistant_delta') { textBuf += String(p.text || ''); mdDirty = true; scheduler.schedule(); return done; }
@@ -124,21 +124,9 @@ function createAssistantTurn(opts, trailOpts) {
     else if (t === 'tool_start') { getStep(p.callId, tName, p.arguments); const argFp = extractFileArgPath(tName, p.arguments ?? p.args); if (argFp) { const rec = { filePath: argFp, toolName: tName }; if (p.callId) pendingFiles.set(p.callId, rec); lastPendingFile = rec; } }
     else if (t === 'tool_diff') { getStep(p.callId, tName || 'edit_file').appendDiff(p.filePath, p.diffText); trailOpts.onStepEvent?.({ kind: 'file', filePath: p.filePath, diffText: p.diffText, toolName: tName }); }
     else if (t === 'tool_result') { getStep(p.callId, tName).finish(p.ok !== false, p.output, p.editedFile); const pf = p.callId ? pendingFiles.get(p.callId) : lastPendingFile; if (p.callId) pendingFiles.delete(p.callId); if (pf === lastPendingFile) lastPendingFile = null; const fp = p.ok !== false ? (p.editedFile || pf?.filePath) : null; if (fp) trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName }); }
-    else if (t === 'status' && p.state === 'TOOL_APPROVAL_REQUIRED') {
-      const id = String(p.approvalId || '');
-      if (id && !approvalsById.has(id)) { toolStack.style.display = 'flex'; const card = createApprovalCard({ payload: p, onResolve: trailOpts.onResolveApproval, onPickFolder: trailOpts.onPickFolder }); approvalsById.set(id, card); toolStack.append(card.el); }
-    } else if (t === 'status' && p.state === 'TOOL_APPROVAL_RESOLVED') {
-      approvalsById.get(String(p.approvalId || ''))?.resolveState?.({ approved: Boolean(p.approved), alwaysAllow: Boolean(p.alwaysAllow), workingDir: p.workingDir, action: p.action });
-      if (p.approved && p.workingDir) trailOpts.onImpromptuDirChanged?.(p.workingDir);
-    } else if (t === 'status' && p.state === 'MODEL_ALIAS_RESOLVED') {
-      modelEl.textContent = `${opts.provider || '-'} / ${p.requestedModelId || opts.modelId || '-'} → ${p.resolvedModelId || '-'}`;
-    } else if (t === 'status' && (p.state === 'SUBAGENT_PROGRESS' || p.state === 'SUBAGENT_RECEIPT')) {
-      const key = p.subagentId || p.childNodeId, merged = p.state === 'SUBAGENT_RECEIPT' && p.receipt ? { ...p, ...p.receipt, message: p.receipt.summaryExcerpt || p.message } : p;
-      if (key && subStepsById.has(key)) subStepsById.get(key).update(merged);
-      else { toolStack.style.display = 'flex'; const row = createSubAgentStepRow({ payload: merged, onOpenSubAgent: trailOpts.onOpenSubAgent, onCancelSubAgent: trailOpts.onCancelSubAgent, onRevertSubAgent: trailOpts.onRevertSubAgent, onOpenFile: trailOpts.onOpenFile }); if (key) subStepsById.set(key, row); toolStack.append(row.el); }
-      trailOpts.onStepEvent?.({ kind: 'subagent', payload: merged });
-    } else if (t === 'status' && (p.state === 'BROWSER_ACTION' || p.state === 'BROWSER_FRAME')) trailOpts.onStepEvent?.({ kind: 'browser', payload: p });
-    else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') { trailOpts.onStepEvent?.({ kind: 'browser_idle' });
+    else if (t === 'status') {
+      applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts);
+    } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') { trailOpts.onStepEvent?.({ kind: 'browser_idle' });
       finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, error: p.error, errorDetail: p.errorDetail });
     }
     return done;
@@ -179,7 +167,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
         if (isLive) streamingBlock = { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };
         else {
           if (e.reasoningText) block.appendThought(e.reasoningText, true);
-          for (const evt of e.events || []) if ((evt.eventType !== 'thought_delta' || !e.reasoningText) && (evt.eventType !== 'assistant_delta' || !e.content)) block.applyEvent(evt);
+          for (const evt of e.events || []) if ((evt.eventType !== 'thought_delta' || !e.reasoningText) && (evt.eventType !== 'assistant_delta' || !e.content)) block.applyEvent(evt, { isReplay: true });
           const hasErrEvt = (e.events || []).some((ev) => ev.eventType === 'turn_error');
           const rawErr = st === 'FAILED' && !hasErrEvt && e.content && /HTTP \d{3}:|RESOURCE_EXHAUSTED|\{\s*"error"/i.test(e.content) ? e.content : undefined;
           if (e.content && !rawErr) block.setMarkdown(e.content);

@@ -1,0 +1,179 @@
+/** @fileoverview Warm Obsidian styles for the pinned collapsible Harness task checklist bar and inline transcript milestones. */
+
+.harness-task-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background: var(--bg-glass);
+  backdrop-filter: var(--blur-glass);
+  -webkit-backdrop-filter: var(--blur-glass);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-glass);
+  overflow: hidden;
+}
+
+.harness-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  min-height: 34px;
+}
+
+.harness-task-head-left,
+.harness-task-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-task-head-left {
+  flex: 1 1 auto;
+}
+
+.harness-task-head-right {
+  flex-shrink: 0;
+}
+
+.harness-task-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.harness-task-toggle:hover { background: rgba(247, 244, 239, 0.06); }
+
+.harness-task-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.harness-task-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border-hairline);
+  background: rgba(11, 10, 9, 0.52);
+}
+
+.harness-task-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.harness-task-add-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.harness-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.harness-task-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: rgba(20, 19, 18, 0.86);
+}
+.harness-task-row.is-in_progress { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); }
+.harness-task-row.is-failed { border-color: rgba(251, 113, 133, 0.42); }
+.harness-task-row.is-completed,
+.harness-task-row.is-skipped { opacity: 0.78; }
+.harness-task-row.is-completed .harness-task-title { text-decoration: line-through; color: var(--text-muted); }
+
+.harness-task-status-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: #0B0A09;
+  color: var(--text-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.harness-task-status-btn:hover:not(:disabled) { border-color: rgba(245, 158, 11, 0.55); }
+
+.harness-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.harness-task-edit-input { flex: 1 1 auto; min-width: 0; padding: 3px 7px; font-size: 12px; }
+.harness-task-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+
+.harness-task-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(247, 244, 239, 0.06);
+  color: var(--text-secondary);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.harness-task-pill.is-pending { color: var(--text-secondary); }
+.harness-task-pill.is-in_progress { border-color: rgba(245, 158, 11, 0.48); color: #FFC174; background: rgba(245, 158, 11, 0.16); }
+.harness-task-pill.is-blocked { border-color: rgba(251, 146, 60, 0.45); color: #FDBA74; background: rgba(251, 146, 60, 0.14); }
+.harness-task-pill.is-completed { border-color: rgba(52, 211, 153, 0.45); color: #6EE7B7; background: rgba(52, 211, 153, 0.14); }
+.harness-task-pill.is-skipped { border-color: rgba(181, 173, 162, 0.3); color: var(--text-muted); }
+.harness-task-pill.is-failed { border-color: rgba(251, 113, 133, 0.5); color: #FDA4AF; background: rgba(251, 113, 133, 0.15); }
+
+.harness-task-milestone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: rgba(20, 19, 18, 0.58);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.harness-task-milestone-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}

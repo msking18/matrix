@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   ApiKeysRepository, applyMigrations, DagLifecycleRepository, DagRepository,
-  MatrixDatabase, ProvenanceRepository, TurnsRepository, UsageLedgerRepository,
+  MatrixDatabase, ProvenanceRepository, TurnsRepository, UsageLedgerRepository, WorkspaceTasksRepository,
 } from '../../../../../packages/storage/src/index.ts';
 import { DlpSecretFirewall, VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
 import { DagActionsController } from '../../features/dag/dag-actions.controller.ts';
@@ -58,7 +58,7 @@ export class WorkspaceRuntime {
   private _dagLifecycle: DagLifecycleRepository | null = null;
   private _usageRepo: UsageLedgerRepository | null = null;
   private _provRepo: ProvenanceRepository | null = null;
-  private _turnsRepo: TurnsRepository | null = null;
+  private _turnsRepo: TurnsRepository | null = null; private _tasksRepo: WorkspaceTasksRepository | null = null;
   private _dagActions: DagActionsController | null = null;
   private _projectGraph: ProjectGraphService | null = null;
   private _turnService: TurnExecutionService | null = null;
@@ -87,6 +87,7 @@ export class WorkspaceRuntime {
   get usageRepo(): UsageLedgerRepository { return this.req(this._usageRepo); }
   get provRepo(): ProvenanceRepository { return this.req(this._provRepo); }
   get turnsRepo(): TurnsRepository { return this.req(this._turnsRepo); }
+  get tasksRepo(): WorkspaceTasksRepository { return this.req(this._tasksRepo); }
   get dagActions(): DagActionsController { return this.req(this._dagActions); }
   get projectGraph(): ProjectGraphService { return this.req(this._projectGraph); }
   get turnService(): TurnExecutionService { return this.req(this._turnService); }
@@ -121,7 +122,7 @@ export class WorkspaceRuntime {
     try { if (this.ownsEnclave) this.enclave.destroy(); } finally {
       this._db?.close();
       this._db = null; this._dagRepo = null; this._dagLifecycle = null; this._usageRepo = null; this._provRepo = null;
-      this._turnsRepo = null; this._dagActions = null; this._projectGraph = null; this._turnService = null; this._automations = null;
+      this._turnsRepo = null; this._tasksRepo = null; this._dagActions = null; this._projectGraph = null; this._turnService = null; this._automations = null;
     }
   }
 
@@ -166,7 +167,7 @@ export class WorkspaceRuntime {
       this._hasWorkspace = true; this.closed = false; this.disposedUnbound = false;
 
       const dagRepo = new DagRepository(db), dagLifecycle = new DagLifecycleRepository(db), usageRepo = new UsageLedgerRepository(db);
-      const provRepo = new ProvenanceRepository(db), turnsRepo = new TurnsRepository(db);
+      const provRepo = new ProvenanceRepository(db), turnsRepo = new TurnsRepository(db), tasksRepo = new WorkspaceTasksRepository(db);
       const projectId = this.seedDemo ? seedWorkspaceIfEmpty(db, enclave, dlpFirewall, keysRepo, dagRepo, usageRepo, provRepo).projectId : resolveWorkspaceProjectId(db);
       this.workspaceSettingsStore.setWorkspaceDir(targetDir);
       const getWsSettings = () => this.workspaceSettingsStore.getSettings();
@@ -182,7 +183,7 @@ export class WorkspaceRuntime {
       const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
       const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });
 
-      this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo;
+      this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;
       this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo);
       this.workspaceService = workspaceService; this._projectGraph = projectGraph; this._turnService = turnService; this._automations = automations;
       this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;

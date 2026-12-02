@@ -14,6 +14,9 @@ import { buildBoundedHistoryWithAnchors } from './prompt-budget.ts';
 import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
+import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
+import { formatTaskTurnContext, type TurnTaskSummaryItem } from './turn-tasks-sync.helper.ts';
+export { validateHarnessAttachments } from './attachment-storage.helper.ts';
 
 /** Execution metadata passed into {@link runFallbackTurnStream}. */
 export interface FallbackContext {
@@ -26,19 +29,7 @@ export interface FallbackContext {
 export interface FallbackTurnResult { content: string; reasoningText: string; inputTokens: number; outputTokens: number; warningCode: string; }
 type StreamEmitter = (type: TurnStreamEventType, payload: Record<string, unknown>, toolName?: string) => void;
 
-const MAX_TEXT = 2 * 1024 * 1024, MAX_BIN = 4 * 1024 * 1024, MAX_INJECT_FILE_BYTES = 24 * 1024;
-
-/** Validates per-attachment byte limits (`<= 2 MiB` text, `<= 4 MiB` binary). */
-export function validateHarnessAttachments(atts: StartTurnInput['attachments']): void {
-  for (const a of atts ?? []) {
-    const isText = a.kind === 'text' || (a.textContent !== undefined && a.contentBase64 === undefined && a.kind !== 'image');
-    const limit = isText ? MAX_TEXT : MAX_BIN;
-    const raw = a.textContent !== undefined ? Buffer.byteLength(a.textContent, 'utf8') : a.contentBase64 !== undefined ? Buffer.from(a.contentBase64, 'base64').byteLength : 0;
-    if (!Number.isFinite(a.sizeBytes) || a.sizeBytes < 0 || a.sizeBytes > limit || raw > limit) {
-      throw new Error(`Attachment "${a.name}" exceeds ${isText ? '2 MiB text' : '4 MiB binary'} limit.`);
-    }
-  }
-}
+const MAX_INJECT_FILE_BYTES = 24 * 1024;
 
 /** Optional workspace/catalog references used to hydrate `@file`, `@skill`, and `@mcp` mentions. */
 export interface MessageContextDeps {
@@ -52,6 +43,7 @@ export interface MessageContextDeps {
   priorBranchContext?: string | null;
   priorBranchUpdatedAt?: string;
   maxHandoffChars?: number;
+  activeTasks?: readonly TurnTaskSummaryItem[];
 }
 
 function hydrateMentionedFiles(workspaceDir: string | undefined, filePaths: string[] | undefined, folders?: WorkspaceFolderConfig): string {
@@ -135,7 +127,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
         : projectToolGuide)
-      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+    ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
     gatePrompt,
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
@@ -156,6 +149,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     foldersCtx ? `Folder Context (structure only; use read_file to inspect file contents):\n${foldersCtx}` : '',
     mcpCtx ? `Attached MCP Servers:\n${mcpCtx}` : '',
     mcpInstr ? `MCP Server Instructions:\n${mcpInstr}` : '',
+    formatTaskTurnContext(ctx.activeTasks),
     input.attachments?.length ? `Attachments: ${input.attachments.map((a) => `${a.name} (${a.kind}, ${a.sizeBytes}B)`).join(', ')}` : '',
   ].filter(Boolean).join('\n\n');
   const imageAttachments = (input.attachments ?? [])

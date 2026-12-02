@@ -174,7 +174,14 @@ export function createAppController() {
   });
 
   void initAuthClient().then(async () => {
-    openDaemonEventStream(() => { void syncPooledActivity(ctx, projectBar); }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*']);
+    state.daemonSseActive = true;
+    openDaemonEventStream((evt) => {
+      if (evt?.topic === 'task.updated') {
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('matrix:task-updated', { detail: evt }));
+        return;
+      }
+      void syncPooledActivity(ctx, projectBar);
+    }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated']);
     const init = parseInitialUrlParams(typeof window !== 'undefined' ? window.location.search : '');
     state.isPopout = Boolean(init.popout);
     if (init.workspaceId) await switchWorkspace(init.workspaceId, { skipViewSwitch: true });

@@ -40,6 +40,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'rules:upsert', 'rules:delete', 'rules:read',
   'subagent:list', 'subagent:get', 'subagent:cancel', 'subagent:revert', 'subagent:sendMessage', 'subagent:dismiss',
   'tasks:list', 'tasks:get', 'tasks:kill', 'tasks:clear',
+  'agentTasks:list', 'agentTasks:set', 'agentTasks:create', 'agentTasks:update', 'agentTasks:reorder', 'agentTasks:delete', 'agentTasks:cloneForBranch',
   'workspace:getSettings', 'workspace:updateSettings', 'workspace:resetSettings', 'orchestrator:resolveToolApproval',
   'dashboard:getFinOpsSummary', 'dashboard:getHardwareTelemetry', 'hardware:unloadLocalModel', 'finops:updateModelPricing',
   'provenance:reconcileWorkspace',

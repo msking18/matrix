@@ -12,6 +12,7 @@ import type {
 } from '../../ipc/harness-contracts.ts';
 import { initImpromptuSchema, mapConv, mapEvt, mapTurn, parseJson, type SqlRow, type SqlVal } from './impromptu-store-sql.helper.ts';
 import { ImpromptuUsageLedger, type ImpromptuUsageEntry, type ImpromptuUsageRecord, type ImpromptuUsageTotals } from './impromptu-usage-ledger.ts';
+import { ImpromptuTasksStore } from './impromptu-tasks-store.ts';
 import { cleanupImpromptuTempDir, resolveImpromptuTempDir } from '../turns/impromptu-workspace.helper.ts';
 
 /** Input payload for creating a global impromptu conversation. */
@@ -50,12 +51,13 @@ export class ImpromptuStore {
   readonly #db: DatabaseSync;
   readonly #usage: ImpromptuUsageLedger;
   readonly #tempRoot: string;
+  readonly tasks: ImpromptuTasksStore;
 
   constructor(db: DatabaseSync, tempRoot?: string) {
     this.#db = db;
     this.#tempRoot = tempRoot?.trim() || join(tmpdir(), 'matrix-temp', 'impromptu');
     initImpromptuSchema(this.#db);
-    this.#usage = new ImpromptuUsageLedger(this.#db);
+    this.#usage = new ImpromptuUsageLedger(this.#db); this.tasks = new ImpromptuTasksStore(this.#db);
   }
 
   /** Returns the Matrix-managed default temp folder path for `conversationId`. */

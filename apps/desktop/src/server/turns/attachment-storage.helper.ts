@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import type { HarnessAttachmentInput } from '../../ipc/harness-contracts.ts';
+import type { HarnessAttachmentInput, StartTurnInput } from '../../ipc/harness-contracts.ts';
 
 export interface StoredAttachmentMeta {
   kind: string;
@@ -129,4 +129,42 @@ export function readStoredAttachmentBase64(opts: {
   const hit = resolveStoredAttachmentPath(opts);
   if (!hit) return null;
   try { return readFileSync(hit.absPath).toString('base64'); } catch { return null; }
+}
+
+const MAX_TEXT_ATT = 2 * 1024 * 1024, MAX_BIN_ATT = 4 * 1024 * 1024;
+const normMentionPath = (p: string): string => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+
+/** Validates per-attachment byte limits (`<= 2 MiB` text, `<= 4 MiB` binary). */
+export function validateHarnessAttachments(atts: StartTurnInput['attachments']): void {
+  for (const a of atts ?? []) {
+    const isText = a.kind === 'text' || (a.textContent !== undefined && a.contentBase64 === undefined && a.kind !== 'image');
+    const limit = isText ? MAX_TEXT_ATT : MAX_BIN_ATT;
+    const raw = a.textContent !== undefined ? Buffer.byteLength(a.textContent, 'utf8') : a.contentBase64 !== undefined ? Buffer.from(a.contentBase64, 'base64').byteLength : 0;
+    if (!Number.isFinite(a.sizeBytes) || a.sizeBytes < 0 || a.sizeBytes > limit || raw > limit) {
+      throw new Error(`Attachment "${a.name}" exceeds ${isText ? '2 MiB text' : '4 MiB binary'} limit.`);
+    }
+  }
+}
+
+/** Deduplicates persisted attachment metadata alongside mentioned `@file` and `@folder` entries. */
+export function buildTurnAttachmentMeta(input: StartTurnInput, persistedMeta?: StoredAttachmentMeta[]): StoredAttachmentMeta[] | undefined {
+  const out: StoredAttachmentMeta[] = [];
+  const seen = new Set<string>();
+  for (const a of persistedMeta ?? input.attachments ?? []) {
+    out.push({ kind: a.kind, name: a.name, ...(a.path !== undefined ? { path: a.path } : {}), ...(a.mimeType ? { mimeType: a.mimeType } : {}), ...(a.sizeBytes !== undefined ? { sizeBytes: a.sizeBytes } : {}), ...((a as StoredAttachmentMeta).storedFile ? { storageScope: (a as StoredAttachmentMeta).storageScope, storageId: (a as StoredAttachmentMeta).storageId, storedFile: (a as StoredAttachmentMeta).storedFile } : {}) });
+    seen.add(`${a.kind}:${normMentionPath(a.path ?? a.name)}`);
+  }
+  for (const raw of input.filePaths ?? []) {
+    const clean = normMentionPath(raw);
+    if (!clean || seen.has(`file:${clean}`)) continue;
+    seen.add(`file:${clean}`);
+    out.push({ kind: 'file', name: clean, path: clean });
+  }
+  for (const raw of input.folderPaths ?? []) {
+    const clean = normMentionPath(raw);
+    if (!clean || seen.has(`folder:${clean}`)) continue;
+    seen.add(`folder:${clean}`);
+    out.push({ kind: 'folder', name: clean, path: clean });
+  }
+  return out.length ? out : undefined;
 }
