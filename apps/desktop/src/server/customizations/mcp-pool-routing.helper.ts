@@ -47,9 +47,10 @@ export class McpPoolRouter {
   }
 
   /** Selects the stdio/HTTP pools and `poolKey` for `rec`. */
-  route(rec: Pick<InternalServerRecord, 'scope' | 'perWorkspace'>): RoutedPools {
+  route(rec: Pick<InternalServerRecord, 'scope' | 'perWorkspace' | 'transport'>): RoutedPools {
     const isGlobalShared = rec.scope === 'global' && !rec.perWorkspace;
-    if (isGlobalShared && (this.globalPool || this.globalHttpPool)) {
+    const useGlobal = isGlobalShared && (rec.transport === 'stdio' ? Boolean(this.globalPool) : Boolean(this.globalHttpPool));
+    if (useGlobal) {
       return {
         isGlobalShared: true,
         poolKey: 'global',
@@ -59,7 +60,7 @@ export class McpPoolRouter {
     }
     return {
       isGlobalShared,
-      poolKey: isGlobalShared ? 'global' : this.workspacePoolKey,
+      poolKey: this.workspacePoolKey,
       stdioPool: this.pool,
       httpPool: this.httpPool,
     };
@@ -78,7 +79,7 @@ export class McpPoolRouter {
 
   /** Disposes ONLY workspace-owned pools; daemon-global pools remain alive for other workspaces. */
   disposeWorkspacePools(): void {
-    this.pool.closeAll();
+    this.pool.shutdown();
     void this.httpPool.dispose();
   }
 

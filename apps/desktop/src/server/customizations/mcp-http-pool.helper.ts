@@ -77,7 +77,7 @@ export class McpHttpSessionPool {
         await (await this.postRaw(entry!, { jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) }, timeoutMs)).text().catch(() => '');
       },
     };
-    try { return await fn(rpc); } catch (err) { this.recordFailure(entry, err); throw err; }
+    try { return await fn(rpc); } catch (err) { if (!entry.disposed) this.recordFailure(entry, err); throw err; }
   }
 
   private recordFailure(entry: HttpPoolEntry, err: unknown, clearSid = false): void {
@@ -96,6 +96,11 @@ export class McpHttpSessionPool {
       const res = await this.postRaw(entry, { jsonrpc: '2.0', id, method: 'initialize', params: MCP_INIT_PARAMS }, timeoutMs);
       if (!res.ok) throw await this.buildHttpError(res);
       const nextSid = res.headers.get('mcp-session-id');
+      if (entry.disposed) {
+        await res.text().catch(() => '');
+        if (nextSid) await this.sendDelete(entry, nextSid);
+        throw new Error('MCP HTTP session disposed during initialize');
+      }
       if (nextSid) entry.sessionId = nextSid;
       const initRes = unwrapRpcResult(parseJsonRpcHttpBody(await res.text(), id), 'initialize');
       entry.serverInfo = isRecord(initRes.serverInfo) ? initRes.serverInfo : undefined;
@@ -103,12 +108,19 @@ export class McpHttpSessionPool {
       entry.instructions = typeof initRes.instructions === 'string' && initRes.instructions.trim() ? initRes.instructions.trim() : undefined;
       const nRes = await this.postRaw(entry, { jsonrpc: '2.0', method: 'notifications/initialized' }, Math.max(1000, deadline - Date.now()));
       await nRes.text().catch(() => '');
+      if (entry.disposed) {
+        const sid = entry.sessionId;
+        entry.sessionId = undefined;
+        if (sid) await this.sendDelete(entry, sid);
+        throw new Error('MCP HTTP session disposed during initialize');
+      }
       entry.initialized = true;
       this.diagnostics?.recordStatus(entry.poolKey, entry.serverId, { status: 'connected', sessionId: entry.sessionId ?? null, lastError: null });
     })();
     try { await entry.initPromise; } catch (err) {
       if (!entry.initialized && this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
-      this.recordFailure(entry, err, true); throw err;
+      if (!entry.disposed) this.recordFailure(entry, err, true);
+      throw err;
     } finally { entry.initPromise = null; }
   }
 
@@ -126,17 +138,19 @@ export class McpHttpSessionPool {
     return new Error(`MCP HTTP ${res.status} ${res.statusText}`.trim());
   }
 
+  private async sendDelete(entry: HttpPoolEntry, sid: string): Promise<void> {
+    const fetchImpl = entry.fetchFn ?? fetch;
+    try {
+      await fetchImpl(entry.url, { method: 'DELETE', headers: { ...(entry.headers ?? {}), 'Mcp-Session-Id': sid }, signal: AbortSignal.timeout(3_000) }).then((r) => r.text().catch(() => ''));
+    } catch { /* ignore teardown DELETE errors */ }
+  }
+
   private async closeEntry(key: string, entry: HttpPoolEntry): Promise<void> {
     entry.disposed = true;
     if (this.entries.get(key) === entry) this.entries.delete(key);
     const sid = entry.sessionId;
     entry.sessionId = undefined; entry.initialized = false;
-    if (sid) {
-      const fetchImpl = entry.fetchFn ?? fetch;
-      try {
-        await fetchImpl(entry.url, { method: 'DELETE', headers: { ...(entry.headers ?? {}), 'Mcp-Session-Id': sid }, signal: AbortSignal.timeout(3_000) }).then((r) => r.text().catch(() => ''));
-      } catch { /* ignore teardown DELETE errors */ }
-    }
+    if (sid) await this.sendDelete(entry, sid);
     this.diagnostics?.recordStatus(entry.poolKey, entry.serverId, { status: 'stopped', sessionId: null });
   }
 

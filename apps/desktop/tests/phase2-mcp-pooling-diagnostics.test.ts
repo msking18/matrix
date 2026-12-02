@@ -16,7 +16,9 @@ import { McpRegistryService } from '../src/server/customizations/mcp-registry-se
 import { McpSessionPool } from '../src/server/customizations/mcp-session-pool.helper.ts';
 import { McpHttpSessionPool } from '../src/server/customizations/mcp-http-pool.helper.ts';
 import { McpDiagnosticsService } from '../src/server/customizations/mcp-diagnostics.helper.ts';
+import { McpPoolRouter } from '../src/server/customizations/mcp-pool-routing.helper.ts';
 import { createMcpIpcHandlers } from '../src/server/ipc/mcp-ipc-handlers.ts';
+import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 
 const safeRm = (d: string) => { try { rmSync(d, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 }); } catch { /* ignore */ } };
 const readBody = (req: IncomingMessage): Promise<string> => new Promise((r) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => r(b)); });
@@ -153,4 +155,41 @@ test('3. DLP scrubs stderr into 200-entry ring buffer, IPC handlers work end-to-
     assert.equal((await ipc['mcp:getDiagnostics']({ serverId: 'diag-bad' })).diagnostics[0]?.status, 'error');
     assert.ok(statuses.includes('connected') && statuses.includes('stopped') && statuses.includes('error'));
   } finally { unsub(); pool.closeAll(); globalMcpPool.shutdown(); await globalMcpHttpPool.dispose(); globalRegistry.close(); safeRm(root); }
+});
+
+test('4. dispose() during slow HTTP initialize sends DELETE & stays stopped; router & unbound close clean up', async () => {
+  const deleted: string[] = [];
+  const srv = createServer(async (req, res) => {
+    if (req.method === 'DELETE') { deleted.push(String(req.headers['mcp-session-id'] || '')); res.writeHead(204).end(); return; }
+    const msg = JSON.parse(await readBody(req));
+    if (msg.method !== 'initialize') { res.writeHead(202).end(); return; }
+    await new Promise((r) => setTimeout(r, 70));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': 'sess-slow' }).end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: {} } }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const diagnostics = new McpDiagnosticsService(), httpPool = new McpHttpSessionPool({ diagnostics });
+  try {
+    const p = httpPool.run('ws-slow', 'slow-srv', { url: `http://127.0.0.1:${(srv.address() as { port: number }).port}/mcp`, timeoutMs: 2000 }, async () => 'ok');
+    await new Promise((r) => setTimeout(r, 15));
+    await httpPool.dispose();
+    await assert.rejects(p, /disposed|closed/i);
+    await new Promise((r) => setTimeout(r, 90));
+    assert.deepEqual(deleted, ['sess-slow']);
+    assert.equal(diagnostics.getEntry('ws-slow', 'slow-srv')?.status, 'stopped');
+
+    const wsPool = new McpSessionPool(undefined, { poolKey: 'ws-1', diagnostics }), gStdio = new McpSessionPool(undefined, { poolKey: 'global', diagnostics });
+    let shutdownCalls = 0; const origShutdown = wsPool.shutdown.bind(wsPool);
+    wsPool.shutdown = () => { shutdownCalls += 1; origShutdown(); };
+    const router = new McpPoolRouter({ workspacePoolKey: 'ws-1', pool: wsPool, httpPool, globalPool: gStdio, diagnostics });
+    assert.equal(router.route({ scope: 'global', perWorkspace: false, transport: 'stdio' }).poolKey, 'global');
+    assert.equal(router.route({ scope: 'global', perWorkspace: false, transport: 'streamable-http' }).poolKey, 'ws-1');
+    router.disposeWorkspacePools(); gStdio.shutdown();
+    assert.equal(shutdownCalls, 1);
+
+    const unbound = new WorkspaceRuntime({ workspaceDir: null });
+    let dispCalls = 0; const origDisp = unbound.mcpRegistry.dispose.bind(unbound.mcpRegistry);
+    unbound.mcpRegistry.dispose = () => { dispCalls += 1; origDisp(); };
+    unbound.close(); unbound.close();
+    assert.equal(dispCalls, 1);
+  } finally { await httpPool.dispose(); await new Promise<void>((r) => srv.close(() => r())); }
 });

@@ -51,6 +51,7 @@ export class WorkspaceRuntime {
   private closed = true;
   private _hasWorkspace = false;
   private ownsEnclave = false;
+  private disposedUnbound = false;
   private _db: MatrixDatabase | null = null;
   private _dagRepo: DagRepository | null = null;
   private _dagLifecycle: DagLifecycleRepository | null = null;
@@ -103,9 +104,16 @@ export class WorkspaceRuntime {
 
   /** Destroys owned vault enclave (never shared globalVault) and closes workspace SQLite connection. */
   close(): void {
-    if (this.closed) return;
+    if (this.closed) {
+      if (!this._hasWorkspace && !this.disposedUnbound) {
+        this.disposedUnbound = true;
+        this.mcpRegistry?.dispose();
+      }
+      return;
+    }
     this.closed = true;
     this._hasWorkspace = false;
+    this.disposedUnbound = true;
     this.subagentManager.abortAll();
     this.backgroundTaskManager.killAll();
     this.mcpRegistry?.dispose();
@@ -117,7 +125,7 @@ export class WorkspaceRuntime {
   }
 
   private initUnbound(): void {
-    this._hasWorkspace = false; this.closed = true; this.workspaceDir = ''; this.dbPath = ''; this.projectId = '';
+    this._hasWorkspace = false; this.closed = true; this.disposedUnbound = false; this.workspaceDir = ''; this.dbPath = ''; this.projectId = '';
     const gv = this.options.globalVault;
     if (gv) { this.enclave = gv.enclave; this.dlpFirewall = gv.dlpFirewall; this.keysRepo = gv.keysRepo; this.ownsEnclave = false; }
     else {
@@ -154,7 +162,7 @@ export class WorkspaceRuntime {
 
       this.workspaceDir = targetDir; this.dbPath = nextDbPath; this._db = db;
       this.enclave = enclave; this.dlpFirewall = dlpFirewall; this.keysRepo = keysRepo;
-      this._hasWorkspace = true; this.closed = false;
+      this._hasWorkspace = true; this.closed = false; this.disposedUnbound = false;
 
       const dagRepo = new DagRepository(db), dagLifecycle = new DagLifecycleRepository(db), usageRepo = new UsageLedgerRepository(db);
       const provRepo = new ProvenanceRepository(db), turnsRepo = new TurnsRepository(db);
