@@ -14,6 +14,7 @@ import { buildBoundedHistoryWithAnchors } from './prompt-budget.ts';
 import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
+import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
 
 /** Execution metadata passed into {@link runFallbackTurnStream}. */
 export interface FallbackContext {
@@ -135,7 +136,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
         : projectToolGuide)
-      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+    ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
     gatePrompt,
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');

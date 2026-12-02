@@ -11,6 +11,7 @@ import {
   TARGET_DIR_PROP,
   VALID_MEMORY_CATEGORIES,
 } from './agent-tools-schemas.helper.ts';
+import { IMPROMPTU_TASK_TOOLS, PROJECT_TASK_TOOLS } from './agent-tools-tasks.helper.ts';
 
 export { VALID_MEMORY_CATEGORIES };
 
@@ -46,6 +47,7 @@ export const PROJECT_TOOLS: NormalizedToolDefinition[] = [
   def('delete_file', 'Delete a workspace file with a pre-edit rollback snapshot.', FS_TOOL_PROPS.delete_file, ['filePath']),
   def('run_shell', 'Run a shell command via the Tier-4 AST sandbox.', FS_TOOL_PROPS.run_shell, ['command']),
   ...COMMON_UTILITY_TOOLS('Search project and global .ag-memory-mcp memory.'),
+  ...PROJECT_TASK_TOOLS,
   ...PROJECT_EXTRA_TOOLS,
 ];
 
@@ -60,6 +62,7 @@ export const IMPROMPTU_TOOLS: NormalizedToolDefinition[] = [
   def('delete_file', 'Delete a file in the approved Impromptu folder (requires user approval).', withTargetDir(FS_TOOL_PROPS.delete_file), ['filePath']),
   def('run_shell', 'Execute a command via the Tier-4 AST sandbox in the approved Impromptu folder (requires explicit user approval).', withTargetDir(FS_TOOL_PROPS.run_shell), ['command']),
   ...COMMON_UTILITY_TOOLS('Search global .ag-memory-mcp memory.'),
+  ...IMPROMPTU_TASK_TOOLS,
 ];
 
 /** Returns the tool catalog permitted for `'project'` or `'impromptu'` execution. */

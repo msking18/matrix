@@ -5,9 +5,11 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { NormalizedToolCall, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
-import type { DagRepository, ProvenanceRepository, TurnsRepository } from '../../../../../packages/storage/src/index.ts';
+import type { DagRepository, ProvenanceRepository, TurnsRepository, WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
 import { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import type { HarnessAttachmentInput } from '../../ipc/harness-contracts.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import type { ImpromptuTasksStore } from '../registry/impromptu-tasks-store.ts';
 import { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
 import { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import type { TurnExecutionService } from './turn-execution-service.ts';
@@ -21,6 +23,7 @@ import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspect
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
+import { executeTaskTool, isTaskTool } from './agent-tools-tasks.helper.ts';
 import { formatCapabilitiesMcpServers, runCallMcpTool, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
@@ -48,12 +51,12 @@ const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecC
 
 /** Execution context injected into {@link executeAgentTool}. */
 export interface ToolExecContext {
-  mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; runId?: string;
+  mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; conversationId?: string; runId?: string;
   turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
   fileLeaseGuard?: FileLeaseGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
-  dagRepo?: DagRepository; turnsRepo?: TurnsRepository;
+  dagRepo?: DagRepository; turnsRepo?: TurnsRepository; tasksRepo?: WorkspaceTasksRepository; impromptuTasks?: ImpromptuTasksStore; eventBus?: DaemonEventBus;
   scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService;
   mcpRegistry?: McpToolRegistryLike; eagerMcpToolMap?: Map<string, { serverId: string; toolName: string }>;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
@@ -92,6 +95,7 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   const folders = extraExt && baseFolders ? { ...baseFolders, externalFolders: [...baseFolders.externalFolders, extraExt] } : extraExt ? { includedSubdirs: [], excludedSubdirs: [], externalFolders: [extraExt] } : baseFolders;
 
   if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
+  if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
   if (call.name === 'load_skill') {
     const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();
