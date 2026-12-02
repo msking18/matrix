@@ -42,7 +42,7 @@ export async function handleHarnessSlashCommand({ command, args, mode, node, cur
 }
 
 /** Subscribes to live `task.updated` daemon SSE/window events scoped to the active harness target. */
-export function subscribeHarnessTaskUpdates({ mode, workspaceId, nodeId, conversationId, isDisposed, onTaskUpdated }) {
+export function subscribeHarnessTaskUpdates({ mode, workspaceId, nodeId, conversationId, hasSharedStream = false, isDisposed, onTaskUpdated }) {
   const handle = (evt) => {
     if (isDisposed?.()) return;
     const data = evt?.detail ?? evt;
@@ -57,7 +57,7 @@ export function subscribeHarnessTaskUpdates({ mode, workspaceId, nodeId, convers
       onTaskUpdated?.({ sameNode: true, event: data });
     }
   };
-  const closeSse = openDaemonEventStream(handle, ['task.updated']);
+  const closeSse = hasSharedStream ? null : openDaemonEventStream(handle, ['task.updated']);
   const onWin = (ev) => handle(ev?.detail);
   const hasWin = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
   if (hasWin) { window.addEventListener('matrix:task-updated', onWin); window.addEventListener('matrix:daemon-event', onWin); }

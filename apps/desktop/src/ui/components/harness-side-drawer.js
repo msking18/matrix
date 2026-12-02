@@ -122,8 +122,9 @@ export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisib
     else renderInspectorToolsTab(body, { node, handoffMd, ctx, onReload });
   };
 
-  const refreshTasks = async () => {
+  const refreshTasks = async (liveTasks) => {
     if (activeTab === 'tasks') { renderTasksTab(); return; }
+    if (Array.isArray(liveTasks) && tasksScope === 'node') { setTasksCount(countActiveTasks(liveTasks)); return; }
     if (!ctx?.invokeIpc || !node?.id) return;
     try {
       const res = await ctx.invokeIpc('agentTasks:list', { mode: 'project', nodeId: node.id, scope: tasksScope });

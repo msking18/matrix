@@ -184,9 +184,9 @@ export async function mountNodeHarnessView(container, ctx) {
   }
   const liveInit = trail.renderTranscript(hydrateTranscriptFolders(transcript), initialRunId);
   if (initialRunId && liveInit) attachLiveStream(initialRunId, liveInit);
-  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: () => { void drawer?.refreshTasks?.(); } });
+  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: (next) => { void drawer?.refreshTasks?.(next); } });
   void taskBar.refresh();
-  unsubTasks = subscribeHarnessTaskUpdates({ mode, workspaceId: ctx?.state?.workspaceId, nodeId: node?.id, conversationId: conv?.id, isDisposed: () => disposed, onTaskUpdated: ({ sameNode }) => { if (sameNode) void taskBar?.refresh?.(); void drawer?.refreshTasks?.(); } });
+  unsubTasks = subscribeHarnessTaskUpdates({ mode, workspaceId: ctx?.state?.workspaceId, nodeId: node?.id, conversationId: conv?.id, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), isDisposed: () => disposed, onTaskUpdated: ({ sameNode, event }) => { const live = Array.isArray(event?.payload?.tasks) ? event.payload.tasks : null; if (sameNode) { if (live) taskBar?.setTasks?.(live); else void taskBar?.refresh?.(); } void drawer?.refreshTasks?.(sameNode ? live : null); } });
   main.append(trailNav.el, browserPane.el); if (drawer) main.append(drawer.el);
   shell.append(header.el, taskBar.el, main, footerEl); container.replaceChildren(shell); composer?.focus?.();
 }
