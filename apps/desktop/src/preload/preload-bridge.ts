@@ -32,6 +32,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'impromptu:list', 'impromptu:create', 'impromptu:update', 'impromptu:setArchived', 'impromptu:getTranscript', 'impromptu:promoteToProject',
   'customizations:getCatalog', 'mcp:upsertServer', 'mcp:deleteServer', 'mcp:probeTools',
   'mcp:inspectServer', 'mcp:setToolEnabled', 'mcp:callTool', 'mcp:readResource', 'mcp:getPrompt',
+  'mcp:scanImportSources', 'mcp:parseImportJson', 'mcp:importServers',
   'browser:getState', 'browser:refreshFrame', 'browser:setHeadless', 'browser:popOut',
   'skills:upsert', 'skills:delete', 'skills:read', 'memory:searchAll', 'memory:reopenDeadEnd',
   'rules:upsert', 'rules:delete', 'rules:read',

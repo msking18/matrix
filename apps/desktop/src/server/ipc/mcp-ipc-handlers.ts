@@ -7,11 +7,13 @@ import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { makeMcpToolKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer } from '../customizations/browser-preview.helper.ts';
 import { closeServerInAllPools } from '../customizations/mcp-session-pool.helper.ts';
+import { importSelectedMcpServers, parseRawMcpJson, scanImportSources } from '../customizations/mcp-import-wizard.helper.ts';
 
 /** MCP IPC channels exposed by {@link createMcpIpcHandlers}. */
 export type McpIpcChannels =
   | 'mcp:upsertServer' | 'mcp:deleteServer' | 'mcp:probeTools' | 'mcp:inspectServer'
   | 'mcp:setToolEnabled' | 'mcp:callTool' | 'mcp:readResource' | 'mcp:getPrompt'
+  | 'mcp:scanImportSources' | 'mcp:parseImportJson' | 'mcp:importServers'
   | 'browser:getState' | 'browser:refreshFrame' | 'browser:setHeadless' | 'browser:popOut';
 
 type McpTypedHandlers = {
@@ -97,6 +99,19 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime 
     'mcp:getPrompt': async (req) => {
       const rt = getRuntime();
       return rt.mcpRegistry.getPrompt(req.serverId, req.name, req.arguments, execOpts(rt, req.serverId, req.timeoutMs));
+    },
+    'mcp:scanImportSources': async (req) => {
+      const rt = getRuntime();
+      const all = scanImportSources({ homeDir: rt.mcpRegistry.getHomeDir(), workspaceDir: rt.workspaceDir || undefined }, rt.mcpRegistry);
+      return { candidates: req?.includeDisabled ? all : all.filter((c) => c.enabled !== false) };
+    },
+    'mcp:parseImportJson': async (req) => {
+      const rt = getRuntime();
+      return { candidates: parseRawMcpJson(req.rawJson, { existingIds: rt.mcpRegistry.listCatalog().map((s) => s.serverId) }) };
+    },
+    'mcp:importServers': async (req) => {
+      const rt = getRuntime();
+      return importSelectedMcpServers(rt.mcpRegistry, req.candidates, { scope: req.scope, selectedIds: req.selectedIds });
     },
     'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
     'browser:refreshFrame': async (req) => {

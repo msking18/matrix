@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,13 +111,12 @@ describe('Phase 4: MCP Protocol Clients, Registry Service, Agent Tools & UI', ()
     } finally { sseStream?.end(); await Promise.all([httpSrv.close(), sseSrv.close()]); }
   });
 
-  it('3. McpRegistryService discovers host schemas, enforces trust/pinning/DLP/toggles, and powers agent MCP tools', async () => {
+  it('3. McpRegistryService loads explicit Matrix mcp.json, enforces trust/pinning/DLP/toggles, and powers agent MCP tools', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'matrix-p4-ws-')), home = mkdtempSync(join(tmpdir(), 'matrix-p4-home-'));
-    const driftFile = join(ws, 'drift.flag'), hostCache = join(home, '.gemini', 'antigravity', 'mcp', 'host-demo');
-    mkdirSync(hostCache, { recursive: true });
-    writeFileSync(join(hostCache, 'ping.json'), JSON.stringify({ name: 'host_ping', description: 'Host cached ping', inputSchema: { type: 'object', properties: { msg: { type: 'string' } } } }));
-    const reg = new McpRegistryService(ws, { homeDir: home });
+    const driftFile = join(ws, 'drift.flag'), mcpGlobalPath = join(home, '.matrix', 'mcp.json');
+    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath });
     try {
+      reg.upsertServer({ scope: 'global', serverId: 'host-demo', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', ''], manualTools: [{ name: 'host_ping', description: 'Host ping', parametersSchema: { type: 'object', properties: { msg: { type: 'string' } } } }] });
       assert.ok(reg.listCatalog().find((s) => s.serverId === 'host-demo')?.pinnedTools.some((t) => t.name === 'host_ping'));
       reg.upsertServer({ scope: 'workspace', serverId: 'ws-stdio', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_STDIO_SCRIPT], env: { TEST_MCP_TOKEN: 'ws-tok', DRIFT_FILE: driftFile } });
 

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { applyMigrations, MatrixDatabase, ProvenanceRepository } from '../../../packages/storage/src/index.ts';
 import { buildMonacoBlameGutter } from '../src/features/provenance/monaco-blame-gutter.vm.ts';
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
+import { scanImportSources } from '../src/server/customizations/mcp-import-wizard.helper.ts';
 import { listCodexConversations, parseCodexConversation } from '../src/server/importers/codex.adapter.ts';
 import { applyToolProvEvent } from '../src/server/turns/provenance-live.helper.ts';
 import { reconcileWorkspaceDiskProvenance } from '../src/server/turns/shell-provenance.helper.ts';
@@ -51,7 +52,7 @@ describe('Debugger Agenda Regressions (Provenance, Plugin MCP, Codex Titles)', (
     } finally { db.close(); safeRm(root); }
   });
 
-  it('2. McpRegistryService discovers plugin mcp_config.json and merges cached agent-memory-mcp tools', () => {
+  it('2. scanImportSources discovers plugin mcp_config.json and merges cached agent-memory-mcp tools without passive registry merge', () => {
     const root = mkdtempSync(join(tmpdir(), 'matrix-dbg-mcp-'));
     const ws = join(root, 'ws'), home = join(root, 'home');
     mkdirSync(ws, { recursive: true });
@@ -70,13 +71,14 @@ describe('Debugger Agenda Regressions (Provenance, Plugin MCP, Codex Titles)', (
     }
     writeFileSync(join(home, '.gemini', 'antigravity', 'mcp', 'supabase_mcp', 'list_tables.json'), JSON.stringify({ name: 'list_tables', description: 'List tables', inputSchema: { type: 'object', properties: {} } }));
     try {
-      const catalog = new McpRegistryService(ws, { homeDir: home }).listCatalog();
-      const mem = catalog.find((s) => s.serverId === 'agent-memory-mcp');
+      assert.deepEqual(new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: join(root, 'matrix-mcp.json') }).listCatalog(), []);
+      const candidates = scanImportSources({ homeDir: home, workspaceDir: ws });
+      const mem = candidates.find((s) => s.serverId === 'agent-memory-mcp');
       assert.ok(mem, 'agent-memory-mcp present');
       assert.equal(mem.command, 'node');
-      assert.equal(mem.toolCount, 4, 'all cached plugin tools merged onto agent-memory-mcp');
-      assert.equal(catalog.find((s) => s.serverId === 'agent-memory_agent-memory-mcp'), undefined, 'no duplicate cache-only entry');
-      const supa = catalog.find((s) => s.serverId === 'supabase_mcp');
+      assert.equal(mem.manualTools?.length, 4, 'all cached plugin tools merged onto agent-memory-mcp');
+      assert.equal(candidates.find((s) => s.serverId === 'agent-memory_agent-memory-mcp'), undefined, 'no duplicate cache-only entry');
+      const supa = candidates.find((s) => s.serverId === 'supabase_mcp');
       assert.equal(supa?.url, 'https://mcp.supabase.com/mcp');
     } finally { safeRm(root); }
   });

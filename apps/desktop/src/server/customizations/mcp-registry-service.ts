@@ -1,28 +1,28 @@
 ﻿/**
- * @fileoverview Workspace, global, host, and builtin MCP registry CRUD, SHA-256 tool pinning,
+ * @fileoverview Matrix-native global and workspace MCP registry CRUD, SHA-256 tool pinning,
  * live paginated inspection, per-tool toggles, and DLP-scrubbed tool/resource/prompt execution.
  */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { McpProbeToolsResult, McpServerUpsertInput } from '../../ipc/harness-contracts.ts';
-import { discoverHostMcpServers } from './mcp-host-discovery.helper.ts';
 import {
   executeCallTool, executeGetPrompt, executeReadResource, executeServerInspect, isWorkspaceMcpTrusted,
   type McpCallToolResult, type McpExecOptions, type McpGetPromptResult, type McpReadResourceResult, type McpTrustOptions,
 } from './mcp-execution.helper.ts';
 import { McpSessionPool } from './mcp-session-pool.helper.ts';
 import {
-  applyWorkspaceOverlay, assertScope, buildRecord, cleanStrArr, cleanStrMap, CORE_MCP_SERVERS,
+  applyWorkspaceOverlay, assertApprovalPolicy, assertScope, buildRecord, cleanStrArr, cleanStrMap,
   normalizeTools, pinTools, probedToManualTools, readConfigFile, SERVER_ID_RE, validateId, writeConfigFile,
-  type InternalServerRecord, type McpManualToolItem, type McpPinnedToolSummary, type McpRegistryOptions,
-  type McpScope, type McpServerCatalogItem, type McpServerConfigRecord, type McpWorkspaceOverlay, type StoredMcpEntry,
+  type InternalServerRecord, type McpApprovalPolicy, type McpManualToolItem, type McpOAuthConfig,
+  type McpPinnedToolSummary, type McpRegistryOptions, type McpRegistryScope, type McpScope,
+  type McpServerCatalogItem, type McpServerConfigRecord, type McpWorkspaceOverlay, type StoredMcpEntry,
 } from './mcp-registry.helper.ts';
 
 export {
-  CORE_MCP_SERVERS,
-  type McpCallToolResult, type McpExecOptions, type McpGetPromptResult, type McpManualToolItem,
-  type McpPinnedToolSummary, type McpReadResourceResult, type McpRegistryOptions,
-  type McpScope, type McpServerCatalogItem, type McpServerConfigRecord, type McpWorkspaceOverlay,
+  type McpApprovalPolicy, type McpCallToolResult, type McpExecOptions, type McpGetPromptResult,
+  type McpManualToolItem, type McpOAuthConfig, type McpPinnedToolSummary, type McpReadResourceResult,
+  type McpRegistryOptions, type McpRegistryScope, type McpScope, type McpServerCatalogItem,
+  type McpServerConfigRecord, type McpWorkspaceOverlay,
 };
 
 const stripSecrets = ({ env: _e, headers: _h, ...rec }: InternalServerRecord): McpServerConfigRecord => ({
@@ -33,14 +33,14 @@ const stripSecrets = ({ env: _e, headers: _h, ...rec }: InternalServerRecord): M
   ...(rec.resourceTemplates ? { resourceTemplates: structuredClone(rec.resourceTemplates) } : {}),
   ...(rec.prompts ? { prompts: structuredClone(rec.prompts) } : {}),
   ...(rec.serverInfo ? { serverInfo: structuredClone(rec.serverInfo) } : {}),
+  ...(rec.oauth ? { oauth: structuredClone(rec.oauth) } : {}),
 });
 
-/** Manages builtin, host, global, and workspace MCP servers with SHA-256 pins and safe execution. */
+/** Manages Matrix-native global and workspace MCP servers with SHA-256 pins and safe execution. */
 export class McpRegistryService {
   private workspaceDir: string;
   private readonly homeDir: string;
   private readonly globalConfigPath: string;
-  private readonly disableHostDiscovery: boolean;
   private readonly liveCache = new Map<string, Partial<StoredMcpEntry>>();
   private readonly pool = new McpSessionPool();
 
@@ -48,34 +48,25 @@ export class McpRegistryService {
     this.workspaceDir = workspaceDir?.trim() ? resolve(workspaceDir) : '';
     this.homeDir = options?.homeDir?.trim() || homedir();
     this.globalConfigPath = resolve(options?.mcpGlobalPath?.trim() || process.env.MATRIX_MCP_GLOBAL_PATH?.trim() || join(this.homeDir, '.matrix', 'mcp.json'));
-    this.disableHostDiscovery = Boolean(options?.disableHostDiscovery);
   }
 
+  /** Returns the configured home directory used for `~/.matrix/mcp.json`. */
+  getHomeDir(): string { return this.homeDir; }
+  /** Returns the active workspace directory (empty string if none). */
+  getWorkspaceDir(): string { return this.workspaceDir; }
   /** Switches active workspace directory when the control plane changes project. */
   setWorkspaceDir(dir: string): void { this.workspaceDir = dir?.trim() ? resolve(dir) : ''; this.liveCache.clear(); this.pool.closeAll(); }
 
-  private scopePath(scope: 'workspace' | 'global'): string {
+  private scopePath(scope: McpRegistryScope): string {
     if (scope === 'workspace' && !this.workspaceDir) throw new Error('No active project workspace is open');
     return scope === 'global' ? this.globalConfigPath : join(this.workspaceDir, '.matrix', 'mcp.json');
   }
 
   private loadMerged(): Map<string, InternalServerRecord> {
     const map = new Map<string, InternalServerRecord>();
-    for (const c of CORE_MCP_SERVERS) map.set(c.serverId, buildRecord(c.serverId, 'builtin', { transport: c.transport, mode: c.mode, manualTools: c.tools }));
-    if (!this.disableHostDiscovery) {
-      for (const h of discoverHostMcpServers({ homeDir: this.homeDir })) {
-        if (!SERVER_ID_RE.test(h.serverId)) continue;
-        map.set(h.serverId, buildRecord(h.serverId, 'host', {
-          transport: h.transport, enabled: h.disabled ? false : undefined, command: h.command, args: h.args, env: h.env, envKeys: h.envKeys,
-          url: h.url, headers: h.headers, ...(h.tools.length > 0 ? { manualTools: probedToManualTools(h.tools) } : {}),
-        }, map.get(h.serverId)));
-      }
-    }
-    const scopes: Array<readonly ['global' | 'workspace', string]> = this.workspaceDir ? [['global', this.globalConfigPath], ['workspace', this.scopePath('workspace')]] : [['global', this.globalConfigPath]];
+    const scopes: Array<readonly [McpRegistryScope, string]> = this.workspaceDir ? [['global', this.globalConfigPath], ['workspace', this.scopePath('workspace')]] : [['global', this.globalConfigPath]];
     for (const [scope, filePath] of scopes) {
-      for (const [id, entry] of Object.entries(readConfigFile(filePath))) {
-        if (SERVER_ID_RE.test(id) && entry && typeof entry === 'object') map.set(id, buildRecord(id, scope, entry, map.get(id)));
-      }
+      for (const [id, entry] of Object.entries(readConfigFile(filePath))) { if (SERVER_ID_RE.test(id) && entry && typeof entry === 'object') map.set(id, buildRecord(id, scope, entry, map.get(id))); }
     }
     for (const [id, cached] of this.liveCache) { const base = map.get(id); if (base) map.set(id, buildRecord(id, base.scope, cached, base)); }
     return map;
@@ -95,11 +86,16 @@ export class McpRegistryService {
     const serverId = validateId(input?.serverId), scope = assertScope(input?.scope);
     if (!['stdio', 'sse', 'streamable-http'].includes(input.transport)) throw new Error(`Invalid MCP transport "${String(input.transport)}".`);
     if (input.mode !== 'eager' && input.mode !== 'lazy') throw new Error(`Invalid MCP mode "${String(input.mode)}".`);
+    const approvalPolicy = assertApprovalPolicy(input.approvalPolicy);
     const filePath = this.scopePath(scope), entries = readConfigFile(filePath), prev = entries[serverId] ?? {};
     const manualTools = input.manualTools !== undefined ? normalizeTools(input.manualTools) : (prev.manualTools ? normalizeTools(prev.manualTools) : this.loadMerged().get(serverId)?.manualTools ?? []);
     const disabledTools = input.disabledTools !== undefined ? cleanStrArr(input.disabledTools) : cleanStrArr(prev.disabledTools);
     const env = input.env !== undefined ? cleanStrMap(input.env) : prev.env, headers = input.headers !== undefined ? cleanStrMap(input.headers) : prev.headers;
     const envKeys = input.envKeys !== undefined ? cleanStrArr(input.envKeys) : (env ? Object.keys(env) : prev.envKeys);
+    const persistent = typeof input.persistent === 'boolean' ? input.persistent : prev.persistent;
+    const perWorkspace = typeof input.perWorkspace === 'boolean' ? input.perWorkspace : prev.perWorkspace;
+    const nextPolicy = approvalPolicy ?? prev.approvalPolicy;
+    const oauth = input.oauth !== undefined ? input.oauth : prev.oauth;
     entries[serverId] = {
       ...prev, transport: input.transport, mode: input.mode, enabled: input.enabled ?? prev.enabled ?? true,
       ...(input.command !== undefined ? { command: input.command.trim() || undefined } : {}),
@@ -107,7 +103,9 @@ export class McpRegistryService {
       ...(envKeys ? { envKeys } : {}), ...(env ? { env } : {}),
       ...(input.url !== undefined ? { url: input.url.trim() || undefined } : {}),
       ...(headers ? { headers } : {}), disabledTools, manualTools,
-      ...(typeof (input as { persistent?: unknown }).persistent === 'boolean' ? { persistent: (input as { persistent?: boolean }).persistent } : {}),
+      ...(typeof persistent === 'boolean' ? { persistent } : {}),
+      ...(typeof perWorkspace === 'boolean' ? { perWorkspace } : {}),
+      ...(nextPolicy ? { approvalPolicy: nextPolicy } : {}), ...(oauth ? { oauth } : {}),
       pinnedTools: pinTools(serverId, manualTools, input.mode, input.transport, disabledTools),
     };
     writeConfigFile(filePath, entries);
@@ -115,8 +113,8 @@ export class McpRegistryService {
     return this.getServer(serverId)!;
   }
 
-  /** Deletes a user-defined or overridden MCP server from workspace or global `mcp.json`. */
-  deleteServer(input: { serverId: string; scope: 'workspace' | 'global' }): { deleted: boolean; serverId: string } {
+  /** Deletes a user-defined MCP server from workspace or global `mcp.json`. */
+  deleteServer(input: { serverId: string; scope: McpRegistryScope }): { deleted: boolean; serverId: string } {
     const serverId = validateId(input?.serverId), filePath = this.scopePath(assertScope(input?.scope)), entries = readConfigFile(filePath);
     if (!Object.prototype.hasOwnProperty.call(entries, serverId)) return { deleted: false, serverId };
     delete entries[serverId]; writeConfigFile(filePath, entries); this.liveCache.delete(serverId); this.pool.closeServer(serverId);
@@ -124,7 +122,7 @@ export class McpRegistryService {
   }
 
   /** Enables or disables a single MCP tool in `mcp.json` (when global/workspace) or in-memory cache. */
-  setToolEnabled(serverId: string, toolName: string, enabled: boolean, scope?: 'global' | 'workspace'): McpServerCatalogItem {
+  setToolEnabled(serverId: string, toolName: string, enabled: boolean, scope?: McpRegistryScope): McpServerCatalogItem {
     const id = validateId(serverId), tool = toolName?.trim();
     if (!tool) throw new Error('toolName is required.');
     const rec = this.loadMerged().get(id);
@@ -132,8 +130,8 @@ export class McpRegistryService {
     const nextDisabled = new Set(rec.disabledTools ?? []);
     if (enabled) nextDisabled.delete(tool); else nextDisabled.add(tool);
     const disabledTools = [...nextDisabled];
-    const targetScope = scope ?? (rec.scope === 'workspace' || rec.scope === 'global' ? rec.scope : undefined);
-    if (targetScope && (targetScope === 'global' || this.workspaceDir)) {
+    const targetScope = scope ?? rec.scope;
+    if (targetScope === 'global' || this.workspaceDir) {
       const filePath = this.scopePath(targetScope), entries = readConfigFile(filePath);
       if (entries[id] || scope) { entries[id] = { ...(entries[id] ?? { transport: rec.transport, mode: rec.mode }), disabledTools }; writeConfigFile(filePath, entries); }
     }
@@ -159,10 +157,8 @@ export class McpRegistryService {
         ...(live.serverInfo ? { serverInfo: live.serverInfo } : {}), lastProbeError: undefined,
       };
       this.liveCache.set(id, { ...(this.liveCache.get(id) ?? {}), ...patch });
-      if (rec.scope === 'workspace' || rec.scope === 'global') {
-        const filePath = this.scopePath(rec.scope), entries = readConfigFile(filePath);
-        if (entries[id]) { entries[id] = { ...entries[id], ...patch }; writeConfigFile(filePath, entries); }
-      }
+      const filePath = this.scopePath(rec.scope), entries = readConfigFile(filePath);
+      if (entries[id]) { entries[id] = { ...entries[id], ...patch }; writeConfigFile(filePath, entries); }
       return { ...this.getServer(id, overlay)!, source: 'live' };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -172,7 +168,7 @@ export class McpRegistryService {
   }
 
   /** Runs a bounded live probe (backwards-compatible with `mcp:probeTools`) and returns SHA-256 pinned tools. */
-  async probeServerTools(input: { serverId: string; scope?: 'workspace' | 'global' } & McpTrustOptions): Promise<McpProbeToolsResult> {
+  async probeServerTools(input: { serverId: string; scope?: McpRegistryScope } & McpTrustOptions): Promise<McpProbeToolsResult> {
     const res = await this.inspectServer(input.serverId, { timeoutMs: 3000, trustWorkspaceServer: input.trustWorkspaceServer, trustedWorkspaceServers: input.trustedWorkspaceServers });
     return { serverId: res.serverId, ok: res.source === 'live', source: res.source, pinnedTools: res.pinnedTools, ...(res.error ? { error: res.error } : {}) };
   }

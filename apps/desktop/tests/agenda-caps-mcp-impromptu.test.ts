@@ -74,7 +74,7 @@ describe('Agenda: Spend Caps, renderMcpTab, and Permission-Gated Impromptu', () 
       await renderCustomizationsTab(host, 'mcp', {
         state: { workspaceDir: '/ws' },
         invokeIpc: async (ch: string) => ch === 'customizations:getCatalog' ? {
-          mcpServers: [{ serverId: 'github-mcp-server', scope: 'builtin', builtin: true, transport: 'stdio', mode: 'lazy', enabled: true, pinnedTools: [{ name: 'search_code', mode: 'lazy', pinnedHash: 'abc123' }] }],
+          mcpServers: [{ serverId: 'github-mcp-server', scope: 'global', transport: 'stdio', mode: 'lazy', enabled: true, pinnedTools: [{ name: 'search_code', mode: 'lazy', pinnedHash: 'abc123' }] }],
           skills: [], rules: [],
         } : {},
         showToast: () => {},
