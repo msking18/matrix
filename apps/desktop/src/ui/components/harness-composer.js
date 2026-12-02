@@ -2,7 +2,8 @@
 import { createComposerPalette } from './composer-palette.js';
 import { renderComposerChips } from './harness-composer-chips.js';
 import { buildThinkingSelect, mk, readAttachmentFile } from './harness-composer-helpers.js';
-import { buildInlineMentionToken, collectSubmitMentions, hydrateDraftInlineMentions, syncComposerHighlightBackdrop } from './harness-composer-mentions.js';
+import { buildInlineMentionToken, hydrateDraftInlineMentions, syncComposerHighlightBackdrop } from './harness-composer-mentions.js';
+import { submitComposerWithMcpSlash } from './composer-slash-mcp.helper.js';
 import { clearHarnessDraft, loadHarnessDraft, saveHarnessDraft } from './harness-draft-store.js';
 import { buildStreamingConcurrencyControls, normalizePastedFile } from './harness-concurrency.js';
 
@@ -89,6 +90,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
       const inlineTok = buildInlineMentionToken(item);
       if (inlineTok) { stripTrigger(trig, inlineTok); return; }
       if (item.kind === 'auto') { stripTrigger(trig, `/auto:${item.id} `); return; }
+      if (item.kind === 'mcp-prompt') { stripTrigger(trig, `${item.label} `); return; }
       if (item.kind === 'cmd') {
         if (item.id === 'skill') { stripTrigger(trig, '@skill:'); palette.refresh(); return; }
         if (item.id === 'clear') { resetInputs(); return; }
@@ -165,10 +167,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
       if (cmd === 'skill' && args) { textarea.value = `@skill:${args} `; autoGrow(); syncStreaming(); return; }
       resetInputs(); void onSlashCommand?.({ command: cmd, args }); return;
     }
-    const rawStr = confIn.value.trim(), rawConf = rawStr === '' ? undefined : Number(rawStr);
-    const confidencePct = rawConf !== undefined && Number.isFinite(rawConf) ? Math.min(100, Math.max(0, rawConf)) : undefined;
-    const mentions = collectSubmitMentions(prompt, { filesSet, foldersSet, skillsSet, mcpSet });
-    void onSubmit?.({ prompt, ...(concurrencyMode ? { concurrencyMode } : {}), ...(confidencePct !== undefined ? { confidencePct } : {}), thinkingLevel: thinkSel.value || 'auto', ...mentions, attachments: [...attachments] });
+    submitComposerWithMcpSlash({ prompt, concurrencyMode, confIn, thinkSel, mentionsArgs: { filesSet, foldersSet, skillsSet, mcpSet }, attachments, ctx, onSubmit });
   };
 
   const onTextUpdate = () => { clearTimeout(blurTimer); autoGrow(); syncStreaming(); palette.refresh(); persistDraft(); };

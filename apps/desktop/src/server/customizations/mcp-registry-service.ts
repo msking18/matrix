@@ -139,7 +139,7 @@ export class McpRegistryService {
       const patch: Partial<StoredMcpEntry> = {
         manualTools, pinnedTools: pinTools(id, manualTools, rec.mode, rec.transport, rec.disabledTools),
         resources: live.resources, resourceTemplates: live.resourceTemplates, prompts: live.prompts,
-        ...(live.serverInfo ? { serverInfo: live.serverInfo } : {}), lastProbeError: undefined,
+        ...(live.serverInfo ? { serverInfo: live.serverInfo } : {}), ...(live.instructions ? { instructions: live.instructions } : {}), lastProbeError: undefined,
       };
       this.liveCache.set(id, { ...(this.liveCache.get(id) ?? {}), ...patch });
       const filePath = this.scopePath(rec.scope), entries = readConfigFile(filePath);

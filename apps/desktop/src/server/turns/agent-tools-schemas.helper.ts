@@ -105,6 +105,11 @@ export const MCP_META_TOOLS: NormalizedToolDefinition[] = [
     serverId: { type: 'string', description: 'Configured MCP server ID.' },
     uri: { type: 'string', description: 'MCP resource URI to read.' },
   }, ['serverId', 'uri']),
+  def('get_mcp_prompt', 'Fetch a named prompt template exposed by an enabled MCP server with optional string arguments (DLP-scrubbed).', {
+    serverId: { type: 'string', description: 'Configured MCP server ID.' },
+    name: { type: 'string', description: 'Exact MCP prompt name exposed by the server.' },
+    arguments: { type: 'object', description: 'Optional key-value string arguments for the MCP prompt.' },
+  }, ['serverId', 'name']),
 ];
 
 /** Shared project-only background task, memory, and sub-agent tool definitions. */

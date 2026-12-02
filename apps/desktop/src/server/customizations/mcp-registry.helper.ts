@@ -34,7 +34,7 @@ export interface McpServerCatalogItem {
   toolCount: number; pinnedTools: McpPinnedToolSummary[]; scope?: McpRegistryScope; enabled?: boolean;
   command?: string; args?: string[]; envKeys?: string[]; headerKeys?: string[]; url?: string;
   disabledTools?: string[]; resources?: ProbedMcpResource[]; resourceTemplates?: ProbedMcpResourceTemplate[];
-  prompts?: ProbedMcpPrompt[]; serverInfo?: Record<string, unknown>; lastProbeError?: string; trusted?: boolean;
+  prompts?: ProbedMcpPrompt[]; serverInfo?: Record<string, unknown>; instructions?: string; lastProbeError?: string; trusted?: boolean;
   manualTools?: McpManualToolItem[]; persistent?: boolean;
   perWorkspace?: boolean; approvalPolicy?: McpApprovalPolicy; oauth?: McpOAuthConfig;
 }
@@ -58,7 +58,7 @@ export interface McpStoredServerConfig {
   url?: string; serverUrl?: string; headers?: Record<string, string>;
   disabledTools?: string[]; manualTools?: McpToolSchemaInput[]; pinnedTools?: McpPinnedToolSummary[];
   resources?: ProbedMcpResource[]; resourceTemplates?: ProbedMcpResourceTemplate[];
-  prompts?: ProbedMcpPrompt[]; serverInfo?: Record<string, unknown>; lastProbeError?: string;
+  prompts?: ProbedMcpPrompt[]; serverInfo?: Record<string, unknown>; instructions?: string; lastProbeError?: string;
   persistent?: boolean; perWorkspace?: boolean; approvalPolicy?: McpApprovalPolicy; oauth?: McpOAuthConfig;
 }
 export type StoredMcpEntry = McpStoredServerConfig;
@@ -170,7 +170,7 @@ export function buildRecord(serverId: string, scope: McpRegistryScope, e: Stored
     url: rawUrl?.trim() || (rawUrl === '' ? undefined : base?.url),
     disabledTools, manualTools, pinnedTools, toolCount: pinnedTools.length,
     resources: e.resources ?? base?.resources, resourceTemplates: e.resourceTemplates ?? base?.resourceTemplates,
-    prompts: e.prompts ?? base?.prompts, serverInfo: e.serverInfo ?? base?.serverInfo,
+    prompts: e.prompts ?? base?.prompts, serverInfo: e.serverInfo ?? base?.serverInfo, ...(e.instructions ?? base?.instructions ? { instructions: e.instructions ?? base?.instructions } : {}),
     lastProbeError: e.lastProbeError ?? base?.lastProbeError, trusted: scope !== 'workspace',
   };
 }

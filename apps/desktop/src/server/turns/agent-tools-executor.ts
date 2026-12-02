@@ -21,7 +21,7 @@ import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspect
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
-import { formatCapabilitiesMcpServers, runCallMcpTool, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { formatCapabilitiesMcpServers, runCallMcpTool, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
 import type { FileLeaseGuard } from './file-lease-guard.ts';
@@ -54,7 +54,7 @@ export interface ToolExecContext {
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
   dagRepo?: DagRepository; turnsRepo?: TurnsRepository;
   scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService;
-  mcpRegistry?: McpToolRegistryLike;
+  mcpRegistry?: McpToolRegistryLike; eagerMcpToolMap?: Map<string, { serverId: string; toolName: string }>;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
   backgroundTaskManager?: BackgroundTaskManager;
   emitStatus?: (payload: Record<string, unknown>) => void;
@@ -118,6 +118,12 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
   if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
   if (call.name === 'read_mcp_resource') return scrub({ output: await runReadMcpResource({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  if (call.name === 'get_mcp_prompt') return scrub({ output: await runGetMcpPrompt({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
+  if (call.name.startsWith('mcp__')) {
+    const target = ctx.eagerMcpToolMap?.get(call.name);
+    if (!target) throw new Error(`Unknown eager MCP tool "${call.name}".`);
+    return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args: { serverId: target.serverId, toolName: target.toolName, arguments: args }, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
+  }
   const memDir = ctx.memoryWorkspaceDir ? resolve(ctx.memoryWorkspaceDir) : wsDir;
   const memScanner = ctx.scanner ?? new CustomizationsScanner(memDir || process.cwd());
   if (call.name === 'search_memory') {
