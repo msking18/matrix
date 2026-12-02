@@ -1,21 +1,22 @@
-/** @fileoverview Collapsible Project Node Harness right Inspector sidebar (Files, Sub-Agents, Tools & Handoff). */
+/** @fileoverview Collapsible Project Node Harness right Inspector sidebar (Files, Tasks, Sub-Agents, Tools & Handoff). */
 import { extractTranscriptFiles, mergeConversationFile } from './harness-inspector-files.js';
 import { renderInspectorFilesTab, renderInspectorSubAgentsTab, renderInspectorToolsTab } from './harness-inspector-tabs.js';
+import { countActiveTasks, renderInspectorTasksTab } from './inspector-tasks-tab.js';
 
 const mk = (tag, cls, text, props, css) => {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
   if (text != null) n.textContent = String(text);
-  if (props) for (const [k, v] of Object.entries(props)) { if (k.startsWith('aria-')) n.setAttribute(k, String(v)); else n[k] = v; }
+  if (props) for (const [k, v] of Object.entries(props)) { if (k.startsWith('aria-') || k.startsWith('data-')) n.setAttribute(k, String(v)); else n[k] = v; }
   if (css) Object.assign(n.style, css);
   return n;
 };
 
 /**
  * Builds the collapsible Project-mode right Inspector sidebar.
- * @param {Record<string, any>} opts Drawer inputs (`node`, `handoffMd`, `ctx`, `onReload`, `onVisibilityChange`).
+ * @param {Record<string, any>} opts Drawer inputs (`node`, `handoffMd`, `ctx`, `onReload`, `onVisibilityChange`, `onTaskMutated`).
  */
-export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisibilityChange }) {
+export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisibilityChange, onTaskMutated }) {
   const defaultOpen = typeof window !== 'undefined' ? window.innerWidth >= 1200 : false;
   const drawer = mk('aside', `harness-side-drawer${defaultOpen ? '' : ' is-hidden'}`, null, { 'aria-label': 'Node Inspector' });
   const WIDTH_KEY = 'matrix:inspector-width';
@@ -61,6 +62,8 @@ export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisib
 
   let activeTab = 'files';
   let filesScope = 'chat';
+  let tasksScope = 'node';
+  let tasksFilter = 'all';
   const modifiedFiles = new Map();
   const liveSubAgents = [];
 
@@ -73,19 +76,29 @@ export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisib
   head.append(mk('strong', 'mono', 'INSPECTOR', null, { fontSize: '11.5px', color: 'var(--accent-primary-bright)', letterSpacing: '0.05em' }), headBtns);
 
   const tabBar = mk('div', 'inspector-tabs');
-  const filesBtn = mk('button', 'inspector-tab is-active', 'Files', { type: 'button' });
-  const agentsBtn = mk('button', 'inspector-tab', 'Agents', { type: 'button' });
+  const filesBtn = mk('button', 'inspector-tab is-active', 'Files', { type: 'button', 'data-tab': 'files' });
+  const tasksBtn = mk('button', 'inspector-tab', 'Tasks', { type: 'button', 'data-tab': 'tasks' });
+  const tasksBadge = mk('span', 'badge badge-gold', '', { 'data-badge': 'tasks' }, { display: 'none', marginLeft: '4px', padding: '0 5px', fontSize: '9.5px' });
+  tasksBtn.append(tasksBadge);
+  const agentsBtn = mk('button', 'inspector-tab', 'Agents', { type: 'button', 'data-tab': 'agents' });
   const agentsBadge = mk('span', 'badge badge-gold', '', null, { display: 'none', marginLeft: '4px', padding: '0 5px', fontSize: '9.5px' });
   agentsBtn.append(agentsBadge);
-  const toolsBtn = mk('button', 'inspector-tab', 'Tools', { type: 'button' });
-  tabBar.append(filesBtn, agentsBtn, toolsBtn);
+  const toolsBtn = mk('button', 'inspector-tab', 'Tools', { type: 'button', 'data-tab': 'tools' });
+  tabBar.append(filesBtn, tasksBtn, agentsBtn, toolsBtn);
 
   const body = mk('div', 'inspector-body');
 
   const syncTabs = () => {
     filesBtn.classList.toggle('is-active', activeTab === 'files');
+    tasksBtn.classList.toggle('is-active', activeTab === 'tasks');
     agentsBtn.classList.toggle('is-active', activeTab === 'agents');
     toolsBtn.classList.toggle('is-active', activeTab === 'tools');
+  };
+
+  const setTasksCount = (n) => {
+    const count = Math.max(0, Number(n) || 0);
+    tasksBadge.textContent = String(count);
+    tasksBadge.style.display = count > 0 ? 'inline-flex' : 'none';
   };
 
   const syncAgentsBadge = () => {
@@ -93,15 +106,33 @@ export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisib
     agentsBadge.style.display = liveSubAgents.length > 0 ? 'inline-flex' : 'none';
   };
 
+  const renderTasksTab = () => renderInspectorTasksTab(body, {
+    node, ctx, scope: tasksScope, statusFilter: tasksFilter,
+    onScopeChange: (next) => { tasksScope = next; refresh(); },
+    onFilterChange: (next) => { tasksFilter = next; refresh(); },
+    onCountChange: setTasksCount, onTaskMutated,
+  });
+
   const refresh = () => {
     syncTabs();
     syncAgentsBadge();
     if (activeTab === 'files') renderInspectorFilesTab(body, { ctx, modifiedFiles, scope: filesScope, onScopeChange: (next) => { filesScope = next; refresh(); } });
+    else if (activeTab === 'tasks') renderTasksTab();
     else if (activeTab === 'agents') renderInspectorSubAgentsTab(body, { node, ctx, liveSubAgents, onRefresh: refresh });
     else renderInspectorToolsTab(body, { node, handoffMd, ctx, onReload });
   };
 
+  const refreshTasks = async () => {
+    if (activeTab === 'tasks') { renderTasksTab(); return; }
+    if (!ctx?.invokeIpc || !node?.id) return;
+    try {
+      const res = await ctx.invokeIpc('agentTasks:list', { mode: 'project', nodeId: node.id, scope: tasksScope });
+      setTasksCount(countActiveTasks(res?.tasks));
+    } catch { /* ignore background badge refresh errors */ }
+  };
+
   filesBtn.addEventListener('click', () => { activeTab = 'files'; refresh(); });
+  tasksBtn.addEventListener('click', () => { activeTab = 'tasks'; refresh(); });
   agentsBtn.addEventListener('click', () => { activeTab = 'agents'; refresh(); });
   toolsBtn.addEventListener('click', () => { activeTab = 'tools'; refresh(); });
   refBtn.addEventListener('click', () => { refresh(); });
@@ -135,7 +166,8 @@ export function buildHarnessSideDrawer({ node, handoffMd, ctx, onReload, onVisib
 
   drawer.append(resizer, head, tabBar, body);
   refresh();
+  if (ctx?.invokeIpc && node?.id) void refreshTasks();
   onVisibilityChange?.(defaultOpen);
 
-  return { el: drawer, toggle, setOpen, isOpen, refresh, seedConversationFiles, recordModifiedFile, recordSubAgentEvent };
+  return { el: drawer, toggle, setOpen, isOpen, refresh, refreshTasks, setTasksCount, seedConversationFiles, recordModifiedFile, recordSubAgentEvent };
 }

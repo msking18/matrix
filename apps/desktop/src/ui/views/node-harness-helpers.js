@@ -1,4 +1,5 @@
-/** @fileoverview Pure helper utilities for `node-harness.view.js` (stats aggregation, entry mapping, slash commands). */
+/** @fileoverview Pure helper utilities for `node-harness.view.js` (stats aggregation, entry mapping, slash commands, live task sync). */
+import { openDaemonEventStream } from '../components/auth-client.js';
 
 export const sumTx = (list) => (list || []).reduce((a, t) => ({
   cost: a.cost + Number(t.costUsd || 0),
@@ -38,4 +39,32 @@ export async function handleHarnessSlashCommand({ command, args, mode, node, cur
   } catch (err) {
     ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
   }
+}
+
+/** Subscribes to live `task.updated` daemon SSE/window events scoped to the active harness target. */
+export function subscribeHarnessTaskUpdates({ mode, workspaceId, nodeId, conversationId, isDisposed, onTaskUpdated }) {
+  const handle = (evt) => {
+    if (isDisposed?.()) return;
+    const data = evt?.detail ?? evt;
+    if (!data || typeof data !== 'object' || (data.topic && data.topic !== 'task.updated')) return;
+    const p = data.payload && typeof data.payload === 'object' ? data.payload : {};
+    if (p.mode && p.mode !== mode) return;
+    if (mode === 'project') {
+      if (data.workspaceId && workspaceId && data.workspaceId !== workspaceId) return;
+      onTaskUpdated?.({ sameNode: !p.nodeId || p.nodeId === nodeId, event: data });
+    } else {
+      if (p.conversationId && conversationId && p.conversationId !== conversationId) return;
+      onTaskUpdated?.({ sameNode: true, event: data });
+    }
+  };
+  const closeSse = openDaemonEventStream(handle, ['task.updated']);
+  const onWin = (ev) => handle(ev?.detail);
+  const hasWin = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  if (hasWin) { window.addEventListener('matrix:task-updated', onWin); window.addEventListener('matrix:daemon-event', onWin); }
+  return () => {
+    try { closeSse?.(); } catch { /* ignore */ }
+    if (hasWin && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('matrix:task-updated', onWin); window.removeEventListener('matrix:daemon-event', onWin);
+    }
+  };
 }

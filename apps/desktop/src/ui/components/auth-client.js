@@ -6,6 +6,7 @@
 const KNOWN_DAEMON_TOPICS = [
   'workspace.opened', 'workspace.evicted', 'turn.started', 'turn.completed', 'turn.failed',
   'approval.required', 'approval.resolved', 'file_lease.conflict', 'file_lease.shell_collision',
+  'task.updated',
 ];
 
 let cachedToken = null;
