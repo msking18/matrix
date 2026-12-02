@@ -47,10 +47,10 @@ export function openMcpImportWizardModal(ctx, onImported) {
     const migrateCb = mkIn('checkbox', null, { checked: true });
     migrateRow.append(el('span', null, 'Migrate inline secrets into Vault (${vault:KEY})'), migrateCb);
 
-    const listHost = el('div', 'view-stack', null, null, { gap: '6px', maxHeight: '240px', overflowY: 'auto' });
+    const listHost = el('div', null, null, null, { display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '260px', overflowY: 'auto', paddingRight: '2px' });
     const countBadge = el('span', 'badge badge-gold mono', '0 selected');
-    const selBar = el('div', 'topbar-left', null, null, { gap: '6px', justifyContent: 'space-between' });
-    const selBtns = el('div', 'topbar-left', null, null, { gap: '4px' });
+    const selBar = el('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'space-between' });
+    const selBtns = el('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '4px' });
     const selAllBtn = el('button', 'btn btn-sm btn-ghost', 'Select All', { type: 'button' });
     const selNoneBtn = el('button', 'btn btn-sm btn-ghost', 'Deselect All', { type: 'button' });
     selBtns.append(selAllBtn, selNoneBtn);
@@ -71,9 +71,10 @@ export function openMcpImportWizardModal(ctx, onImported) {
         return;
       }
       const rows = candidates.map((c, i) => {
-        const k = keyOf(c, i), card = el('div', 'posture-card view-stack', null, null, { gap: '4px', padding: '8px 10px', minHeight: '0' });
-        const top = el('div', 'topbar-left', null, null, { flexWrap: 'wrap', gap: '6px' });
+        const k = keyOf(c, i), card = el('label', 'posture-card', null, null, { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 10px', flexShrink: '0', cursor: 'pointer' });
+        const top = el('div', null, null, null, { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' });
         const cb = mkIn('checkbox', null, { checked: selectedKeys.has(k) });
+        if (cb.style) Object.assign(cb.style, { width: '15px', height: '15px', accentColor: '#d4a359', flexShrink: '0', cursor: 'pointer' });
         cb.addEventListener('change', () => { if (cb.checked) selectedKeys.add(k); else selectedKeys.delete(k); syncCount(); });
         const srcText = c.alsoFoundIn?.length ? `${c.source} (+${c.alsoFoundIn.join(', ')})` : c.source;
         top.append(cb, el('strong', 'mono', c.serverId), el('span', 'badge badge-gemini mono', srcText), el('span', 'badge mono', c.transport));

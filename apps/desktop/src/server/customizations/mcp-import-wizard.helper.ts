@@ -90,20 +90,28 @@ function toCandidate(
   };
 }
 
-/** Scans supported AI host configs (`antigravity`, `claude-desktop`, `cursor`, `vscode`, `codex`) and deduplicates by `serverId`. */
+function canonicalImportSignature(c: McpImportCandidate): string {
+  if (c.url) return `url:${c.url.trim().replace(/\/+$/, '').toLowerCase()}`;
+  const norm = (s: string) => s.trim().replace(/\\+/g, '/').toLowerCase();
+  return c.command ? `stdio:${norm(c.command)} ${c.args.map(norm).join(' ')}` : `id:${c.serverId.toLowerCase()}`;
+}
+
+/** Scans supported AI host configs (`antigravity`, `claude-desktop`, `cursor`, `vscode`, `codex`) and deduplicates by `serverId` or target command/URL. */
 export function scanImportSources(
   opts?: HostImportDiscoveryOptions,
   registry?: Pick<McpRegistryService, 'listCatalog'>,
 ): McpImportCandidate[] {
   const existing = new Set((registry?.listCatalog() ?? []).map((s) => s.serverId));
   const byId = new Map<string, McpImportCandidate>();
+  const bySig = new Map<string, McpImportCandidate>();
   const raw = discoverImportHostConfigs(opts)
     .filter((e) => SERVER_ID_RE.test(e.serverId))
     .map((e) => toCandidate(e, existing))
     .sort((a, b) => a.serverId.localeCompare(b.serverId) || a.source.localeCompare(b.source));
   for (const c of raw) {
-    const prev = byId.get(c.serverId);
-    if (!prev) { byId.set(c.serverId, c); continue; }
+    const sig = canonicalImportSignature(c);
+    const prev = byId.get(c.serverId) ?? bySig.get(sig);
+    if (!prev) { byId.set(c.serverId, c); bySig.set(sig, c); continue; }
     const alt = prev.alsoFoundIn ?? [];
     if (!alt.includes(c.source)) prev.alsoFoundIn = [...alt, c.source];
     if (c.hasInlineSecrets && !prev.hasInlineSecrets) {
