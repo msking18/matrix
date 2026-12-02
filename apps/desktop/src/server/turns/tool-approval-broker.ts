@@ -1,8 +1,9 @@
 /**
- * @fileoverview Interactive inline tool-approval broker pausing `ask`-gated tool calls
- * until the user clicks Approve Once, Always Allow, or Deny in the Node Harness UI.
+ * @fileoverview Interactive & unattended tool-approval broker pausing `ask`-gated tool calls
+ * with workspace scoping, atomic first-wins resolution, and DaemonEventBus broadcasts.
  */
 import { randomUUID } from 'node:crypto';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { WorkspacePermissions } from '../workspace/workspace-settings-store.ts';
 
 /** Capability key mapped from an agent tool invocation. */
@@ -10,9 +11,10 @@ export type ToolCapability = keyof WorkspacePermissions;
 /** Blanket permission scope surfaced to the UI approval card. */
 export type PermissionScope = 'workspace' | 'external_folder' | 'impromptu_folder' | 'shell';
 
-/** Pending tool-approval request surfaced to the chat UI. */
+/** Pending tool-approval request surfaced to the chat UI and event bus. */
 export interface PendingToolApproval {
   approvalId: string;
+  workspaceId?: string;
   runId: string;
   nodeId: string;
   mode?: 'project' | 'impromptu';
@@ -20,6 +22,7 @@ export interface PendingToolApproval {
   capability: ToolCapability;
   toolName: string;
   targetPreview: string;
+  conflictKind?: 'capability' | 'file_lease';
   folderPath?: string;
   permissionScope?: PermissionScope;
   workingDir?: string;
@@ -27,23 +30,45 @@ export interface PendingToolApproval {
   createdAt: string;
 }
 
-/** Decision submitted by the user via `orchestrator:resolveToolApproval`. */
+/** Decision submitted by a window/CLI client via approval resolution. */
 export interface ToolApprovalDecision {
   approved: boolean;
+  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree';
   alwaysAllow?: boolean;
   workingDir?: string;
   reason?: string;
 }
 
+/** Parameters accepted by `ToolApprovalBroker.requestApproval`. */
+export interface ToolApprovalRequest {
+  workspaceId?: string;
+  runId: string;
+  nodeId: string;
+  mode?: 'project' | 'impromptu';
+  conversationId?: string;
+  capability: ToolCapability;
+  toolName: string;
+  targetPreview: string;
+  conflictKind?: 'capability' | 'file_lease';
+  folderPath?: string;
+  permissionScope?: PermissionScope;
+  workingDir?: string;
+  isDefaultTempDir?: boolean;
+  interactive?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 interface PendingEntry {
   info: PendingToolApproval;
   resolve: (decision: ToolApprovalDecision) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
   onAbort?: () => void;
   signal?: AbortSignal;
 }
 
 const APPROVAL_TIMEOUT_MS = 120_000;
+const UNATTENDED_TIMEOUT_MS = 30_000;
 
 /** Maps an agent tool name to its `WorkspacePermissions` capability bucket. */
 export function mapToolToCapability(toolName: string): ToolCapability | null {
@@ -56,27 +81,20 @@ export function mapToolToCapability(toolName: string): ToolCapability | null {
   return null;
 }
 
-/** Coordinates pending inline tool approval promises across active turn runs. */
+/** Coordinates pending tool approval promises with atomic cross-window resolution. */
 export class ToolApprovalBroker {
   private readonly pending = new Map<string, PendingEntry>();
+  private readonly eventBus?: DaemonEventBus;
 
-  /** Requests interactive approval and awaits user decision, abort, or timeout. */
-  requestApproval(params: {
-    runId: string;
-    nodeId: string;
-    mode?: 'project' | 'impromptu';
-    conversationId?: string;
-    capability: ToolCapability;
-    toolName: string;
-    targetPreview: string;
-    folderPath?: string;
-    permissionScope?: PermissionScope;
-    workingDir?: string;
-    isDefaultTempDir?: boolean;
-    signal?: AbortSignal;
-  }): { approval: PendingToolApproval; decision: Promise<ToolApprovalDecision> } {
+  constructor(eventBus?: DaemonEventBus) {
+    this.eventBus = eventBus;
+  }
+
+  /** Requests approval and awaits user decision, abort, or (when non-interactive) timeout. */
+  requestApproval(params: ToolApprovalRequest): { approval: PendingToolApproval; decision: Promise<ToolApprovalDecision> } {
     const approval: PendingToolApproval = {
       approvalId: `appr-${randomUUID().slice(0, 12)}`,
+      ...(params.workspaceId !== undefined ? { workspaceId: params.workspaceId } : {}),
       runId: params.runId,
       nodeId: params.nodeId,
       ...(params.mode !== undefined ? { mode: params.mode } : {}),
@@ -84,6 +102,7 @@ export class ToolApprovalBroker {
       capability: params.capability,
       toolName: params.toolName,
       targetPreview: params.targetPreview.slice(0, 220),
+      ...(params.conflictKind !== undefined ? { conflictKind: params.conflictKind } : {}),
       ...(params.folderPath !== undefined ? { folderPath: params.folderPath } : {}),
       ...(params.permissionScope !== undefined ? { permissionScope: params.permissionScope } : {}),
       ...(params.workingDir !== undefined ? { workingDir: params.workingDir } : {}),
@@ -94,54 +113,73 @@ export class ToolApprovalBroker {
       return { approval, decision: Promise.resolve({ approved: false, reason: 'Turn aborted.' }) };
     }
     const decision = new Promise<ToolApprovalDecision>((resolvePromise) => {
-      const cleanup = (entry: PendingEntry) => {
-        clearTimeout(entry.timer);
-        if (entry.signal && entry.onAbort) entry.signal.removeEventListener('abort', entry.onAbort);
-        this.pending.delete(approval.approvalId);
-      };
-      const entry: PendingEntry = {
-        info: approval,
-        signal: params.signal,
-        resolve: (d) => { cleanup(entry); resolvePromise(d); },
-        timer: setTimeout(() => { cleanup(entry); resolvePromise({ approved: false, reason: 'Approval request timed out (120s).' }); }, APPROVAL_TIMEOUT_MS),
-      };
-      entry.timer.unref?.();
+      const entry: PendingEntry = { info: approval, signal: params.signal, resolve: resolvePromise };
+      if (params.interactive !== true) {
+        const rawMs = params.timeoutMs ?? (params.interactive === false ? UNATTENDED_TIMEOUT_MS : APPROVAL_TIMEOUT_MS);
+        const ms = Math.max(1, Math.floor(rawMs));
+        entry.timer = setTimeout(() => {
+          this.settleEntry(approval.approvalId, { approved: false, reason: `Approval request timed out (${ms}ms).` });
+        }, ms);
+        entry.timer.unref?.();
+      }
       if (params.signal) {
-        entry.onAbort = () => { cleanup(entry); resolvePromise({ approved: false, reason: 'Turn aborted.' }); };
+        entry.onAbort = () => { this.settleEntry(approval.approvalId, { approved: false, reason: 'Turn aborted.' }); };
         params.signal.addEventListener('abort', entry.onAbort, { once: true });
       }
       this.pending.set(approval.approvalId, entry);
     });
+    this.eventBus?.publish({
+      topic: 'approval.required',
+      source: 'tool-approval-broker',
+      ...(approval.workspaceId !== undefined ? { workspaceId: approval.workspaceId } : {}),
+      payload: { ...approval },
+    });
     return { approval, decision };
   }
 
-  /** Resolves a pending approval request by ID; returns its metadata if found. */
-  resolveApproval(approvalId: string, decision: ToolApprovalDecision): PendingToolApproval | null {
+  private settleEntry(approvalId: string, decision: ToolApprovalDecision): PendingToolApproval | null {
     const entry = this.pending.get(approvalId);
     if (!entry) return null;
-    const info = entry.info;
+    this.pending.delete(approvalId);
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.signal && entry.onAbort) entry.signal.removeEventListener('abort', entry.onAbort);
     entry.resolve(decision);
-    return info;
+    this.eventBus?.publish({
+      topic: 'approval.resolved',
+      source: 'tool-approval-broker',
+      ...(entry.info.workspaceId !== undefined ? { workspaceId: entry.info.workspaceId } : {}),
+      payload: { approvalId: entry.info.approvalId, approved: decision.approved, decision, approval: entry.info },
+    });
+    return entry.info;
+  }
+
+  /** Atomically resolves a pending approval (first caller wins across windows). */
+  resolveApprovalAtomic(approvalId: string, decision: ToolApprovalDecision): { resolved: boolean; approval: PendingToolApproval | null } {
+    const approval = this.settleEntry(approvalId, decision);
+    return approval ? { resolved: true, approval } : { resolved: false, approval: null };
+  }
+
+  /** Legacy wrapper around `resolveApprovalAtomic` preserving existing caller contract. */
+  resolveApproval(approvalId: string, decision: ToolApprovalDecision): PendingToolApproval | null {
+    return this.resolveApprovalAtomic(approvalId, decision).approval;
   }
 
   /** Rejects all pending approvals belonging to `runId`. */
   rejectForRun(runId: string): void {
     for (const entry of [...this.pending.values()]) {
-      if (entry.info.runId === runId) entry.resolve({ approved: false, reason: 'Run ended.' });
+      if (entry.info.runId === runId) this.settleEntry(entry.info.approvalId, { approved: false, reason: 'Run ended.' });
     }
   }
 
   /** Rejects every pending approval across all runs. */
   rejectAll(): void {
     for (const entry of [...this.pending.values()]) {
-      entry.resolve({ approved: false, reason: 'Workspace closed or aborted.' });
+      this.settleEntry(entry.info.approvalId, { approved: false, reason: 'Workspace closed or aborted.' });
     }
   }
 
-  /** Lists active pending approvals, optionally filtered by `nodeId`. */
-  listPending(nodeId?: string): PendingToolApproval[] {
-    return [...this.pending.values()]
-      .map((e) => e.info)
-      .filter((i) => !nodeId || i.nodeId === nodeId);
+  /** Lists active pending approvals, optionally scoped by `workspaceId`. */
+  listPending(workspaceId?: string): PendingToolApproval[] {
+    return [...this.pending.values()].map((e) => e.info).filter((i) => !workspaceId || i.workspaceId === workspaceId);
   }
 }

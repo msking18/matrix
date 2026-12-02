@@ -2,10 +2,13 @@
  * @fileoverview Builds the full `DesktopIpcDependencies['workbench']` channel map
  * spanning workspace runtime rebinding, Launchpad, impromptu chats, SSE turns, and CRUD.
  */
+import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { DesktopIpcDependencies } from '../../main/ipc-router.ts';
 import type { StartTurnInput, StartTurnResult, WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import type { FsDialogService } from '../workspace/fs-dialog-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
+import { WorkspaceService } from '../workspace/workspace-service.ts';
 import { promoteImpromptuToProject } from '../registry/impromptu-promote.ts';
 import { openOrCreateProjectWorkspace } from '../project/project-init-helper.ts';
 import { createCustomizationsIpcHandlers } from './customizations-ipc-handlers.ts';
@@ -19,9 +22,14 @@ import { reconcileWorkspaceDiskProvenance } from '../turns/shell-provenance.help
 import { backfillProvenanceSpanCosts } from '../registry/pricing-recompute.helper.ts';
 import { readContainedWorkspaceFile } from '../workspace/workspace-read-file.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
+import type { WorkspaceRuntimePool } from '../workspace/workspace-runtime-pool.ts';
+import type { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
+import { createPoolWorktreeHandlers } from './pool-worktree-handlers.ts';
 
 export interface WorkbenchIpcHandlerDeps {
-  getRuntime: () => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker;
+  pool?: WorkspaceRuntimePool; worktreeService?: ChatWorktreeService; syncOpenedWorkspace?: (rt: WorkspaceRuntime) => Promise<void>;
+  runInWorkspaceScope?: <T>(workspaceId: string | undefined, fn: () => Promise<T>) => Promise<T>;
   turnRunner: { startTurn(input: StartTurnInput): Promise<StartTurnResult>; abortAndAwaitScope(scopeKey: string): Promise<boolean>; getActiveRunId?(scopeKey: string): string | undefined; sendSubAgentMessage(subagentId: string, prompt: string): Promise<WorkbenchIpcChannelMap['subagent:sendMessage']['res']> };
 }
 
@@ -52,6 +60,9 @@ export function createWorkbenchIpcHandlers(
     ...createWorkspaceSettingsHandlers({ getRuntime, approvalBroker }),
     ...createCustomizationsIpcHandlers({ getRuntime, globalRegistry }),
     ...createImportIpcHandlers({ getRuntime }),
+    ...(deps.pool && deps.worktreeService
+      ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
+      : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),
     'workspace:getContext': async () => {
       const ctx = await getRuntime().workspaceService.getContext();
       if (!ctx.workspaceDir) ctx.recentWorkspaces = globalRegistry.listWorkspaces(false).active.map((w) => w.workspaceDir);
@@ -61,8 +72,17 @@ export function createWorkbenchIpcHandlers(
       const rootDir = req?.conversationId ? (globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '') : getRuntime().workspaceDir;
       return readContainedWorkspaceFile(rootDir, req?.filePath ?? '');
     },
-    'workspace:switchProject': async (req) => activateRebound((await getRuntime().workspaceService.switchWorkspace(req.workspaceDir)).workspaceDir),
-    'project:openOrCreate': async (req) => activateRebound((await openOrCreateProjectWorkspace(getRuntime().workspaceService, req, undefined, getRuntime().scanner.getAgMemoryDataDir?.())).workspaceDir),
+    'workspace:switchProject': async (req) => {
+      const targetDir = typeof req?.workspaceDir === 'string' && req.workspaceDir.trim() ? resolve(req.workspaceDir.trim()) : '';
+      if (!targetDir) throw new Error('Workspace directory path must be non-empty');
+      if (!existsSync(targetDir) || !statSync(targetDir).isDirectory()) throw new Error(`Workspace directory does not exist: ${targetDir}`);
+      return activateRebound(targetDir);
+    },
+    'project:openOrCreate': async (req) => {
+      const probe = new WorkspaceService(null, () => globalRegistry.settings.getGlobalSettings());
+      const opened = await openOrCreateProjectWorkspace(probe, req, undefined, getRuntime().scanner.getAgMemoryDataDir?.());
+      return activateRebound(opened.workspaceDir);
+    },
     'settings:update': async (req) => getRuntime().workspaceService.updateSettings(req),
     'conversation:createNode': async (req) => {
       const rt = getRuntime();
@@ -99,7 +119,11 @@ export function createWorkbenchIpcHandlers(
         req,
       );
     },
-    'orchestrator:getNodeTranscript': async (req) => ({ ...getRuntime().turnService.getNodeTranscript(req.nodeId), activeRunId: turnRunner.getActiveRunId?.(`project:${req.nodeId}`) }),
+    'orchestrator:getNodeTranscript': async (req) => {
+      const wsId = (req as { workspaceId?: string }).workspaceId;
+      const scopeKey = wsId ? `project:${wsId}:${req.nodeId}` : `project:${req.nodeId}`;
+      return { ...getRuntime(wsId).turnService.getNodeTranscript(req.nodeId), activeRunId: turnRunner.getActiveRunId?.(scopeKey) };
+    },
     'sandbox:execCommand': async (req) => getRuntime().turnService.execSandboxCommand(req),
     'sandbox:rollbackCheckpoint': async (req) => getRuntime().turnService.rollbackCheckpoint(req),
     'provenance:reconcileWorkspace': async () => {
@@ -140,5 +164,15 @@ export function createWorkbenchIpcHandlers(
     }, req),
   };
 
+  if (deps.runInWorkspaceScope) {
+    const scopeRun = deps.runInWorkspaceScope;
+    for (const key of Object.keys(handlers) as Array<keyof TypedWorkbenchHandlers>) {
+      const orig = handlers[key] as (req: unknown) => Promise<unknown>;
+      (handlers as Record<string, (req: unknown) => Promise<unknown>>)[key] = (req) => {
+        const wsId = req && typeof req === 'object' ? (req as { workspaceId?: unknown }).workspaceId : undefined;
+        return scopeRun(typeof wsId === 'string' ? wsId : undefined, () => orig(req));
+      };
+    }
+  }
   return handlers as unknown as NonNullable<DesktopIpcDependencies['workbench']>;
 }

@@ -35,6 +35,7 @@ export interface ProjectFolderAuthResult {
 export interface CreateProjectFolderAuthorizerParams {
   runId: string;
   nodeId: string;
+  workspaceId?: string;
   workspaceRoot: string;
   workspaceSettings?: ProjectFolderAuthorizerSettings | null;
   getWorkspaceSettings?: () => ProjectFolderAuthorizerSettings | null;
@@ -81,7 +82,7 @@ const summarizeTarget = (call: NormalizedToolCall): string => {
 
 /** Creates a blanket folder-level `authorizeTool` callback for project workspace turns. */
 export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthorizerParams) {
-  const { runId, nodeId, workspaceSettings, approvalBroker, signal, emitStatus } = params;
+  const { runId, nodeId, workspaceId, workspaceSettings, approvalBroker, signal, emitStatus } = params;
   const rootAbs = resolve(params.workspaceRoot);
   const sessionExternalFolders = new Set<string>(
     [...(workspaceSettings?.agentPermissions?.approvedExternalFolders ?? []), ...(workspaceSettings?.folders?.externalFolders ?? [])]
@@ -96,9 +97,10 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     capability: ToolCapability; toolName: string; targetPreview: string; folderPath?: string; permissionScope?: PermissionScope;
   }) => {
     const { approval, decision } = approvalBroker.requestApproval({
+      ...(workspaceId ? { workspaceId } : {}),
       runId, nodeId, mode: 'project', capability: opts.capability, toolName: opts.toolName,
       targetPreview: opts.targetPreview, ...(opts.folderPath ? { folderPath: opts.folderPath, workingDir: opts.folderPath } : {}),
-      ...(opts.permissionScope ? { permissionScope: opts.permissionScope } : {}), signal,
+      ...(opts.permissionScope ? { permissionScope: opts.permissionScope } : {}), interactive: true, signal,
     });
     emitStatus({ state: 'TOOL_APPROVAL_REQUIRED', ...approval });
     const res = await decision;

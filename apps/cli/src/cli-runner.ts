@@ -5,6 +5,7 @@
 
 import type { ProvenanceSpanRecord, UsageLedgerRecord } from '../../../packages/shared-types/src/index.ts';
 import { runMatrixBlameCommand, runMatrixStatsCommand } from './commands/blame-stats.cmd.ts';
+import { runMatrixDaemonCommand } from './commands/daemon-lifecycle.cmd.ts';
 
 /** Dependency-injected runtime context for executing Matrix CLI commands. */
 export interface CliExecutionContext {
@@ -32,9 +33,10 @@ const HELP_TEXT = [
   'Matrix Headless CLI',
   '',
   'Usage:',
-  '  matrix blame <filePath>   Show line-by-line AI/human attribution, cost, DAG node, and AST symbol',
-  '  matrix stats              Show repository model composition, directory ownership, and Code Survival ROI',
-  '  matrix --help | -h        Show this help message',
+  '  matrix blame <filePath>         Show line-by-line AI/human attribution, cost, DAG node, and AST symbol',
+  '  matrix stats                    Show repository model composition, directory ownership, and Code Survival ROI',
+  '  matrix daemon <start|stop|status>  Manage the persistent Matrix background daemon',
+  '  matrix --help | -h              Show this help message',
 ].join('\n');
 
 function isHelpFlag(arg: string | undefined): boolean {
@@ -112,6 +114,11 @@ export async function executeMatrixCli(
         stderr: `Error running stats: ${formatError(err)}`,
       };
     }
+  }
+
+  if (subcommand === 'daemon') {
+    if (isHelpFlag(rest[0])) return { exitCode: 0, stdout: HELP_TEXT, stderr: '' };
+    return runMatrixDaemonCommand(rest);
   }
 
   return {

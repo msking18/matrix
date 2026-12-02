@@ -16,8 +16,8 @@ import { ensureStepSeparator, parseReceiptFromToolOutput, runForcedSubAgentSynth
 import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './turn-usage-recorder.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunnerDeps, RunEventListener } from './agent-turn-runner.ts';
 
-export interface RunChannel { controller: AbortController; replay: TurnStreamEvent[]; subscribers: Set<RunEventListener>; done: boolean; donePromise: Promise<void>; resolveDone: () => void; cleanupTimer?: ReturnType<typeof setTimeout>; }
-export interface TargetBinding { scopeKey: string; turnStore: TurnStore; ws: ActiveWorkspaceRunnerView | null; node?: ConversationNodeRecord; conversationId?: string; title: string; role: AgentRole; provider: ProviderId; modelId: string; isTemporary: boolean; }
+export interface RunChannel { controller: AbortController; replay: TurnStreamEvent[]; subscribers: Set<RunEventListener>; done: boolean; donePromise: Promise<void>; resolveDone: () => void; cleanupTimer?: ReturnType<typeof setTimeout>; ws?: ActiveWorkspaceRunnerView | null; }
+export interface TargetBinding { scopeKey: string; workspaceId?: string; turnStore: TurnStore; ws: ActiveWorkspaceRunnerView | null; node?: ConversationNodeRecord; conversationId?: string; title: string; role: AgentRole; provider: ProviderId; modelId: string; isTemporary: boolean; }
 type EmitFn = (type: TurnStreamEventType, payload: Record<string, unknown>, toolName?: string) => void;
 export const isAbortErr = (err: unknown, signal: AbortSignal): boolean => signal.aborted || (err instanceof Error && err.name === 'AbortError');
 export const scrubObj = (dlp: DlpSecretFirewall, p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === 'string' ? dlp.scrub(v).sanitizedText : v]));
@@ -37,13 +37,13 @@ export const isToolOk = (n: string, out: string): boolean => {
 /** Resolves project DAG node or impromptu conversation target binding for a new turn. */
 export function resolveTurnTarget(deps: AgentTurnRunnerDeps, input: StartTurnInput): TargetBinding {
   if (input.mode === 'project') {
-    const ws = deps.getActiveWorkspace(), nodeId = input.nodeId?.trim();
+    const ws = input.workspaceId && deps.getWorkspaceById ? deps.getWorkspaceById(input.workspaceId) : deps.getActiveWorkspace(), nodeId = input.nodeId?.trim();
     if (!ws || !nodeId) throw new Error(ws ? 'nodeId is required in project mode.' : 'No active workspace available for project turn.');
     const node = ws.dagRepo.getNode(nodeId) ?? ws.dagRepo.getWorkspaceGraph(ws.projectId).nodes.find((n) => n.id === nodeId);
     if (!node) throw new Error(`Unknown conversation node "${nodeId}" in workspace.`);
     if (node.readOnly) throw new Error('Conversation node is read-only. Fork it to continue chatting in Matrix.');
-    const orch = ws.getSettings?.()?.orchestration?.orchestrator;
-    return { scopeKey: `project:${nodeId}`, turnStore: createProjectTurnStore(ws.turnsRepo, { projectId: ws.projectId, nodeId }), ws, node, title: node.title, role: node.role, provider: input.provider ?? (node.activeProvider || orch?.provider) ?? 'gemini', modelId: input.modelId?.trim() || node.activeModelId?.trim() || orch?.modelId?.trim() || 'gemini-2.5-pro', isTemporary: Boolean(ws.isTemporaryNode?.(node.id)) };
+    const orch = ws.getSettings?.()?.orchestration?.orchestrator, workspaceId = input.workspaceId?.trim() || ws.workspaceId || ws.projectId || 'default';
+    return { scopeKey: `project:${workspaceId}:${nodeId}`, workspaceId, turnStore: createProjectTurnStore(ws.turnsRepo, { projectId: ws.projectId, nodeId }), ws, node, title: node.title, role: node.role, provider: input.provider ?? (node.activeProvider || orch?.provider) ?? 'gemini', modelId: input.modelId?.trim() || node.activeModelId?.trim() || orch?.modelId?.trim() || 'gemini-2.5-pro', isTemporary: Boolean(ws.isTemporaryNode?.(node.id)) };
   }
   const convId = input.conversationId?.trim(); if (!convId) throw new Error('conversationId is required in impromptu mode.');
   const conv = deps.globalRegistry.impromptu.get(convId); if (!conv) throw new Error(`Unknown impromptu conversation "${convId}".`);
@@ -80,7 +80,10 @@ export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOut
 export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; target: TargetBinding; messages: ChatMessage[]; receipts: SubAgentCompletionReceipt[]; dlp: DlpSecretFirewall; sig: AbortSignal; emit: EmitFn; executeTool?: typeof executeAgentTool }): Promise<boolean> {
   const stepBatchId = p.calls.some((c) => c.name === 'spawn_subagent') ? `batch-${randomUUID().slice(0, 10)}` : undefined;
   const execTool = p.executeTool ?? executeAgentTool;
-  const toolCtxWithBrowser = p.toolCtx.onBrowserEvent ? p.toolCtx : { ...p.toolCtx, onBrowserEvent: (payload: Record<string, unknown>) => p.emit('status', payload) };
+  const emitStatus = (payload: Record<string, unknown>) => p.emit('status', payload);
+  const toolCtxWithBrowser = p.toolCtx.onBrowserEvent && p.toolCtx.emitStatus
+    ? p.toolCtx
+    : { ...p.toolCtx, onBrowserEvent: p.toolCtx.onBrowserEvent ?? emitStatus, emitStatus: p.toolCtx.emitStatus ?? emitStatus };
   const liveWs = p.toolCtx.getWorkspaceSettings?.() ?? p.toolCtx.workspaceSettings;
   const canParallelRead = p.toolCtx.mode === 'project' && liveWs?.permissions?.fileRead === 'allow';
   let sawSubagent = false;

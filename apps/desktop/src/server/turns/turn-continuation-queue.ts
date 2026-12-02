@@ -67,18 +67,19 @@ export class NodeContinuationQueue {
 export interface EnqueueSubAgentContinuationsParams {
   evt: {
     isBackground: boolean;
-    parentTarget: { mode: string; projectId?: string; nodeId?: string; provider: ProviderId; modelId: string };
+    parentTarget: { mode: string; workspaceId?: string; projectId?: string; nodeId?: string; provider: ProviderId; modelId: string };
     receipt: SubAgentCompletionReceipt;
     batchStatus: SubAgentBatchStatus;
   };
   queue: NodeContinuationQueue;
-  getWs: () => { projectId: string; turnsRepo: TurnsRepository } | null;
+  getWs: (workspaceId?: string) => { workspaceId?: string; projectId: string; turnsRepo: TurnsRepository } | null;
   createStore: (
     repo: TurnsRepository,
     meta: { projectId: string; nodeId: string },
   ) => { createTurn(t: { role: 'system'; status: 'COMPLETED'; provider: ProviderId; modelId: string; content: string }): unknown };
   startTurn: (input: {
     mode: 'project';
+    workspaceId?: string;
     nodeId: string;
     prompt: string;
     provider: ProviderId;
@@ -96,12 +97,14 @@ export function enqueueSubAgentContinuations(params: EnqueueSubAgentContinuation
   const { evt, queue, getWs, createStore, startTurn, awaitRun, getActiveRunId, awaitActiveRun, emitNodeEvent } = params;
   if (!evt.isBackground || evt.parentTarget.mode !== 'project' || !evt.parentTarget.nodeId) return;
   const nodeId = evt.parentTarget.nodeId;
-  const curWs = getWs();
+  const wsId = evt.parentTarget.workspaceId;
+  const curWs = getWs(wsId);
   if (!curWs || curWs.projectId !== evt.parentTarget.projectId) return;
 
   for (const item of queue.buildFollowUps(evt.receipt, evt.batchStatus)) {
     queue.enqueue(nodeId, async () => {
-      const scopeKey = `project:${nodeId}`;
+      const effectiveWsId = wsId || curWs.workspaceId;
+      const scopeKey = effectiveWsId ? `project:${effectiveWsId}:${nodeId}` : `project:${nodeId}`;
       if (awaitActiveRun) {
         await awaitActiveRun(scopeKey);
       } else if (getActiveRunId) {
@@ -116,7 +119,7 @@ export function enqueueSubAgentContinuations(params: EnqueueSubAgentContinuation
         }
       }
 
-      const ws = getWs();
+      const ws = getWs(wsId);
       if (!ws || ws.projectId !== evt.parentTarget.projectId) return;
       createStore(ws.turnsRepo, { projectId: ws.projectId, nodeId }).createTurn({
         role: 'system',
@@ -127,6 +130,7 @@ export function enqueueSubAgentContinuations(params: EnqueueSubAgentContinuation
       });
       const started = await startTurn({
         mode: 'project',
+        ...(wsId || ws.workspaceId ? { workspaceId: wsId || ws.workspaceId } : {}),
         nodeId,
         prompt: item.prompt,
         provider: evt.parentTarget.provider,

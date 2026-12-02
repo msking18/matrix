@@ -149,7 +149,7 @@ export class TurnExecutionService {
   }
 
   /** Classifies and executes a workspace shell command in a Clean-Room env with DLP scrubbing. */
-  execSandboxCommand(input: { command: string; bypassSandbox?: boolean }): SandboxExecResult {
+  execSandboxCommand(input: { command: string; bypassSandbox?: boolean; cwd?: string }): SandboxExecResult {
     const command = (input.command ?? '').trim();
     const settings = this.deps.getSettings?.();
     const prefixes = settings?.approvedShellPrefixes?.length ? settings.approvedShellPrefixes : DEFAULT_SAFE_PREFIXES;
@@ -160,7 +160,7 @@ export class TurnExecutionService {
     if (cls.decision === 'REQUIRE_ELEVATION' && !input.bypassSandbox) return { ...base, executed: false, output: `ELEVATION REQUIRED: ${cls.reason} — Enable Bypass Sandbox elevation to run.` };
     const cleanEnv = Object.fromEntries(Object.entries(createCleanProcessEnv(process.env)).filter(([k]) => !/^(force_color|clicolor_force)$/i.test(k)));
     cleanEnv.NO_COLOR = '1'; cleanEnv.FORCE_COLOR = '0';
-    const res = spawnSync(command, { cwd: this.workspaceDir, shell: true, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });
+    const res = spawnSync(command, { cwd: input.cwd?.trim() || this.workspaceDir, shell: true, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });
     const dlp = this.deps.dlpFirewall ?? FALLBACK_DLP;
     const rawOut = [res.stdout, res.stderr, res.error?.message].filter((s): s is string => Boolean(s && s.trim())).join('\n').trim();
     const output = dlp.scrub(rawOut || `(exited with code ${res.status ?? 0})`).sanitizedText;

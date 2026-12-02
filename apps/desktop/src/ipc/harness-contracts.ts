@@ -4,6 +4,7 @@
  */
 
 import type { AgentRole, ProviderId, ThinkingLevel } from '../../../../packages/shared-types/src/index.ts';
+import type { TurnConcurrencyMode } from '../server/turns/run-queue.helper.ts';
 
 /** Supported FinOps dashboard time aggregation windows. */
 export type FinOpsTimeframe = 'live' | 'today' | '7d' | '30d' | 'all';
@@ -31,7 +32,7 @@ export interface CreateDirResult { createdPath: string; name: string; }
 
 /** Workspace registry record stored in global SQLite (`workspace:listRegistry`). */
 export interface WorkspaceRegistryItem {
-  workspaceDir: string; workspaceName: string; vcsKind: string; lastOpenedAt: string; archivedAt: string | null;
+  workspaceId: string; workspaceDir: string; workspaceName: string; vcsKind: string; lastOpenedAt: string; archivedAt: string | null;
 }
 
 /** Global impromptu conversation summary and metadata (`~/.matrix/global.db`). */
@@ -81,14 +82,14 @@ export interface PersistedTurnView {
 
 /** Request payload for initiating a streaming turn (`orchestrator:startTurn`). */
 export interface StartTurnInput {
-  mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string;
+  mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
   prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; confidencePct?: number;
   skillNames?: string[]; filePaths?: string[]; folderPaths?: string[]; mcpServerIds?: string[]; attachments?: HarnessAttachmentInput[];
 }
 
 /** Response returned synchronously when starting or gating a turn run. */
 export interface StartTurnResult {
-  status: 'STARTED' | 'CLARIFICATION_REQUIRED'; runId?: string; turnId: string;
+  status: 'STARTED' | 'CLARIFICATION_REQUIRED' | 'QUEUED' | 'STEERED'; runId?: string; turnId: string; queuePosition?: number;
   userTurnId?: string; userTurnIndex?: number;
   clarificationPrompt?: string; checkpointId?: string; transcript?: PersistedTurnView[];
 }

@@ -109,7 +109,7 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
     writeFileSync(join(ext2, 'dup.ts'), 'export const dup = 4;\n', 'utf8');
     const server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir: ws, enableLiveHardware: false, globalDbPath: join(gRoot, 'global.db'), mcpGlobalPath: join(gRoot, 'mcp.json'), skillsGlobalDir: join(gRoot, 'skills'), agMemoryDataDir: join(gRoot, 'ag') });
     const baseUrl = (await server.start()).url;
-    const ipc = async <T>(channel: string, payload?: unknown) => (await (await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl }, body: JSON.stringify({ channel, payload }) })).json()) as { ok: boolean; result: T };
+    const ipc = async <T>(channel: string, payload?: unknown) => (await (await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Authorization: `Bearer ${server.getAuthToken()}` }, body: JSON.stringify({ channel, payload }) })).json()) as { ok: boolean; result: T };
     try {
       await ipc('rules:upsert', { scope: 'workspace', slug: 'ws-rule', content: '# WS Rule\nAlways test.' });
       await ipc('skills:upsert', { scope: 'workspace', slug: 'ws-skill', name: 'ws-skill', description: 'WS skill', body: 'Do X' });

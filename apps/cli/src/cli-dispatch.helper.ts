@@ -42,6 +42,7 @@ Commands:
   reconcile [--json]                           Reconcile disk edits into provenance spans
   proxy <env|start> [--port N] [--shell S]     Emit proxy env vars or run Local Gateway Proxy
   env [--port N] [--shell S]                   Alias for "proxy env"
+  daemon <start|stop|status> [--port N]        Manage the persistent Matrix background daemon
   completion [powershell|bash|zsh]             Print shell tab-completion script
 
 Flags:

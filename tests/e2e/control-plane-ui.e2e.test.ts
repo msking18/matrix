@@ -31,8 +31,10 @@ const UI_ASSETS: ReadonlyArray<{ path: string; mime: string }> = [
 
 type IpcEnvelope<T> = { ok: boolean; result?: T; error?: string };
 
+const AUTH = new Map<string, string>();
 async function postIpc<T>(baseUrl: string, channel: string, payload?: unknown, origin = baseUrl): Promise<{ status: number; raw: string; body: IpcEnvelope<T> }> {
-  const res = await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ channel, payload }) });
+  const token = AUTH.get(baseUrl);
+  const res = await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ channel, payload }) });
   const raw = await res.text();
   return { status: res.status, raw, body: JSON.parse(raw) as IpcEnvelope<T> };
 }
@@ -53,6 +55,7 @@ describe('ControlPlaneServer & Dark-Mode UI E2E', () => {
     workspaceDir = mkdtempSync(join(tmpdir(), 'matrix-cp-e2e-'));
     server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir, enableLiveHardware: false, seedDemo: true, agMemoryDataDir: join(workspaceDir, '.matrix', 'ag-memory') });
     baseUrl = (await server.start()).url;
+    AUTH.set(baseUrl, server.getAuthToken());
   });
 
   after(async () => {
@@ -139,12 +142,12 @@ describe('ControlPlaneServer & Dark-Mode UI E2E', () => {
     const hw = await ipcOk<{ topBarPillText: string; ramTotalMb: number }>(baseUrl, 'dashboard:getHardwareTelemetry');
     assert.ok(hw.result.topBarPillText.includes('CPU') && hw.result.ramTotalMb > 0);
 
-    const treemapRes = await fetch(`${baseUrl}/api/provenance/treemap`);
+    const treemapRes = await fetch(`${baseUrl}/api/provenance/treemap`, { headers: { Authorization: `Bearer ${server!.getAuthToken()}` } });
     assert.equal(treemapRes.status, 200);
     const treemap = (await treemapRes.json()) as { modelShares: unknown[]; directories: unknown[] };
     assert.ok(treemap.modelShares.length > 0 && treemap.directories.length > 0);
 
-    const blameRes = await fetch(`${baseUrl}/api/provenance/blame?filePath=src/gateway/router.ts`);
+    const blameRes = await fetch(`${baseUrl}/api/provenance/blame?filePath=src/gateway/router.ts`, { headers: { Authorization: `Bearer ${server!.getAuthToken()}` } });
     assert.equal(blameRes.status, 200);
     const blame = (await blameRes.json()) as { decorations: Array<{ spanId: string | null }>; popovers: Record<string, { modelId: string | null }> };
     assert.ok(blame.decorations.length > 0 && Object.keys(blame.popovers).length > 0);
@@ -182,7 +185,7 @@ describe('ControlPlaneServer & Dark-Mode UI E2E', () => {
     assert.equal(reopened.result.reopened, true);
     assert.equal(reopened.result.deadEnd?.status, 'REOPENED');
 
-    const blameRes = await fetch(`${baseUrl}/api/provenance/blame?filePath=src/gateway/router.ts`);
+    const blameRes = await fetch(`${baseUrl}/api/provenance/blame?filePath=src/gateway/router.ts`, { headers: { Authorization: `Bearer ${server!.getAuthToken()}` } });
     assert.equal(blameRes.status, 200);
     const blame = (await blameRes.json()) as { lines?: unknown[] };
     assert.ok(Array.isArray(blame.lines) && blame.lines.length >= 42);

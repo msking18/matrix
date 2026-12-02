@@ -42,13 +42,13 @@ function summarizeCallTarget(call: NormalizedToolCall): string {
 
 /** Creates a `ToolExecContext.authorizeTool` callback enforcing `WorkspaceSettings` + blanket folder `ToolApprovalBroker`. */
 export function createToolAuthorizer(params: {
-  runId: string; nodeId: string; workspaceDir?: string;
+  runId: string; nodeId: string; workspaceId?: string; workspaceDir?: string;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
   approvalBroker: ToolApprovalBroker; signal: AbortSignal; emitStatus: (payload: Record<string, unknown>) => void;
 }) {
-  const { runId, nodeId, workspaceDir, workspaceSettings, getWorkspaceSettings, approvalBroker, signal, emitStatus } = params;
+  const { runId, nodeId, workspaceId, workspaceDir, workspaceSettings, getWorkspaceSettings, approvalBroker, signal, emitStatus } = params;
   const folderAuth = workspaceDir
-    ? createProjectFolderAuthorizer({ runId, nodeId, workspaceRoot: workspaceDir, workspaceSettings: getWorkspaceSettings?.() ?? workspaceSettings, getWorkspaceSettings, approvalBroker, signal, emitStatus })
+    ? createProjectFolderAuthorizer({ runId, nodeId, workspaceId, workspaceRoot: workspaceDir, workspaceSettings: getWorkspaceSettings?.() ?? workspaceSettings, getWorkspaceSettings, approvalBroker, signal, emitStatus })
     : null;
   return async (capability: ToolCapability, call: NormalizedToolCall): Promise<{ allowed: boolean; approvedElevation?: boolean; extraExternalFolder?: string; reason?: string }> => {
     const live = getWorkspaceSettings?.() ?? workspaceSettings;
@@ -56,7 +56,7 @@ export function createToolAuthorizer(params: {
     if (mode === 'deny') return { allowed: false, reason: `Permission denied: "${capability}" is set to Deny in Workspace Settings.` };
     if (folderAuth) return folderAuth(capability, call);
     if (mode === 'allow') return { allowed: true };
-    const { approval, decision } = approvalBroker.requestApproval({ runId, nodeId, capability, toolName: call.name, targetPreview: summarizeCallTarget(call), signal });
+    const { approval, decision } = approvalBroker.requestApproval({ ...(workspaceId ? { workspaceId } : {}), runId, nodeId, capability, toolName: call.name, targetPreview: summarizeCallTarget(call), interactive: true, signal });
     emitStatus({ state: 'TOOL_APPROVAL_REQUIRED', ...approval });
     const res = await decision;
     emitStatus({ state: 'TOOL_APPROVAL_RESOLVED', approvalId: approval.approvalId, approved: res.approved, alwaysAllow: Boolean(res.alwaysAllow), reason: res.reason });

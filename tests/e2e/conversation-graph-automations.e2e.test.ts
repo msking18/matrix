@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-plane-server.ts';
 
+const AUTH = new Map<string, string>();
 async function ipcOk<T>(baseUrl: string, channel: string, payload?: unknown): Promise<T> {
+  const token = AUTH.get(baseUrl);
   const res = await fetch(`${baseUrl}/api/ipc`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ channel, payload }),
   });
   const body = (await res.json()) as { ok: boolean; result?: T; error?: string };
@@ -32,6 +34,7 @@ describe('Project Conversation Graph, Ephemeral Nodes, Automations & Launchpad E
     extraProjectParent = mkdtempSync(join(tmpdir(), 'matrix-proj-e2e-'));
     server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir, enableLiveHardware: false, seedDemo: true, agMemoryDataDir: join(workspaceDir, '.matrix', 'ag-memory') });
     baseUrl = (await server.start()).url;
+    AUTH.set(baseUrl, server.getAuthToken());
   });
 
   after(async () => {

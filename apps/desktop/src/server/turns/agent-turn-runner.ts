@@ -27,12 +27,16 @@ import { applySmallWindowCompaction, buildStepWireMessages } from './context-com
 import { addUsageSample, createUsageAccumulator } from './turn-usage-recorder.ts';
 import { persistTurnAttachments, type StoredAttachmentMeta } from './attachment-storage.helper.ts';
 import { executeTurnToolCalls, finalizeTurnFailure, finalizeTurnSuccess, maybePauseForConfidenceGate, resolveTurnTarget, runTurnPostLoopWrapUp, scrubObj, tryRecoverStreamError, type RunChannel, type TargetBinding } from './turn-finalizer.helper.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
+import { FileLeaseGuard } from './file-lease-guard.ts';
+import { drainSteersIntoMessages, handleBusyScopeStart, maybeInjectMidTurnSteers, resolveActiveScopeKey, RunQueueManager } from './run-queue.helper.ts';
 
 export interface ActiveWorkspaceRunnerView {
-  workspaceDir: string; projectId: string; dagRepo: DagRepository; dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown }; turnsRepo: TurnsRepository; usageRepo: UsageLedgerRepository; provRepo: ProvenanceRepository; keysRepo: ApiKeysRepository; enclave: VaultEnclave; dlpFirewall: DlpSecretFirewall; turnService: TurnExecutionService; scanner: CustomizationsScanner; skillsManager: SkillsManagerService; mcpRegistry: McpRegistryService; subagentManager?: SubAgentManager; backgroundTaskManager?: BackgroundTaskManager;
+  workspaceId?: string; workspaceDir: string; projectId: string; dagRepo: DagRepository; dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown }; turnsRepo: TurnsRepository; usageRepo: UsageLedgerRepository; provRepo: ProvenanceRepository; keysRepo: ApiKeysRepository; enclave: VaultEnclave; dlpFirewall: DlpSecretFirewall; turnService: TurnExecutionService; scanner: CustomizationsScanner; skillsManager: SkillsManagerService; mcpRegistry: McpRegistryService; subagentManager?: SubAgentManager; backgroundTaskManager?: BackgroundTaskManager;
   getWorkspaceSettings?: () => WorkspaceSettings; getSettings?: () => OrchestrationSettingsView & { confidenceGateEnabled: boolean; confidenceThresholdPct: number; sandboxMode: string; maxAgentSteps?: number; localRuntimeUrls?: Record<string, string> }; isTemporaryNode?: (nodeId: string) => boolean; getHandoffUpdatedAt?: (nodeId: string) => string | undefined;
 }
-export interface AgentTurnRunnerDeps { globalRegistry: GlobalRegistryService; getActiveWorkspace: () => ActiveWorkspaceRunnerView | null; approvalBroker?: ToolApprovalBroker; mcpRegistry?: McpRegistryService; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; dlpFirewall?: DlpSecretFirewall; fetchFn?: FetchLike; ollamaBaseUrl?: string; }
+export interface AgentTurnRunnerDeps { globalRegistry: GlobalRegistryService; getActiveWorkspace: () => ActiveWorkspaceRunnerView | null; getWorkspaceById?: (workspaceId?: string) => ActiveWorkspaceRunnerView | null; getAllWorkspaces?: () => ActiveWorkspaceRunnerView[]; approvalBroker?: ToolApprovalBroker; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; mcpRegistry?: McpRegistryService; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; dlpFirewall?: DlpSecretFirewall; fetchFn?: FetchLike; ollamaBaseUrl?: string; }
 export type RunEventListener = (event: TurnStreamEvent) => void;
 const MAX_STEPS = 25, FALLBACK_DLP = new DlpSecretFirewall();
 const normMentionPath = (p: string): string => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
@@ -60,23 +64,27 @@ function buildTurnAttachmentMeta(input: StartTurnInput, persistedMeta?: StoredAt
 
 /** Coordinates non-blocking SSE agent runs, tool execution loops, approvals, and sub-agent continuations. */
 export class AgentTurnRunner {
-  private readonly deps: AgentTurnRunnerDeps; private readonly approvalBroker: ToolApprovalBroker;
+  private readonly deps: AgentTurnRunnerDeps; private readonly approvalBroker: ToolApprovalBroker; private readonly fileLeaseGuard: FileLeaseGuard;
   private readonly runs = new Map<string, RunChannel>(); private readonly activeRunByScope = new Map<string, string>();
   private readonly nodeListeners = new Map<string, Set<(evt: Record<string, unknown>) => void>>();
-  private readonly continuationQueue = new NodeContinuationQueue(); private readonly wiredManagers = new WeakSet<SubAgentManager>();
-  constructor(deps: AgentTurnRunnerDeps) { this.deps = deps; this.approvalBroker = deps.approvalBroker ?? new ToolApprovalBroker(); }
+  private readonly continuationQueue = new NodeContinuationQueue(); private readonly wiredManagers = new WeakSet<SubAgentManager>(); private readonly subagentManagers = new Set<SubAgentManager>();
+  private readonly runQueue = new RunQueueManager(); private readonly worktreeService = new ChatWorktreeService();
+  constructor(deps: AgentTurnRunnerDeps) { this.deps = deps; this.approvalBroker = deps.approvalBroker ?? new ToolApprovalBroker(deps.eventBus); this.fileLeaseGuard = deps.fileLeaseGuard ?? new FileLeaseGuard(this.approvalBroker, deps.eventBus); }
   subscribeNodeEvents(nodeId: string, listener: (evt: Record<string, unknown>) => void): () => void { const set = this.nodeListeners.get(nodeId) ?? new Set(); set.add(listener); this.nodeListeners.set(nodeId, set); return () => { set.delete(listener); if (set.size === 0) this.nodeListeners.delete(nodeId); }; }
   private emitNodeEvent(nodeId: string, evt: Record<string, unknown>): void { for (const fn of this.nodeListeners.get(nodeId) ?? []) fn(evt); }
   private ensureCompletionSubscription(ws: ActiveWorkspaceRunnerView | null): void {
-    const mgr = ws?.subagentManager; if (!mgr || this.wiredManagers.has(mgr)) return;
+    const mgr = ws?.subagentManager; if (!mgr) return;
+    this.subagentManagers.add(mgr); if (this.wiredManagers.has(mgr)) return;
     this.wiredManagers.add(mgr);
-    mgr.onCompletion((evt: SubAgentCompletionEvent) => enqueueSubAgentContinuations({ evt, queue: this.continuationQueue, getWs: () => this.deps.getActiveWorkspace(), createStore: createProjectTurnStore, startTurn: (i) => this.startTurn(i), awaitRun: (id) => this.runs.get(id)?.donePromise, getActiveRunId: (k) => this.getActiveRunId(k), emitNodeEvent: (nid, p) => this.emitNodeEvent(nid, p) }));
+    mgr.onCompletion((evt: SubAgentCompletionEvent) => enqueueSubAgentContinuations({ evt, queue: this.continuationQueue, getWs: (wsId?: string) => (wsId && this.deps.getWorkspaceById ? this.deps.getWorkspaceById(wsId) : this.deps.getActiveWorkspace()), createStore: createProjectTurnStore, startTurn: (i) => this.startTurn(i), awaitRun: (id) => this.runs.get(id)?.donePromise, getActiveRunId: (k) => this.getActiveRunId(k), emitNodeEvent: (nid, p) => this.emitNodeEvent(nid, p) }));
   }
   /** Validates input/attachments, checks Step 0 Confidence Gate, persists turns, and starts async streaming. */
   async startTurn(input: StartTurnInput & { thinkingLevel?: ThinkingLevel }): Promise<StartTurnResult & { userTurnId?: string; userTurnIndex?: number; assistantTurnId?: string }> {
     const prompt = input.prompt?.trim() ?? ''; if (!prompt) throw new Error('Prompt must be a non-empty string.');
     validateHarnessAttachments(input.attachments);
     const target = resolveTurnTarget(this.deps, input), settings = target.ws?.getSettings?.(), wsSettings = target.ws?.getWorkspaceSettings?.();
+    const activeRunId = this.getActiveRunId(target.scopeKey);
+    if (activeRunId) return handleBusyScopeStart({ activeRunId, scopeKey: target.scopeKey, input, prompt, runQueue: this.runQueue });
     this.ensureCompletionSubscription(target.ws);
     const gateEnabled = wsSettings?.confidenceGateOverride?.enabled ?? settings?.confidenceGateEnabled ?? true, gateThreshold = wsSettings?.confidenceGateOverride?.thresholdPct ?? settings?.confidenceThresholdPct ?? 95;
     const scopeId = input.mode === 'project' ? (target.node?.id ?? input.nodeId ?? 'node') : (input.conversationId ?? 'impromptu');
@@ -89,25 +97,36 @@ export class AgentTurnRunner {
     const assistantTurn = target.turnStore.createTurn({ role: 'assistant', status: 'STREAMING', provider: target.provider, modelId: target.modelId, content: '', reasoningText: '', skills: input.skillNames, mcpTools: input.mcpServerIds, checkpointId: ckptId });
     if (target.node && target.ws) target.ws.dagRepo.updateNodeStatus(target.node.id, 'RUNNING', { activeProvider: target.provider, activeModelId: target.modelId });
     let resolveDone!: () => void;
-    const channel: RunChannel = { controller: new AbortController(), replay: [], subscribers: new Set(), done: false, donePromise: new Promise<void>((r) => { resolveDone = r; }), resolveDone };
+    const channel: RunChannel = { controller: new AbortController(), replay: [], subscribers: new Set(), done: false, donePromise: new Promise<void>((r) => { resolveDone = r; }), resolveDone, ws: target.ws };
     this.runs.set(runId, channel); this.activeRunByScope.set(target.scopeKey, runId);
     void this.executeAsync(runId, assistantTurn.id, ckptId, runInput, target, history, channel, { enabled: gateEnabled, thresholdPct: gateThreshold }, wsSettings ?? null);
     return { status: 'STARTED', runId, turnId: assistantTurn.id, userTurnId: userTurn.id, userTurnIndex: userTurn.turnIndex, assistantTurnId: assistantTurn.id, ...(ckptId ? { checkpointId: ckptId } : {}) };
   }
   subscribe(runId: string, listener: RunEventListener): (() => void) | null { const ch = this.runs.get(runId); if (!ch) return null; for (const evt of ch.replay) listener(evt); if (ch.done) return () => undefined; ch.subscribers.add(listener); return () => { ch.subscribers.delete(listener); }; }
-  getActiveRunId(scopeKey: string): string | undefined { const id = this.activeRunByScope.get(scopeKey), ch = id ? this.runs.get(id) : undefined; return ch && !ch.done ? id : undefined; }
-  abortRun(runId: string): boolean { const ch = this.runs.get(runId); if (!ch || ch.done) return false; for (const [sk, id] of this.activeRunByScope) if (id === runId && sk.startsWith('project:')) { const nid = sk.slice(8); this.continuationQueue.clearNode(nid); void this.deps.getActiveWorkspace()?.subagentManager?.cancelForParent(nid); } ch.controller.abort(Object.assign(new Error('Run aborted by user.'), { name: 'AbortError' })); return true; }
-  async abortAndAwaitScope(scopeKey: string): Promise<boolean> { const runId = this.activeRunByScope.get(scopeKey), ch = runId ? this.runs.get(runId) : undefined; if (!runId || !ch || ch.done) return false; this.abortRun(runId); await Promise.race([ch.donePromise, new Promise<void>((r) => setTimeout(r, 2500))]); return true; }
-  abortAll(): void { this.approvalBroker.rejectAll(); this.deps.getActiveWorkspace()?.subagentManager?.abortAll(); for (const [id, ch] of this.runs.entries()) { if (ch.cleanupTimer) clearTimeout(ch.cleanupTimer); if (!ch.done) this.abortRun(id); } }
+  getActiveRunId(scopeKey: string): string | undefined { const key = resolveActiveScopeKey(this.activeRunByScope, scopeKey); const id = key ? this.activeRunByScope.get(key) : undefined, ch = id ? this.runs.get(id) : undefined; return ch && !ch.done ? id : undefined; }
+  getActiveTurnCount(workspaceId?: string): number { let n = 0; for (const ch of this.runs.values()) if (!ch.done && (!workspaceId || ch.ws?.workspaceId === workspaceId)) n += 1; return n; }
+  abortRun(runId: string): boolean { const ch = this.runs.get(runId); if (!ch || ch.done) return false; for (const [sk, id] of this.activeRunByScope) if (id === runId) { this.runQueue.clearScope(sk); if (sk.startsWith('project:')) { const nid = sk.indexOf(':', 8) >= 0 ? sk.slice(sk.lastIndexOf(':') + 1) : sk.slice(8); this.continuationQueue.clearNode(nid); void (ch.ws ?? this.deps.getActiveWorkspace())?.subagentManager?.cancelForParent(nid); } } this.runQueue.drainSteers(runId); ch.controller.abort(Object.assign(new Error('Run aborted by user.'), { name: 'AbortError' })); return true; }
+  async abortAndAwaitScope(scopeKey: string): Promise<boolean> { const key = resolveActiveScopeKey(this.activeRunByScope, scopeKey); const runId = key ? this.activeRunByScope.get(key) : undefined, ch = runId ? this.runs.get(runId) : undefined; if (!runId || !ch || ch.done) return false; this.abortRun(runId); await Promise.race([ch.donePromise, new Promise<void>((r) => setTimeout(r, 2500))]); return true; }
+  abortAll(): void {
+    this.approvalBroker.rejectAll();
+    const mgrs = new Set<SubAgentManager>(this.subagentManagers);
+    const actMgr = this.deps.getActiveWorkspace()?.subagentManager; if (actMgr) mgrs.add(actMgr);
+    for (const ws of this.deps.getAllWorkspaces?.() ?? []) if (ws.subagentManager) mgrs.add(ws.subagentManager);
+    for (const ch of this.runs.values()) if (ch.ws?.subagentManager) mgrs.add(ch.ws.subagentManager);
+    for (const mgr of mgrs) mgr.abortAll();
+    for (const [id, ch] of this.runs.entries()) { if (ch.cleanupTimer) clearTimeout(ch.cleanupTimer); if (!ch.done) this.abortRun(id); }
+  }
   async sendSubAgentMessage(subagentId: string, prompt: string) { const ws = this.deps.getActiveWorkspace(); if (!ws?.subagentManager) throw new Error('Sub-agent manager unavailable.'); return ws.subagentManager.sendMessage(subagentId, prompt, { projectId: ws.projectId, rt: ws, settings: ws.getSettings?.(), emitProgress: () => undefined, resolveAdapter: (p) => this.resolveAdapter(p, ws), executeTool: executeAgentTool }); }
   private resolveAdapter(provider: ProviderId, ws: ActiveWorkspaceRunnerView | null, activeApiKeyId?: string | null) { return resolveRunnerAdapter({ provider, keysRepo: ws?.keysRepo ?? this.deps.globalRegistry.vault.keysRepo, enclave: ws?.enclave ?? this.deps.globalRegistry.vault.enclave, localRuntimeUrls: (ws?.getSettings?.() ?? this.deps.globalRegistry.settings.getGlobalSettings()).localRuntimeUrls, ollamaBaseUrl: this.deps.ollamaBaseUrl, fetchFn: this.deps.fetchFn, activeApiKeyId }); }
 
   private async executeAsync(runId: string, turnId: string, ckptId: string | undefined, input: StartTurnInput & { thinkingLevel?: ThinkingLevel }, target: TargetBinding, history: PersistedTurnView[], ch: RunChannel, confidenceGate: { enabled: boolean; thresholdPct: number }, workspaceSettings: WorkspaceSettings | null): Promise<void> {
     const dlp = target.ws?.dlpFirewall ?? this.deps.dlpFirewall ?? this.deps.globalRegistry.vault.dlpFirewall ?? FALLBACK_DLP, scanner = target.ws?.scanner ?? this.deps.scanner, mcpRegistry = target.ws?.mcpRegistry ?? this.deps.mcpRegistry;
-    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false; const usageAcc = createUsageAccumulator(target.modelId);
+    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false, succeeded = false; const usageAcc = createUsageAccumulator(target.modelId);
     const { emit, flush: flushStream } = createTurnStreamEmitter({ runId, turnId, turnStore: target.turnStore, replay: ch.replay, subscribers: ch.subscribers }), t0 = Date.now(), sig = ch.controller.signal;
+    const publishTurnBus = (topic: 'turn.started' | 'turn.completed' | 'turn.failed') => this.deps.eventBus?.publish({ topic, source: 'agent-turn-runner', ...(target.workspaceId ? { workspaceId: target.workspaceId } : {}), payload: { runId, turnId, mode: input.mode, nodeId: target.node?.id, scopeKey: target.scopeKey } });
     try {
       emit('turn_started', { runId, turnId, mode: input.mode, provider: target.provider, modelId: target.modelId, ...(ckptId ? { checkpointId: ckptId } : {}) });
+      publishTurnBus('turn.started');
       if (sig.aborted) throw sig.reason ?? new Error('AbortError');
       const { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(target.provider, target.ws, target.node?.activeApiKeyId);
       resolvedApiKeyId = apiKeyId; resolvedIsFreeTier = Boolean(isFreeTier);
@@ -118,13 +137,17 @@ export class AgentTurnRunner {
       if (adapter?.chatStream && !fallbackReason) {
         let activeTools: NormalizedToolDefinition[] | undefined = discModel?.supportsTools === false ? undefined : getModeToolDefinitions(input.mode);
         const impromptuDir = input.mode === 'impromptu' && target.conversationId ? (this.deps.globalRegistry.impromptu.get(target.conversationId)?.workingDir || this.deps.globalRegistry.impromptu.getDefaultTempDir(target.conversationId)) : undefined;
-        const msgDeps = { workspaceDir: target.ws?.workspaceDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), confidenceGate, workspaceSettings, impromptuWorkingDir: impromptuDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, maxHistoryChars: resolveProactiveHistoryCharLimit({ provider: target.provider, isFreeTier: resolvedIsFreeTier }) };
+        const execDirs = target.ws?.workspaceDir ? this.worktreeService.resolveExecutionDirs(target.ws.workspaceDir, input.mode === 'project' ? target.node?.isolatedWorkspacePath : undefined) : { fsWorkingDir: undefined, memoryWorkspaceDir: undefined };
+        const effectiveWsId = target.workspaceId ?? target.ws?.workspaceId;
+        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), confidenceGate, workspaceSettings, impromptuWorkingDir: impromptuDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, maxHistoryChars: resolveProactiveHistoryCharLimit({ provider: target.provider, isFreeTier: resolvedIsFreeTier }) };
         const messages = applySmallWindowCompaction(buildAgentMessages(input, history, msgDeps), { contextWindow: discModel?.contextWindow, modelId: target.modelId, title: target.title, prompt: input.prompt });
-        const authorizeTool = input.mode === 'impromptu' && target.conversationId ? createImpromptuToolAuthorizer({ runId, conversationId: target.conversationId, impromptuStore: this.deps.globalRegistry.impromptu, approvalBroker: this.approvalBroker, signal: sig, emitStatus: (p) => emit('status', p) }) : createToolAuthorizer({ runId, nodeId: target.node?.id ?? target.scopeKey, workspaceDir: target.ws?.workspaceDir, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, approvalBroker: this.approvalBroker, signal: sig, emitStatus: (p) => emit('status', p) });
-        const toolCtx: ToolExecContext = { mode: input.mode, workspaceDir: target.ws?.workspaceDir, projectId: target.ws?.projectId, nodeId: target.node?.id, turnId, checkpointId: ckptId, provider: target.provider, modelId: target.modelId, apiKeyId, memoryNodeIds: target.node?.memoryNodeIds, attachments: input.attachments, dlpFirewall: dlp, turnService: target.ws?.turnService, backgroundTaskManager: target.ws?.backgroundTaskManager, provRepo: target.isTemporary ? undefined : target.ws?.provRepo, dagRepo: target.ws?.dagRepo, turnsRepo: target.ws?.turnsRepo, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, authorizeTool, signal: sig, checkpointedShell: new Set<string>(), ...buildSubAgentToolHooks({ ws: target.ws, parentTarget: { mode: input.mode, projectId: target.ws?.projectId, nodeId: target.node?.id, provider: target.provider, modelId: target.modelId, isTemporary: target.isTemporary }, settings, sig, ckptId, workspaceSettings, authorizeTool, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, emitProgress: (message, meta) => emit('status', { state: String(meta?.state || 'SUBAGENT_PROGRESS'), message, ...meta }), resolveAdapter: (p) => this.resolveAdapter(p, target.ws), executeTool: executeAgentTool }) };
+        const emitStatus = (p: Record<string, unknown>) => emit('status', p);
+        const authorizeTool = input.mode === 'impromptu' && target.conversationId ? createImpromptuToolAuthorizer({ runId, conversationId: target.conversationId, workspaceId: effectiveWsId, impromptuStore: this.deps.globalRegistry.impromptu, approvalBroker: this.approvalBroker, signal: sig, emitStatus }) : createToolAuthorizer({ runId, nodeId: target.node?.id ?? target.scopeKey, workspaceId: effectiveWsId, workspaceDir: execDirs.fsWorkingDir, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, approvalBroker: this.approvalBroker, signal: sig, emitStatus });
+        const toolCtx: ToolExecContext = { mode: input.mode, workspaceDir: execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, workspaceId: effectiveWsId, projectId: target.ws?.projectId, nodeId: target.node?.id, runId, turnId, checkpointId: ckptId, provider: target.provider, modelId: target.modelId, apiKeyId, memoryNodeIds: target.node?.memoryNodeIds, attachments: input.attachments, dlpFirewall: dlp, turnService: target.ws?.turnService, backgroundTaskManager: target.ws?.backgroundTaskManager, provRepo: target.isTemporary ? undefined : target.ws?.provRepo, dagRepo: target.ws?.dagRepo, turnsRepo: target.ws?.turnsRepo, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, fileLeaseGuard: this.fileLeaseGuard, isSharedTree: input.mode === 'project' && !target.node?.isolatedWorkspacePath, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, emitStatus, authorizeTool, signal: sig, checkpointedShell: new Set<string>(), ...buildSubAgentToolHooks({ ws: target.ws, fsWorkingDir: execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, parentTarget: { mode: input.mode, workspaceId: effectiveWsId, projectId: target.ws?.projectId, nodeId: target.node?.id, provider: target.provider, modelId: target.modelId, isTemporary: target.isTemporary }, settings, sig, ckptId, workspaceSettings, authorizeTool, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, emitProgress: (message, meta) => emit('status', { state: String(meta?.state || 'SUBAGENT_PROGRESS'), message, ...meta }), resolveAdapter: (p) => this.resolveAdapter(p, target.ws), executeTool: executeAgentTool }) };
         let usedSubagent = false, postSubagentText = '', hitStepLimit = false; const receipts: SubAgentCompletionReceipt[] = [];
         for (let step = 0; step < maxSteps; step++) {
           if (sig.aborted) throw sig.reason ?? new Error('AbortError');
+          drainSteersIntoMessages(this.runQueue, runId, messages, emit);
           if (step > 0) { fullContent += ensureStepSeparator(fullContent, (t, p) => emit(t, p), 'assistant_delta'); fullReasoning += ensureStepSeparator(fullReasoning, (t, p) => emit(t, p), 'thought_delta'); }
           let stepText = '', stepReasoning = '', pendingThinking = '';
           const calls: NormalizedToolCall[] = [];
@@ -152,7 +175,8 @@ export class AgentTurnRunner {
             }
           }
           if (step === 0 && confidenceGate.enabled && isClarificationGateResponse(stepText)) { pausedGate = true; break; }
-          if (calls.length === 0) break; else if (step === maxSteps - 1) hitStepLimit = true;
+          if (calls.length === 0) { if (maybeInjectMidTurnSteers({ runQueue: this.runQueue, runId, step, maxSteps, stepText, messages, emit })) continue; break; }
+          else if (step === maxSteps - 1) hitStepLimit = true;
           messages.push({ role: 'assistant', content: stepText || '', toolCalls: calls, ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}) });
           if (await executeTurnToolCalls({ calls, toolCtx, target, messages, receipts, dlp, sig, emit })) { usedSubagent = true; postSubagentText = ''; }
         }
@@ -162,7 +186,8 @@ export class AgentTurnRunner {
         usageAcc.inTok = fb.inputTokens; usageAcc.outTok = fb.outputTokens; warningCode = fb.warningCode; fullContent ||= dlp.scrub(fb.content).sanitizedText; fullReasoning ||= dlp.scrub(fb.reasoningText).sanitizedText;
       }
       finalizeTurnSuccess({ mode: input.mode, turnId, ckptId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, warningCode, pausedGate, fullContent, fullReasoning, t0, customCatalog: settings?.customPricingCatalog, globalRegistry: this.deps.globalRegistry, emit });
+      succeeded = true;
     } catch (err) { finalizeTurnFailure({ err, sig, mode: input.mode, turnId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, fullContent, fullReasoning, t0, dlp, globalRegistry: this.deps.globalRegistry, emit }); }
-    finally { flushStream(); this.approvalBroker.rejectForRun(runId); ch.done = true; ch.subscribers.clear(); if (this.activeRunByScope.get(target.scopeKey) === runId) this.activeRunByScope.delete(target.scopeKey); ch.resolveDone(); ch.cleanupTimer = setTimeout(() => this.runs.delete(runId), 300_000); ch.cleanupTimer.unref(); }
+    finally { flushStream(); this.approvalBroker.rejectForRun(runId); this.fileLeaseGuard.releaseRun(runId); this.runQueue.drainSteers(runId); ch.done = true; ch.subscribers.clear(); if (this.activeRunByScope.get(target.scopeKey) === runId) this.activeRunByScope.delete(target.scopeKey); publishTurnBus(succeeded ? 'turn.completed' : 'turn.failed'); ch.resolveDone(); ch.cleanupTimer = setTimeout(() => this.runs.delete(runId), 300_000); ch.cleanupTimer.unref(); const next = this.runQueue.shiftNext(target.scopeKey); if (next) void this.startTurn(next).catch(() => undefined); }
   }
 }

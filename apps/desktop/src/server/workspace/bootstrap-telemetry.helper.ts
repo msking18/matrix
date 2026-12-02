@@ -20,6 +20,9 @@ export interface ProvenanceBlamePayload extends MonacoBlameGutterModel {
   availableFiles: string[]; totalLines: number; lines: string[]; popovers: Record<string, ProvenanceInspectorPopover>;
 }
 
+type RuntimeResolver = WorkspaceRuntime | ((workspaceId?: string) => WorkspaceRuntime);
+const toResolver = (r: RuntimeResolver): ((workspaceId?: string) => WorkspaceRuntime) => (typeof r === 'function' ? r : () => r);
+
 /** Creates the live or stubbed hardware telemetry sampler for the control plane. */
 export async function createHardwareSampler(options: {
   enableLiveHardware?: boolean;
@@ -40,17 +43,24 @@ export async function createHardwareSampler(options: {
 
 /** Builds the `finops:getSummary` IPC handler combining active workspace, global, and impromptu usage. */
 export function createFinOpsSummaryHandler(
-  runtime: WorkspaceRuntime,
+  runtimeOrGetter: RuntimeResolver,
   globalRegistry: GlobalRegistryService,
-): (params: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all' }) => Promise<FinOpsDashboardPayload> {
-  return async ({ dateDay, dateMonth, timeframe, scope }) => {
+  getOpenRuntimes?: () => WorkspaceRuntime[],
+): (params: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all'; workspaceId?: string }) => Promise<FinOpsDashboardPayload> {
+  const getRuntime = toResolver(runtimeOrGetter);
+  return async ({ dateDay, dateMonth, timeframe, scope, workspaceId }) => {
+    const runtime = getRuntime(workspaceId);
     const activeUsageRows = runtime.hasWorkspace ? runtime.usageRepo.listUsageByProject(runtime.projectId) : [];
     const nodeTitlesById = runtime.hasWorkspace
       ? Object.fromEntries(runtime.dagRepo.getWorkspaceGraph(runtime.projectId, true).nodes.map((n) => [n.id, n.title]))
       : {};
+    const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace).map((r) => ({
+      projectId: r.projectId, workspaceDir: r.workspaceDir, usageRows: r.usageRepo.listUsageByProject(r.projectId),
+    }));
     const projectUsageGroups = collectRegisteredProjectUsage(
       runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows } : null,
       globalRegistry.listWorkspaces(true).active,
+      openWsList,
     );
     const effectiveScope: 'workspace' | 'all' = !runtime.hasWorkspace || scope === 'all' ? 'all' : 'workspace';
     const usageRows = effectiveScope === 'all' ? projectUsageGroups.flatMap((g) => g.usageRows) : activeUsageRows;
@@ -69,9 +79,10 @@ export function createFinOpsSummaryHandler(
 }
 
 /** Builds the `hardware:unloadLocalModel` IPC handler targeting the configured Ollama runtime URL. */
-export function createUnloadLocalModelHandler(runtime: WorkspaceRuntime): (modelId: string) => Promise<boolean> {
-  return async (modelId) => {
-    const base = runtime.workspaceService.getSettings().localRuntimeUrls.ollama.replace(/\/$/, '');
+export function createUnloadLocalModelHandler(runtimeOrGetter: RuntimeResolver): (modelId: string, workspaceId?: string) => Promise<boolean> {
+  const getRuntime = toResolver(runtimeOrGetter);
+  return async (modelId, workspaceId) => {
+    const base = getRuntime(workspaceId).workspaceService.getSettings().localRuntimeUrls.ollama.replace(/\/$/, '');
     try {
       const res = await fetch(`${base}/api/generate`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -83,11 +94,12 @@ export function createUnloadLocalModelHandler(runtime: WorkspaceRuntime): (model
 }
 
 /** Builds `getProvenanceTreemap` and `getProvenanceBlame` control-plane telemetry helpers. */
-export function createProvenanceHandlers(runtime: WorkspaceRuntime): {
-  getProvenanceTreemap: () => RepositoryProvenanceTreemap;
-  getProvenanceBlame: (filePath?: string) => ProvenanceBlamePayload;
+export function createProvenanceHandlers(runtimeOrGetter: RuntimeResolver): {
+  getProvenanceTreemap: (workspaceId?: string) => RepositoryProvenanceTreemap;
+  getProvenanceBlame: (filePath?: string, workspaceId?: string) => ProvenanceBlamePayload;
 } {
-  const checkFileOnDisk = (relPath: string): boolean => {
+  const getRuntime = toResolver(runtimeOrGetter);
+  const checkFileOnDisk = (runtime: WorkspaceRuntime, relPath: string): boolean => {
     try {
       const folders = runtime.workspaceSettingsStore.getSettings().folders;
       const { abs } = resolveScopedReadPath(runtime.workspaceDir, relPath, folders);
@@ -96,20 +108,22 @@ export function createProvenanceHandlers(runtime: WorkspaceRuntime): {
   };
 
   return {
-    getProvenanceTreemap: () => {
+    getProvenanceTreemap: (workspaceId) => {
+      const runtime = getRuntime(workspaceId);
       if (!runtime.hasWorkspace) return buildRepositoryProvenanceTreemap([]);
       const spans = runtime.provRepo.listProjectSpans(runtime.projectId);
       return runtime.isDemoSeeded
         ? buildRepositoryProvenanceTreemap(spans)
-        : buildRepositoryProvenanceTreemap(spans, { workspaceDir: runtime.workspaceDir, fileExists: checkFileOnDisk });
+        : buildRepositoryProvenanceTreemap(spans, { workspaceDir: runtime.workspaceDir, fileExists: (p) => checkFileOnDisk(runtime, p) });
     },
-    getProvenanceBlame: (filePath) => {
+    getProvenanceBlame: (filePath, workspaceId) => {
+      const runtime = getRuntime(workspaceId);
       if (!runtime.hasWorkspace) {
         return { ...buildMonacoBlameGutter({ filePath: '(no workspace)', totalLines: 1, spans: [], adrTitlesById: {} }), availableFiles: [], totalLines: 1, lines: ['// No active project workspace open.'], popovers: {} };
       }
       const spans = runtime.provRepo.listProjectSpans(runtime.projectId).filter((s) => s.status === 'DIRTY' || s.status === 'COMMITTED');
       const allTracked = Array.from(new Set(spans.map((s) => s.filePath))).sort();
-      const availableFiles = runtime.isDemoSeeded ? allTracked : allTracked.filter((f) => checkFileOnDisk(f));
+      const availableFiles = runtime.isDemoSeeded ? allTracked : allTracked.filter((f) => checkFileOnDisk(runtime, f));
       const target = filePath?.trim() ? filePath.trim() : (availableFiles[0] ?? runtime.workspaceService.searchFiles('', 1)[0] ?? '');
       const fallbackTotal = Math.max(1, ...spans.filter((s) => s.filePath === target).map((s) => s.endLine + 4));
       const folders = runtime.workspaceSettingsStore.getSettings().folders;

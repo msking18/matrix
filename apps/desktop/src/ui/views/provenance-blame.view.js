@@ -4,7 +4,7 @@ import {
   renderSpanSummary, shortCost, svgIcon,
 } from '../components/provenance-inspector.js';
 
-const fetchJson = async (url) => { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(`HTTP ${r.status} loading ${url}`); return r.json(); };
+const fetchJson = async (url, fetcher = fetch) => { const r = await fetcher(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(`HTTP ${r.status} loading ${url}`); return r.json(); };
 const statusBadgeCls = (st) => (st === 'COMMITTED' ? 'badge badge-openai mono' : st === 'DIRTY' ? 'badge badge-gold mono' : 'badge mono');
 
 function renderTreemap(host, treemap, selectedFile, onSelectFile, onReconcile, reconciling) {
@@ -120,8 +120,11 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
     const badge = inspectorHost.querySelector?.('.card-header .badge');
     if (badge && realSt) { badge.className = statusBadgeCls(realSt); badge.textContent = realSt; }
   };
+  const doFetch = typeof ctx.authedFetch === 'function' ? ctx.authedFetch : fetch;
+  const wsId = ctx?.state?.workspaceId ? String(ctx.state.workspaceId).trim() : '';
+  const withWs = (base, extra = '') => { const parts = [extra, wsId ? `workspaceId=${encodeURIComponent(wsId)}` : ''].filter(Boolean); return parts.length ? `${base}?${parts.join('&')}` : base; };
   const loadBlame = async (filePath) => {
-    blameData = await fetchJson(`/api/provenance/blame${filePath ? `?filePath=${encodeURIComponent(filePath)}` : ''}`);
+    blameData = await fetchJson(withWs('/api/provenance/blame', filePath ? `filePath=${encodeURIComponent(filePath)}` : ''), doFetch);
     if (ctx.state) ctx.state.selectedFilePath = blameData.filePath;
     populateFileSelect(select, blameData, ctx.state?.workspaceFiles);
     const tracked = (blameData.decorations || []).filter((d) => d.spanId);
@@ -134,7 +137,7 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
     reconciling = true; paintTreemap();
     try {
       const res = await ctx.invokeIpc('provenance:reconcileWorkspace');
-      treemapData = await fetchJson('/api/provenance/treemap');
+      treemapData = await fetchJson(withWs('/api/provenance/treemap'), doFetch);
       await loadBlame(blameData?.filePath);
       ctx.showToast?.(`Reconciled disk: ${res?.renamed ?? 0} renamed, ${res?.deleted ?? 0} deleted, ${res?.reconciled ?? 0} updated`, 'success');
     } catch (err) {
@@ -154,7 +157,7 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
   select.addEventListener('change', () => { void loadBlame(select.value); });
   try {
     const wsPromise = ensureWorkspaceFiles();
-    treemapData = await fetchJson('/api/provenance/treemap');
+    treemapData = await fetchJson(withWs('/api/provenance/treemap'), doFetch);
     await loadBlame(ctx.state?.selectedFilePath);
     await wsPromise;
   } catch (err) {

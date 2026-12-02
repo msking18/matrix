@@ -9,7 +9,7 @@ import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 
 /** Dependencies injected into {@link createWorkspaceSettingsHandlers}. */
 export interface WorkspaceSettingsHandlerDeps {
-  getRuntime: () => WorkspaceRuntime;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime;
   approvalBroker: ToolApprovalBroker;
 }
 
@@ -46,14 +46,17 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
       return snapshot();
     },
     'orchestrator:resolveToolApproval': async (req) => {
+      const approved = req.action === 'deny' ? false : Boolean(req.approved);
       const info = approvalBroker.resolveApproval(req.approvalId, {
-        approved: Boolean(req.approved),
+        approved,
+        ...(req.action ? { action: req.action } : {}),
         alwaysAllow: Boolean(req.alwaysAllow),
         workingDir: req.workingDir,
         reason: req.reason,
       });
-      if (info && info.mode !== 'impromptu' && req.approved && req.alwaysAllow) {
-        const rt = getRuntime();
+      const canPersist = !req.action || req.action === 'approve';
+      if (info && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && canPersist && approved && req.alwaysAllow) {
+        const rt = getRuntime(info.workspaceId);
         if (rt.hasWorkspace) {
           if (info.permissionScope === 'workspace') {
             rt.workspaceSettingsStore.updateSettings({ permissions: { fileRead: 'allow', fileWrite: 'allow' } });
@@ -73,7 +76,7 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
       return {
         resolved: info !== null,
         approvalId: req.approvalId,
-        approved: Boolean(req.approved),
+        approved,
         ...(req.alwaysAllow ? { alwaysAllow: true } : {}),
         ...(req.workingDir ? { workingDir: req.workingDir } : {}),
       };

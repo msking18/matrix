@@ -157,7 +157,7 @@ describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers &
     mkdirSync(ws, { recursive: true }); mkdirSync(gRoot, { recursive: true });
     const server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir: ws, enableLiveHardware: false, globalDbPath: join(gRoot, 'global.db'), mcpGlobalPath: join(gRoot, 'mcp.json'), skillsGlobalDir: join(gRoot, 'skills'), agMemoryDataDir: join(gRoot, 'ag') });
     const baseUrl = (await server.start()).url;
-    const ipc = async <T>(channel: string, payload?: unknown) => (await (await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl }, body: JSON.stringify({ channel, payload }) })).json()) as { ok: boolean; result: T };
+    const ipc = async <T>(channel: string, payload?: unknown) => (await (await fetch(`${baseUrl}/api/ipc`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Authorization: `Bearer ${server.getAuthToken()}` }, body: JSON.stringify({ channel, payload }) })).json()) as { ok: boolean; result: T };
     try {
       await ipc('vault:storeKey', { id: 'key-groq-e2e', provider: 'groq', label: 'Groq E2E', plaintextKey: 'matrix-demo-groq-1234', alertThresholdPct: 80, hardStopOnLimit: false });
       const dRes = await ipc<{ provider: string; models: Array<{ modelId: string }> }>('vault:discoverModels', { apiKeyId: 'key-groq-e2e' });

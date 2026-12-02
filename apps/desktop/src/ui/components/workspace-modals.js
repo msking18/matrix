@@ -79,6 +79,11 @@ export async function openWorkspaceSwitcherModal(ctx) {
       const trimmed = String(dir || '').trim();
       if (!trimmed) return;
       void runSubmit(ctx, submitBtn, async () => {
+        if (typeof ctx.switchWorkspace === 'function') {
+          await ctx.switchWorkspace(trimmed);
+          ctx.showToast?.(`Opened project ${trimmed}`); close();
+          return;
+        }
         const next = await ctx.invokeIpc('workspace:switchProject', { workspaceDir: trimmed });
         syncWorkspaceDom(ctx, next);
         await ctx.refreshWorkspaceHealth?.(); await ctx.switchView?.(ctx.state?.activeView || 'dag');

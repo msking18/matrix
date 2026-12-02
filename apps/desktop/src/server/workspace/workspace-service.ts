@@ -44,6 +44,7 @@ export class WorkspaceService {
   private getGlobalSettingsFn: () => MatrixSettings;
   private getWorkspaceSettingsFn?: () => WorkspaceSettings | null;
   private lastIdMs = 0;
+  private contextCache: { dir: string; expiresAt: number; payload: WorkspaceContextPayload } | null = null;
 
   constructor(initialWorkspaceDir: string | null, getGlobalSettings?: () => MatrixSettings, getWorkspaceSettings?: () => WorkspaceSettings | null) {
     this.activeWorkspaceDir = initialWorkspaceDir?.trim() ? resolve(initialWorkspaceDir) : '';
@@ -60,15 +61,21 @@ export class WorkspaceService {
     if (!this.activeWorkspaceDir) {
       return { workspaceDir: '', workspaceName: '', vcsKind: 'none', recentWorkspaces: [...this.recentWorkspaces], workspaceFiles: [], workspaceFolders: [], settings: this.getSettings(), detectedStack: [] };
     }
+    const now = Date.now();
+    if (this.contextCache && samePath(this.contextCache.dir, this.activeWorkspaceDir) && now < this.contextCache.expiresAt) {
+      return { ...this.contextCache.payload, settings: this.getSettings(), recentWorkspaces: [...this.recentWorkspaces] };
+    }
     let vcsKind = 'directory-fallback';
     try { vcsKind = (await detectVcsAdapter(this.activeWorkspaceDir)).kind; } catch { vcsKind = 'directory-fallback'; }
     const folderCfg = this.getWorkspaceSettingsFn?.()?.folders;
-    return {
+    const payload: WorkspaceContextPayload = {
       workspaceDir: this.activeWorkspaceDir, workspaceName: basename(this.activeWorkspaceDir) || this.activeWorkspaceDir,
       vcsKind, recentWorkspaces: [...this.recentWorkspaces], workspaceFiles: scanWorkspaceFiles(this.activeWorkspaceDir, MAX_CONTEXT_FILES, folderCfg),
       workspaceFolders: scanWorkspaceFolders(this.activeWorkspaceDir, MAX_CONTEXT_FILES, folderCfg),
       settings: this.getSettings(), detectedStack: detectDirectoryStack(this.activeWorkspaceDir),
     };
+    this.contextCache = { dir: this.activeWorkspaceDir, expiresAt: now + 3000, payload };
+    return payload;
   }
 
   /** Returns the effective merged Matrix settings (`DEFAULTS -> Global -> Project Overrides`). */
@@ -137,6 +144,7 @@ export class WorkspaceService {
     const resolved = resolve(nextDir);
     if (!existsSync(resolved) || !statSync(resolved).isDirectory()) throw new Error(`Workspace directory does not exist: ${resolved}`);
     this.activeWorkspaceDir = resolved;
+    this.contextCache = null;
     this.recentWorkspaces = dedupePaths([resolved, ...this.recentWorkspaces]);
     this.saveState();
     return this.getContext();
