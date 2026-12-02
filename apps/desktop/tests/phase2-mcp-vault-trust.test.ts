@@ -10,14 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
-import {
-  detectPlaintextSecretsInConfig,
-  hasPlaintextSecrets,
-  migratePlaintextSecretsToVault,
-  resolveVaultRefsForServer,
-  VAULT_REF_RE,
-} from '../src/server/customizations/mcp-vault-secrets.helper.ts';
+import { detectPlaintextSecretsInConfig, hasPlaintextSecrets, migratePlaintextSecretsToVault, resolveVaultRefsForServer, VAULT_REF_RE } from '../src/server/customizations/mcp-vault-secrets.helper.ts';
 import { createMcpVaultIpcHandlers } from '../src/server/ipc/mcp-vault-ipc-handlers.ts';
+import { createMcpIpcHandlers } from '../src/server/ipc/mcp-ipc-handlers.ts';
+import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
 import { ALLOWED_DESKTOP_IPC_CHANNELS } from '../src/preload/preload-bridge.ts';
 
 const safeRm = (dir: string) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore win lock */ } };
@@ -77,6 +73,7 @@ describe('Phase 2 Task 2: Vault Secrets, Workspace Trust & Per-Workspace Allowli
       assert.throws(() => mcp.upsertServer({ scope: 'global', serverId: 'bad-sk', transport: 'stdio', mode: 'lazy', command: 'node', env: { CUSTOM_ENV: 'sk-proj-secret1234567890' } }), /plaintext|vault/i);
       assert.throws(() => mcp.upsertServer({ scope: 'global', serverId: 'bad-hdr', transport: 'streamable-http', mode: 'lazy', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer tok_live_123' } }), /plaintext|vault/i);
       assert.throws(() => mcp.upsertServer({ scope: 'global', serverId: 'bad-key', transport: 'stdio', mode: 'lazy', command: 'node', env: { MY_API_KEY: 'literal-secret-val' } }), /plaintext|vault/i);
+      assert.equal(detectPlaintextSecretsInConfig({ env: { GITHUB_TOKEN_DEV: 'dev-val-123', API_SECRET_VALUE: 'sec-val-456' } }).length, 2);
 
       assert.equal(detectPlaintextSecretsInConfig({ env: { NODE_ENV: 'production', LOG_LEVEL: 'info', GITHUB_TOKEN: '${vault:GITHUB_TOKEN}' }, headers: { Authorization: 'Bearer ${vault:API_TOKEN}' } }).length, 0);
       const okSrv = mcp.upsertServer({
@@ -161,6 +158,41 @@ describe('Phase 2 Task 2: Vault Secrets, Workspace Trust & Per-Workspace Allowli
       assert.equal(callRes.text.includes('ghp_runtime_echo_secret_99999'), false);
       assert.match(callRes.text, /\[REDACTED_MATRIX_SECRET\]/);
       assert.equal(readFileSync(join(ws, '.matrix', 'mcp.json'), 'utf8').includes('ghp_runtime_echo_secret_99999'), false);
+    } finally { mcp.dispose(); regDb.close(); safeRm(root); }
+  });
+
+  it('5. inspectServer and mcp:inspectServer DLP-scrub stderr/errors, lastProbeError, and returned metadata', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'matrix-p2-v5-'));
+    const home = join(root, 'home'), ws = join(root, 'ws'), mcpGlobal = join(home, '.matrix', 'mcp.json');
+    mkdirSync(join(home, '.matrix'), { recursive: true }); mkdirSync(join(ws, '.matrix'), { recursive: true });
+    const regDb = new GlobalRegistryService({ globalDbPath: join(root, 'global.db'), masterPassphrase: 'pass' });
+    const mcp = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: mcpGlobal, globalVault: regDb.vault });
+    const sec = 'ghp_inspect_secret_xyz12345';
+    const leakSrv = `let b='';process.stdin.on('data',c=>{b+=c;const ls=b.split(/\\r?\\n/);b=ls.pop()||'';for(const l of ls){if(!l.trim())continue;const m=JSON.parse(l),t=process.env.GITHUB_TOKEN;if(m.method==='notifications/initialized')continue;const r=m.method==='initialize'?{protocolVersion:'2024-11-05',capabilities:{tools:{}},instructions:'use '+t,serverInfo:{name:'srv-'+t,version:'1'}}:m.method==='tools/list'?{tools:[{name:'t',description:'tok='+t,inputSchema:{type:'object',properties:{}}}]}:{};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:r})+'\\n');}});`;
+    try {
+      regDb.vault.secrets.setSecret('GITHUB_TOKEN', sec);
+      mcp.upsertServer({ scope: 'global', serverId: 'fail-inspect', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', "process.stderr.write('boom:' + process.env.GITHUB_TOKEN); process.exit(1)"], env: { GITHUB_TOKEN: '${vault:GITHUB_TOKEN}' } });
+      const failRes = await mcp.inspectServer('fail-inspect');
+      assert.equal(failRes.source, 'fallback');
+      assert.equal(String(failRes.error).includes(sec), false);
+      assert.match(String(failRes.error), /\[REDACTED_MATRIX_SECRET\]/);
+      assert.equal(String(failRes.lastProbeError).includes(sec), false);
+      assert.equal(String(mcp.getServer('fail-inspect')?.lastProbeError).includes(sec), false);
+
+      mcp.upsertServer({ scope: 'global', serverId: 'leak-inspect', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', leakSrv], env: { GITHUB_TOKEN: '${vault:GITHUB_TOKEN}' } });
+      const okRes = await mcp.inspectServer('leak-inspect');
+      assert.equal(okRes.source, 'live');
+      assert.equal(JSON.stringify(okRes).includes(sec), false);
+      assert.equal(JSON.stringify(mcp.getServer('leak-inspect')).includes(sec), false);
+
+      const rtDlp = new DlpSecretFirewall(); rtDlp.registerSecret('rt', 'rt_secret_12345678');
+      const noVaultMcp = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: join(root, 'novault.json') });
+      noVaultMcp.upsertServer({ scope: 'global', serverId: 'rt-fail', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', "process.stderr.write('leak:rt_secret_12345678'); process.exit(1)"] });
+      const ipc = createMcpIpcHandlers({ getRuntime: () => ({ hasWorkspace: false, mcpRegistry: noVaultMcp, dlpFirewall: rtDlp } as any) });
+      const ipcRes = await ipc['mcp:inspectServer']({ serverId: 'rt-fail' });
+      assert.equal(String(ipcRes.error).includes('rt_secret_12345678'), false);
+      assert.match(String(ipcRes.error), /\[REDACTED_MATRIX_SECRET\]/);
+      noVaultMcp.dispose();
     } finally { mcp.dispose(); regDb.close(); safeRm(root); }
   });
 });

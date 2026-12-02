@@ -53,13 +53,13 @@ export function capUtf8Bytes(input: string, maxBytes = MAX_MCP_RESULT_BYTES): st
   return `${input.slice(0, end)}${suffix}`;
 }
 
-const scrubDeep = (v: unknown, scrub: (s: string) => string): unknown =>
+const scrubValue = (v: unknown, scrub: (s: string) => string): unknown =>
   typeof v === 'string' ? scrub(v)
-    : Array.isArray(v) ? v.map((i) => scrubDeep(i, scrub))
-      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, val]) => [k, scrubDeep(val, scrub)])) : v;
+    : Array.isArray(v) ? v.map((i) => scrubValue(i, scrub))
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, val]) => [k, scrubValue(val, scrub)])) : v;
 
 function capStructured(value: unknown, scrub: (s: string) => string): unknown {
-  const scrubbed = scrubDeep(value, scrub), json = JSON.stringify(scrubbed);
+  const scrubbed = scrubValue(value, scrub), json = JSON.stringify(scrubbed);
   if (typeof json === 'string' && Buffer.byteLength(json, 'utf8') <= MAX_MCP_RESULT_BYTES) return scrubbed;
   return { truncated: true, text: capUtf8Bytes(json ?? String(scrubbed ?? ''), MAX_MCP_RESULT_BYTES) };
 }
@@ -98,11 +98,18 @@ export async function executeServerInspect(
   rec: InternalServerRecord, opts: { timeoutMs?: number; cwd?: string } & McpInternalExecOptions,
 ): Promise<McpServerInspectResult> {
   if (!isWorkspaceMcpTrusted(rec, opts)) throw new Error(`Workspace stdio MCP server "${rec.serverId}" requires explicit user trust before spawning.`);
-  const eff = await resolveRec(rec, opts);
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
-  if (isStdio(eff)) return inspectStdioMcpServer(stdioOpts(eff, timeoutMs, opts.cwd));
-  if (isHttp(eff)) return inspectHttpMcpServer(httpOpts(eff, timeoutMs));
-  throw new Error('Server has no live command or URL configured; using pinned fallback catalog.');
+  let scrub = createScrubber(rec, opts.dlpFirewall);
+  try {
+    const eff = await resolveRec(rec, opts);
+    scrub = createScrubber(eff, opts.dlpFirewall);
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
+    const raw = isStdio(eff) ? await inspectStdioMcpServer(stdioOpts(eff, timeoutMs, opts.cwd))
+      : isHttp(eff) ? await inspectHttpMcpServer(httpOpts(eff, timeoutMs))
+        : (() => { throw new Error('Server has no live command or URL configured; using pinned fallback catalog.'); })();
+    return scrubValue(raw, scrub) as McpServerInspectResult;
+  } catch (err) {
+    throw new Error(capUtf8Bytes(scrub(err instanceof Error ? err.message : String(err))));
+  }
 }
 
 /** Runs n over one MCP session: pooled/persistent for stdio (unless persistent: false), one-shot otherwise. */

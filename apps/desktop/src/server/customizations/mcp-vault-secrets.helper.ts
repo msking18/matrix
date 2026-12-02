@@ -8,7 +8,7 @@ import { readConfigFile, writeConfigFile, type McpRegistryScope, type StoredMcpE
 
 export const VAULT_REF_RE = /\$\{vault:([A-Za-z0-9_.-]{1,64})\}/g;
 
-const SECRET_ENV_KEY_RE = /(?:token|secret|key|pass(?:word|wd)?|auth|credential|bearer|pat)$/i;
+const SECRET_ENV_KEY_RE = /(?:token|secret|key|pass(?:word|wd)?|auth|credential|bearer|pat)/i;
 const SECRET_ENV_COMPOUND_RE = /(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)/i;
 const SECRET_HDR_KEY_RE = /(?:authorization|x-api-key|api-key|token|secret|cookie)/i;
 const SECRET_VAL_RE = /^(?:ghp_|gho_|ghu_|ghs_|github_pat_|sk-[a-zA-Z0-9]|xox[baprs]-|AIza[0-9A-Za-z_-]|AKIA[0-9A-Z]{16}|Bearer\s+\S+|Basic\s+\S+)/i;

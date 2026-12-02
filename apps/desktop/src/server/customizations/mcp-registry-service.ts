@@ -142,7 +142,7 @@ export class McpRegistryService {
 
   /** Runs paginated live inspection, caches tools/resources/prompts/serverInfo, and persists global/workspace pins. */
   async inspectServer(
-    serverId: string, opts?: { timeoutMs?: number; workspaceOverlay?: McpWorkspaceOverlay } & McpTrustOptions,
+    serverId: string, opts?: { timeoutMs?: number; dlpFirewall?: McpExecOptions['dlpFirewall']; workspaceOverlay?: McpWorkspaceOverlay } & McpTrustOptions,
   ): Promise<McpServerCatalogItem & { source: 'live' | 'fallback'; error?: string }> {
     const id = validateId(serverId), rec = this.loadMerged().get(id);
     if (!rec) throw new Error(`Unknown MCP server "${id}".`);
@@ -162,7 +162,8 @@ export class McpRegistryService {
       if (entries[id]) { entries[id] = { ...entries[id], ...patch }; writeConfigFile(filePath, entries); }
       return { ...this.getServer(id, overlay)!, source: 'live' };
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
+      const raw = err instanceof Error ? err.message : String(err), dlp = opts?.dlpFirewall ?? this.globalVault?.dlpFirewall;
+      const error = dlp ? dlp.scrub(raw).sanitizedText : raw;
       this.liveCache.set(id, { ...(this.liveCache.get(id) ?? {}), lastProbeError: error });
       return { ...this.getServer(id, overlay)!, trusted: isWorkspaceMcpTrusted(rec, opts), lastProbeError: error, source: 'fallback', error };
     }

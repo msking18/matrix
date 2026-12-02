@@ -86,7 +86,7 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime;
       const ws = getWs(rt);
       return rt.mcpRegistry.inspectServer(req.serverId, {
         timeoutMs: req.timeoutMs, trustWorkspaceServer: req.trustWorkspaceServer,
-        trustedWorkspaceServers: ws?.trustedWorkspaceMcpServers, workspaceOverlay: ws,
+        trustedWorkspaceServers: ws?.trustedWorkspaceMcpServers, workspaceOverlay: ws, dlpFirewall: rt.dlpFirewall,
       });
     },
     'mcp:setToolEnabled': async (req) => {
