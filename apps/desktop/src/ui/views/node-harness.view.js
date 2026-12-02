@@ -13,10 +13,10 @@ import { promptArchiveNode, promptDeleteImpromptu, promptDeleteNode } from '../c
 import { openPromoteProjectModal } from '../components/workspace-modals.js';
 import { openFileViewerModal } from '../components/file-viewer-modal.js';
 import { formatApiError } from '../components/error-formatter.js';
+import { createHarnessTaskBar } from '../components/harness-task-bar.js';
+import { handleHarnessSlashCommand, sumTx, userEntry } from './node-harness-helpers.js';
 
 const mk = (tag, cls) => Object.assign(document.createElement(tag), cls ? { className: cls } : {});
-const sumTx = (list) => (list || []).reduce((a, t) => ({ cost: a.cost + Number(t.costUsd || 0), tokens: a.tokens + Number(t.tokens ?? t.totalTokens ?? 0), inTok: a.inTok + Number(t.inputTokens || 0), outTok: a.outTok + Number(t.outputTokens || 0), inCost: a.inCost + Number(t.inputCostUsd || 0), outCost: a.outCost + Number(t.outputCostUsd || 0) }), { cost: 0, tokens: 0, inTok: 0, outTok: 0, inCost: 0, outCost: 0 });
-const userEntry = (input, provider, modelId, id, turnIndex) => ({ id, turnIndex, content: input.prompt, provider, modelId, skills: input.skillNames, files: input.filePaths, folders: input.folderPaths, mcpTools: input.mcpServerIds, attachments: input.attachments });
 
 /** Mounts the full-viewport Shared Node Harness into `container` for Project or Impromptu mode. */
 export async function mountNodeHarnessView(container, ctx) {
@@ -24,14 +24,14 @@ export async function mountNodeHarnessView(container, ctx) {
   const mode = target?.mode === 'project' || target?.mode === 'impromptu' ? target.mode : null;
   if (!mode || (mode === 'project' && !target.nodeId) || (mode === 'impromptu' && !target.conversationId)) { await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
 
-  let disposed = false, activeEs = null, nodeEventsEs = null, activeRunId = null, composer = null, subBridge = null, trailNav = null, queuedPending = false;
+  let disposed = false, activeEs = null, nodeEventsEs = null, activeRunId = null, composer = null, subBridge = null, trailNav = null, taskBar = null, queuedPending = false;
   const isStreamingRef = { current: false };
   const stopStream = () => { if (activeEs) { activeEs.close(); activeEs = null; } activeRunId = null; isStreamingRef.current = false; composer?.syncStreaming?.(); };
   const onModelChanged = (ev) => { if (disposed) return; const d = ev?.detail || {}, th = resolveModelThinking(ctx, d.provider || curProvider, d.modelId || curModelId); composer?.syncThinking?.(d.supportsThinking ?? th.supportsThinking, d.thinkingLevel ?? th.thinkingLevel); };
   window.addEventListener('matrix:model-changed', onModelChanged);
   if (ctx?.state) ctx.state.activeHarnessCleanup = () => {
     disposed = true; stopStream(); nodeEventsEs?.close(); nodeEventsEs = null;
-    trailNav?.dispose?.(); subBridge?.dispose?.(); composer?.dispose?.(); window.removeEventListener('matrix:model-changed', onModelChanged);
+    trailNav?.dispose?.(); subBridge?.dispose?.(); taskBar?.dispose?.(); composer?.dispose?.(); window.removeEventListener('matrix:model-changed', onModelChanged);
     if (ctx?.state) ctx.state.syncHarnessModel = null;
   };
 
@@ -90,6 +90,7 @@ export async function mountNodeHarnessView(container, ctx) {
       else if (ev?.kind === 'subagent') drawer?.recordSubAgentEvent?.(ev.payload);
       else if (ev?.kind === 'browser') { browserPane?.update?.(ev.payload); if (ev.payload?.status === 'running' && !browserPane?.isOpen?.()) browserPane?.setOpen?.(true); }
       else if (ev?.kind === 'browser_idle') browserPane?.markIdle?.();
+      else if (ev?.kind === 'task_list') taskBar?.setTasks?.(ev.tasks);
     },
   });
   trailNav = createHarnessTrailNav(trailEl);
@@ -101,19 +102,7 @@ export async function mountNodeHarnessView(container, ctx) {
     await ctx?.refreshQuickChats?.(); ctx?.showToast?.(conv.archivedAt ? `Archived "${conv.title}"` : `Restored "${conv.title}"`);
   };
   const handleDelete = () => (mode === 'impromptu' ? promptDeleteImpromptu(ctx, conv, () => ctx?.switchView?.('launchpad')) : promptDeleteNode(ctx, node, () => ctx?.switchView?.('dag')));
-
-  const handleSlashCommand = async ({ command, args }) => {
-    try {
-      if (command === 'archive') { await handleArchive(); return; }
-      if (command === 'model') { document.getElementById('llm-switcher-trigger')?.click(); return; }
-      if (command === 'compact' && mode === 'project') { const res = await ctx.invokeIpc('conversation:compactNode', { nodeId: node.id }); ctx?.showToast?.(`Compacted ${res.compactedTurns} turn(s) into handoff packet`); await reloadTx(); return; }
-      if (command === 'branch' && mode === 'project') {
-        const title = args || `${node.data?.label || node.id} · Branch`;
-        const res = await ctx.invokeIpc('conversation:createNode', { title, phase: node.data?.phase || 'EXECUTE', groupId: node.data?.groupId || null, parentNodeId: node.id, provider: curProvider, modelId: curModelId });
-        ctx?.showToast?.(`Branched "${title}"`); if (res?.node?.id) await ctx?.openNodeHarness?.(res.node.id);
-      }
-    } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-  };
+  const handleSlashCommand = ({ command, args }) => handleHarnessSlashCommand({ command, args, mode, node, curProvider, curModelId, ctx, handleArchive, reloadTx });
 
   const header = buildHarnessHeader({
     mode, title: mode === 'project' ? (node.data?.label || node.id) : conv.title, subagentRun,
@@ -194,6 +183,8 @@ export async function mountNodeHarnessView(container, ctx) {
   }
   const liveInit = trail.renderTranscript(hydrateTranscriptFolders(transcript), initialRunId);
   if (initialRunId && liveInit) attachLiveStream(initialRunId, liveInit);
+  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly });
+  void taskBar.refresh();
   main.append(trailNav.el, browserPane.el); if (drawer) main.append(drawer.el);
-  shell.append(header.el, main, footerEl); container.replaceChildren(shell); composer?.focus?.();
+  shell.append(header.el, taskBar.el, main, footerEl); container.replaceChildren(shell); composer?.focus?.();
 }
