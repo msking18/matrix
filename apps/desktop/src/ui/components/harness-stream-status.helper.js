@@ -4,7 +4,7 @@ import { createApprovalCard } from './harness-approval-card.js';
 import { createTaskMilestoneRow } from './harness-task-milestone.js';
 
 /** Applies a `status` SSE event to the active assistant turn block and forwards UI step events. */
-export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }) {
+export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts = {}) {
   if (p.state === 'TOOL_APPROVAL_REQUIRED') {
     const id = String(p.approvalId || '');
     if (id && !approvalsById.has(id)) {
@@ -37,7 +37,7 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
   } else if (p.state === 'BROWSER_ACTION' || p.state === 'BROWSER_FRAME') {
     trailOpts.onStepEvent?.({ kind: 'browser', payload: p });
   } else if (p.state === 'TASK_LIST_UPDATED') {
-    trailOpts.onStepEvent?.({ kind: 'task_list', tasks: Array.isArray(p.tasks) ? p.tasks : [] });
+    if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'task_list', tasks: Array.isArray(p.tasks) ? p.tasks : [] });
   } else if (p.state === 'TASK_MILESTONE' && p.task) {
     toolStack.style.display = 'flex';
     toolStack.append(createTaskMilestoneRow(p.task));

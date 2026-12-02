@@ -185,5 +185,15 @@ test('createTaskMilestoneRow and harness-stream-renderer render TASK_MILESTONE a
     assert.equal(milestones.length, 1);
     assert.match(milestones[0].textContent, /Implement bar/);
     assert.match(milestones[0].textContent, /completed/);
+
+    stepEvents.length = 0;
+    trail.renderTranscript([{
+      id: 'turn-2', role: 'assistant', status: 'COMPLETED', content: 'Done',
+      events: [{ eventType: 'status', payload: { state: 'TASK_LIST_UPDATED', tasks: nextTasks } }, { eventType: 'status', payload: { state: 'TASK_MILESTONE', task: nextTasks[0] } }],
+    }]);
+    assert.deepEqual(stepEvents, []);
+    const replayed = host.querySelectorAll('.harness-task-milestone');
+    assert.equal(replayed.length, 1);
+    assert.match(replayed[0].textContent, /Implement bar/);
   } finally { dom.restore(); }
 });

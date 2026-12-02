@@ -58,6 +58,7 @@ export async function mountNodeHarnessView(container, ctx) {
     transcript = hydrateTranscriptFolders(res?.transcript);
     drawer?.seedConversationFiles?.(transcript);
     const live = trail.renderTranscript(transcript, res?.activeRunId); if (res?.activeRunId && live) attachLiveStream(res.activeRunId, live);
+    void taskBar?.refresh?.();
     const t = sumTx(transcript); curCost = exactTotals ? t.cost : Math.max(curCost, t.cost); curTokens = exactTotals ? t.tokens : Math.max(curTokens, t.tokens);
     [curInTok, curOutTok, curInCost, curOutCost] = exactTotals ? [t.inTok, t.outTok, t.inCost, t.outCost] : [Math.max(curInTok, t.inTok), Math.max(curOutTok, t.outTok), Math.max(curInCost, t.inCost), Math.max(curOutCost, t.outCost)];
     header.syncStats(curCost, curTokens, statsExtra());

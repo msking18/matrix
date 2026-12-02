@@ -32,11 +32,11 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
     if (notify) onTasksChanged?.(tasks.slice());
   };
 
-  const runIpc = async (channel, payload) => {
+  const runIpc = async (channel, payload, notify = true) => {
     if (disposed || !ctx?.invokeIpc) return null;
     try {
       const res = await ctx.invokeIpc(channel, { ...scopePayload(), ...payload });
-      if (!disposed && Array.isArray(res?.tasks)) applyList(res.tasks, true);
+      if (!disposed && Array.isArray(res?.tasks)) applyList(res.tasks, notify);
       return res;
     } catch (err) {
       ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
@@ -178,7 +178,7 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
     setTasks: (next) => applyList(next, false),
     applyTaskListUpdate: (next) => applyList(next, false),
     getTasks: () => tasks.slice(),
-    refresh: () => runIpc('agentTasks:list', mode === 'project' ? { scope: 'node' } : {}),
+    refresh: () => runIpc('agentTasks:list', mode === 'project' ? { scope: 'node' } : {}, false),
     dispose: () => { disposed = true; },
   };
 }
