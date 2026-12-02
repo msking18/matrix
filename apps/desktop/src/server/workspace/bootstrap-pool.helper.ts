@@ -35,6 +35,7 @@ export function toWorkspaceRunnerView(
     dagRepo: rt.dagRepo,
     dagLifecycle: rt.dagLifecycle,
     turnsRepo: rt.turnsRepo,
+    tasksRepo: rt.tasksRepo,
     usageRepo: rt.usageRepo,
     provRepo: rt.provRepo,
     keysRepo: rt.keysRepo,

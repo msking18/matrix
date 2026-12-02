@@ -17,6 +17,7 @@ import { createRulesSubagentHandlers } from './rules-subagent-handlers.ts';
 import { createSettingsArchiveHandlers } from './settings-archive-handlers.ts';
 import { createWorkspaceSettingsHandlers } from './workspace-settings-handlers.ts';
 import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import type { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
 import { revertConversationToTurn } from '../turns/turn-revert-service.ts';
 import { reconcileWorkspaceDiskProvenance } from '../turns/shell-provenance.helper.ts';
 import { backfillProvenanceSpanCosts } from '../registry/pricing-recompute.helper.ts';
@@ -28,7 +29,7 @@ import { createPoolWorktreeHandlers } from './pool-worktree-handlers.ts';
 import { createMcpVaultIpcHandlers } from './mcp-vault-ipc-handlers.ts';
 
 export interface WorkbenchIpcHandlerDeps {
-  getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker;
+  getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker; taskMutationTracker?: TaskMutationTracker;
   pool?: WorkspaceRuntimePool; worktreeService?: ChatWorktreeService; syncOpenedWorkspace?: (rt: WorkspaceRuntime) => Promise<void>;
   runInWorkspaceScope?: <T>(workspaceId: string | undefined, fn: () => Promise<T>) => Promise<T>;
   turnRunner: { startTurn(input: StartTurnInput): Promise<StartTurnResult>; abortAndAwaitScope(scopeKey: string): Promise<boolean>; getActiveRunId?(scopeKey: string): string | undefined; sendSubAgentMessage(subagentId: string, prompt: string): Promise<WorkbenchIpcChannelMap['subagent:sendMessage']['res']> };

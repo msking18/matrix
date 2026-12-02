@@ -31,6 +31,7 @@ import { createWorkbenchIpcHandlers } from '../ipc/workbench-ipc-handlers.ts';
 import { AgentTurnRunner } from '../turns/agent-turn-runner.ts';
 import { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
 
 export type { ProvenanceBlamePayload };
 
@@ -65,6 +66,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const eventBus = new DaemonEventBus();
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
+  const taskMutationTracker = new TaskMutationTracker();
   const worktreeService = new ChatWorktreeService();
   const mcpDiagnostics = new McpDiagnosticsService({ eventBus, dlpFirewall: globalRegistry.vault.dlpFirewall });
   const mcpOAuth = new McpOAuthService({ globalVault: globalRegistry.vault, diagnostics: mcpDiagnostics });
@@ -111,7 +113,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     }
     const sampleHardware = await createHardwareSampler(options);
     turnRunner = new AgentTurnRunner({
-      globalRegistry, eventBus, approvalBroker, fileLeaseGuard,
+      globalRegistry, eventBus, approvalBroker, fileLeaseGuard, taskMutationTracker,
       scanner: liveProxy(() => resolveRuntime().scanner),
       skillsManager: liveProxy(() => resolveRuntime().skillsManager),
       mcpRegistry: liveProxy(() => resolveRuntime().mcpRegistry),
@@ -162,7 +164,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       getHardwareTelemetry: sampleHardware,
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),
       workbench: createWorkbenchIpcHandlers({
-        getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, turnRunner,
+        getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, taskMutationTracker, turnRunner,
         pool, worktreeService, syncOpenedWorkspace, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
       }),
     });
