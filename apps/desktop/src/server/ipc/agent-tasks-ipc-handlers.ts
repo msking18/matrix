@@ -28,6 +28,7 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
         const list = impTasks().list(requireConvId(req.conversationId)).map(toImpromptuTaskView);
         return { tasks: filterTaskStatus(list, req.status) };
       }
+      if (req.scope === 'node' && !req.nodeId?.trim()) throw new Error('agentTasks:list with scope "node" requires nodeId.');
       const { rt } = resolveProjectScope(deps, req.workspaceId);
       const filter = req.scope === 'workspace' || req.nodeId === undefined
         ? { projectId: rt.projectId, ...(req.status ? { status: req.status } : {}) }
@@ -36,6 +37,9 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
     },
 
     'agentTasks:set': async (req) => {
+      for (const t of req.tasks) {
+        if (!String(t.title ?? '').trim()) throw new Error('Task title cannot be empty.');
+      }
       if (req.mode === 'impromptu') {
         const convId = requireConvId(req.conversationId);
         const tasks = impTasks().setTasks(convId, req.tasks.map(toImpromptuItem)).map(toImpromptuTaskView);
@@ -69,6 +73,9 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
     },
 
     'agentTasks:update': async (req) => {
+      if ((req.title !== undefined && !req.title.trim()) || (req.patch?.title !== undefined && !req.patch.title.trim())) {
+        throw new Error('Task title cannot be empty.');
+      }
       const patch = { ...pickPatch(req), ...(req.patch ? pickPatch(req.patch) : {}) };
       if (req.mode === 'impromptu') {
         assertChecklistOnly(patch as unknown as Record<string, unknown>, 'update');
@@ -83,6 +90,7 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
       const cur = rt.tasksRepo.getTaskById(req.taskId);
       if (!cur || cur.projectId !== rt.projectId) throw new Error(`Unknown workspace task "${req.taskId}".`);
+      if (req.nodeId !== undefined && cur.nodeId !== req.nodeId) throw new Error('Cannot update a task belonging to another conversation node.');
       const task = toProjectTaskView(rt.tasksRepo.updateTask(req.taskId, patch));
       const tasks = rt.tasksRepo.listTasks({ projectId: rt.projectId, nodeId: cur.nodeId }).map(toProjectTaskView);
       notifyTaskUpdated(deps, { mode: 'project', scopeKey: `project:${wsId}:${cur.nodeId ?? 'workspace'}`, workspaceId: wsId, projectId: rt.projectId, nodeId: cur.nodeId, action: 'update', task, tasks, editSummary: `Updated task "${task.title}" (${task.status})` });
@@ -115,7 +123,10 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
       const cur = rt.tasksRepo.getTaskById(req.taskId);
-      if (!cur || cur.projectId !== rt.projectId) return { deleted: false, taskId: req.taskId, tasks: [] };
+      if (cur && (cur.projectId !== rt.projectId || (req.nodeId !== undefined && cur.nodeId !== req.nodeId))) {
+        throw new Error('Cannot delete a task belonging to another project or conversation node.');
+      }
+      if (!cur) return { deleted: false, taskId: req.taskId, tasks: [] };
       const deleted = rt.tasksRepo.deleteTask(req.taskId);
       const tasks = rt.tasksRepo.listTasks({ projectId: rt.projectId, nodeId: cur.nodeId }).map(toProjectTaskView);
       if (deleted) notifyTaskUpdated(deps, { mode: 'project', scopeKey: `project:${wsId}:${cur.nodeId ?? 'workspace'}`, workspaceId: wsId, projectId: rt.projectId, nodeId: cur.nodeId, action: 'delete', deletedTaskId: req.taskId, tasks, editSummary: `Deleted task "${cur.title}"` });
@@ -123,11 +134,15 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
     },
 
     'agentTasks:cloneForBranch': async (req) => {
+      const sourceNodeId = req.sourceNodeId?.trim();
+      const targetNodeId = req.targetNodeId?.trim();
+      if (!sourceNodeId || !targetNodeId) throw new Error('sourceNodeId and targetNodeId must be non-empty.');
+      if (sourceNodeId === targetNodeId) throw new Error('sourceNodeId and targetNodeId must be different.');
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
       const tasks = rt.tasksRepo.cloneIncompleteTasksForBranch({
-        projectId: rt.projectId, sourceNodeId: req.sourceNodeId, targetNodeId: req.targetNodeId, sourceKind: req.sourceKind,
+        projectId: rt.projectId, sourceNodeId, targetNodeId, sourceKind: req.sourceKind,
       }).map(toProjectTaskView);
-      notifyTaskUpdated(deps, { mode: 'project', scopeKey: `project:${wsId}:${req.targetNodeId}`, workspaceId: wsId, projectId: rt.projectId, nodeId: req.targetNodeId, action: 'clone', tasks });
+      notifyTaskUpdated(deps, { mode: 'project', scopeKey: `project:${wsId}:${targetNodeId}`, workspaceId: wsId, projectId: rt.projectId, nodeId: targetNodeId, action: 'clone', tasks });
       return { tasks };
     },
   };

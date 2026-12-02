@@ -153,6 +153,13 @@ describe('Phase 3 Task 4: agentTasks:* IPC, Preload & Branch/Handoff/Arena/Promo
       assert.equal(srcAfter.tasks.find((t: AgentTaskView) => t.id === 'act-1')?.status, 'in_progress');
       assert.equal(srcAfter.tasks.find((t: AgentTaskView) => t.id === 'act-1')?.title, 'Active work');
 
+      await assert.rejects(() => cp.router.handle('agentTasks:update', { mode: 'project', workspaceId: wsId, nodeId: forked.node.id, taskId: 'act-1', patch: { title: 'X' } }), /another conversation node/);
+      await assert.rejects(() => cp.router.handle('agentTasks:delete', { mode: 'project', workspaceId: wsId, nodeId: forked.node.id, taskId: 'act-1' }), /another project or conversation node/);
+      await assert.rejects(() => cp.router.handle('agentTasks:cloneForBranch', { workspaceId: wsId, sourceNodeId: srcId, targetNodeId: srcId }), /different/);
+      await assert.rejects(() => cp.router.handle('agentTasks:update', { mode: 'project', workspaceId: wsId, taskId: 'act-1', title: '   ' }), /empty/);
+      await assert.rejects(() => cp.router.handle('agentTasks:set', { mode: 'project', workspaceId: wsId, nodeId: srcId, tasks: [{ title: '  ' }] }), /empty/);
+      await assert.rejects(() => cp.router.handle('agentTasks:list', { mode: 'project', workspaceId: wsId, scope: 'node' }), /requires nodeId/);
+
       const { conversation } = await cp.router.handle('impromptu:create', { title: 'Promote Chat' });
       await cp.router.handle('agentTasks:set', {
         mode: 'impromptu', conversationId: conversation.id,
