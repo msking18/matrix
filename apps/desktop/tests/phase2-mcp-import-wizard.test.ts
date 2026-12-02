@@ -11,70 +11,38 @@ import { McpRegistryService } from '../src/server/customizations/mcp-registry-se
 import {
   importSelectedMcpServers,
   parseRawMcpJson,
+  sanitizeImportCandidate,
   scanImportSources,
 } from '../src/server/customizations/mcp-import-wizard.helper.ts';
 import { createMcpIpcHandlers } from '../src/server/ipc/mcp-ipc-handlers.ts';
 import { ALLOWED_DESKTOP_IPC_CHANNELS } from '../src/preload/preload-bridge.ts';
 
-const safeRm = (dir: string) => {
-  try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore */ }
-};
+const safeRm = (dir: string) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore */ } };
 
 function setupMockHosts(home: string, ws: string): void {
-  // 1. Antigravity
   mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
   writeFileSync(join(home, '.gemini', 'antigravity', 'mcp_config.json'), JSON.stringify({
-    mcpServers: {
-      'ag-memory': { command: 'node', args: ['/ag/index.js'], env: { LOG_LEVEL: 'info' } },
-    },
+    mcpServers: { 'ag-memory': { command: 'node', args: ['/ag/index.js'], env: { LOG_LEVEL: 'info' } } },
   }));
-
-  // 2. Claude (~/.claude.json + OS-specific claude_desktop_config.json)
   writeFileSync(join(home, '.claude.json'), JSON.stringify({
-    mcpServers: {
-      'claude-gh': { command: 'npx', args: ['-y', '@mcp/github'], env: { GITHUB_TOKEN: 'ghp_secret1234567890' } },
-    },
+    mcpServers: { 'claude-gh': { command: 'npx', args: ['-y', '@mcp/github'], env: { GITHUB_TOKEN: 'ghp_secret1234567890' } } },
   }));
-  const claudeDir = process.platform === 'win32'
-    ? join(home, 'AppData', 'Roaming', 'Claude')
-    : process.platform === 'darwin'
-      ? join(home, 'Library', 'Application Support', 'Claude')
+  const claudeDir = process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'Claude')
+    : process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Claude')
       : join(home, '.config', 'Claude');
   mkdirSync(claudeDir, { recursive: true });
   writeFileSync(join(claudeDir, 'claude_desktop_config.json'), JSON.stringify({
-    mcpServers: {
-      'claude-fs': { command: 'npx', args: ['-y', '@mcp/filesystem', ws] },
-    },
+    mcpServers: { 'claude-fs': { command: 'npx', args: ['-y', '@mcp/filesystem', ws] } },
   }));
-
-  // 3. Cursor (global + workspace)
   mkdirSync(join(home, '.cursor'), { recursive: true });
-  writeFileSync(join(home, '.cursor', 'mcp.json'), JSON.stringify({
-    mcpServers: { 'cursor-docs': { url: 'https://docs.cursor.example/mcp' } },
-  }));
-
-  // 4. VS Code (<ws>/.vscode/mcp.json using `servers` key)
+  writeFileSync(join(home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { 'cursor-docs': { url: 'https://docs.cursor.example/mcp' } } }));
   mkdirSync(join(ws, '.vscode'), { recursive: true });
   writeFileSync(join(ws, '.vscode', 'mcp.json'), JSON.stringify({
-    servers: {
-      'vscode-sse': { type: 'sse', url: 'https://vscode.example/sse', headers: { Authorization: 'Bearer tok_abc123' } },
-    },
+    servers: { 'vscode-sse': { type: 'sse', url: 'https://vscode.example/sse', headers: { Authorization: 'Bearer tok_abc123' } } },
   }));
-
-  // 5. Codex (.codex/config.toml & .codex/config.json)
   mkdirSync(join(home, '.codex'), { recursive: true });
-  writeFileSync(join(home, '.codex', 'config.toml'), [
-    '[mcp_servers.codex-toml]',
-    'command = "uvx"',
-    'args = ["mcp-server-sqlite", "--db", "test.db"]',
-    '',
-    '[mcp_servers.codex-toml.env]',
-    'OPENAI_API_KEY = "sk-test-secret-999"',
-    '',
-  ].join('\n'));
-  writeFileSync(join(home, '.codex', 'config.json'), JSON.stringify({
-    mcpServers: { 'codex-json': { command: 'python', args: ['-m', 'mcp_tool'] } },
-  }));
+  writeFileSync(join(home, '.codex', 'config.toml'), '[mcp_servers.codex-toml]\ncommand = "uvx"\nargs = ["mcp-server-sqlite", "--db", "test.db"]\n\n[mcp_servers.codex-toml.env]\nOPENAI_API_KEY = "sk-test-secret-999"\n');
+  writeFileSync(join(home, '.codex', 'config.json'), JSON.stringify({ mcpServers: { 'codex-json': { command: 'python', args: ['-m', 'mcp_tool'] } } }));
 }
 
 describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard', () => {
@@ -145,11 +113,10 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
     assert.equal(vscode[0]!.hasInlineSecrets, false);
   });
 
-  it('4. importSelectedMcpServers writes only selected servers into ~/.matrix/mcp.json', () => {
+  it('4. importSelectedMcpServers writes only selected servers and lets selectedIds override selected:false with dedupe', () => {
     const root = mkdtempSync(join(tmpdir(), 'matrix-p2-t4-'));
     const home = join(root, 'home'), ws = join(root, 'ws');
-    mkdirSync(home, { recursive: true });
-    mkdirSync(ws, { recursive: true });
+    mkdirSync(home, { recursive: true }); mkdirSync(ws, { recursive: true });
     const mcpGlobalPath = join(home, '.matrix', 'mcp.json');
     setupMockHosts(home, ws);
 
@@ -167,13 +134,17 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
       const disk = JSON.parse(readFileSync(mcpGlobalPath, 'utf8')) as { mcpServers: Record<string, unknown> };
       assert.deepEqual(Object.keys(disk.mcpServers).sort(), ['ag-memory', 'codex-json']);
       assert.deepEqual(reg.listCatalog().map((s) => s.serverId).sort(), ['ag-memory', 'codex-json']);
-    } finally {
-      reg.dispose();
-      safeRm(root);
-    }
+
+      const reScanned = scanImportSources({ homeDir: home, workspaceDir: ws }, reg);
+      const agExisting = reScanned.find((c) => c.serverId === 'ag-memory');
+      assert.equal(agExisting?.alreadyConfigured, true);
+      assert.equal(agExisting?.selected, false);
+      const overrideRes = importSelectedMcpServers(reg, [agExisting!, agExisting!], { scope: 'global', selectedIds: ['ag-memory'] });
+      assert.deepEqual(overrideRes.importedIds, ['ag-memory']);
+    } finally { reg.dispose(); safeRm(root); }
   });
 
-  it('5. exposes mcp:scanImportSources, mcp:parseImportJson, and mcp:importServers IPC channels & preload allowlist', async () => {
+  it('5. strips plaintext env/headers from mcp:scanImportSources and recovers them server-side in mcp:importServers', async () => {
     for (const ch of ['mcp:scanImportSources', 'mcp:parseImportJson', 'mcp:importServers'] as const) {
       assert.equal(ALLOWED_DESKTOP_IPC_CHANNELS.has(ch), true, `${ch} allowlisted`);
     }
@@ -181,16 +152,40 @@ describe('Phase 2 Task 1: Matrix-Native MCP Registry & Multi-Host Import Wizard'
     const home = join(root, 'home'), ws = join(root, 'ws');
     mkdirSync(home, { recursive: true }); mkdirSync(ws, { recursive: true });
     setupMockHosts(home, ws);
-    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: join(home, '.matrix', 'mcp.json') });
+    const mcpGlobalPath = join(home, '.matrix', 'mcp.json');
+    const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath });
     try {
+      const rawCand = scanImportSources({ homeDir: home, workspaceDir: ws }).find((c) => c.serverId === 'claude-gh')!;
+      const san = sanitizeImportCandidate(rawCand);
+      assert.equal('env' in san, false);
+      assert.equal('headers' in san, false);
+      assert.deepEqual(san.envKeys, ['GITHUB_TOKEN']);
+      assert.equal(san.hasInlineSecrets, true);
+
       const ipc = createMcpIpcHandlers({ getRuntime: () => ({ hasWorkspace: false, workspaceDir: ws, mcpRegistry: reg } as any) });
       const scanned = await ipc['mcp:scanImportSources'](undefined);
       assert.ok(scanned.candidates.some((c) => c.serverId === 'vscode-sse'));
+      for (const c of scanned.candidates) {
+        assert.equal('env' in c, false);
+        assert.equal('headers' in c, false);
+      }
+      const scannedJson = JSON.stringify(scanned);
+      assert.equal(scannedJson.includes('ghp_secret1234567890'), false);
+      assert.equal(scannedJson.includes('Bearer tok_abc123'), false);
+      assert.equal(scannedJson.includes('sk-test-secret-999'), false);
+
+      const hostImp = await ipc['mcp:importServers']({ scope: 'global', candidates: scanned.candidates, selectedIds: ['claude-gh', 'vscode-sse'] });
+      assert.deepEqual(hostImp.importedIds.sort(), ['claude-gh', 'vscode-sse']);
+      const savedDisk = JSON.parse(readFileSync(mcpGlobalPath, 'utf8')) as { mcpServers: Record<string, { env?: Record<string, string>; headers?: Record<string, string> }> };
+      assert.equal(savedDisk.mcpServers['claude-gh']?.env?.GITHUB_TOKEN, 'ghp_secret1234567890');
+      assert.equal(savedDisk.mcpServers['vscode-sse']?.headers?.Authorization, 'Bearer tok_abc123');
+
       const parsed = await ipc['mcp:parseImportJson']({ rawJson: JSON.stringify({ servers: { 'pasted-1': { url: 'https://pasted.example/mcp' } } }) });
       assert.equal(parsed.candidates[0]?.serverId, 'pasted-1');
       const imp = await ipc['mcp:importServers']({ scope: 'workspace', candidates: parsed.candidates });
       assert.deepEqual(imp.importedIds, ['pasted-1']);
       assert.equal(reg.getServer('pasted-1')?.scope, 'workspace');
+      await assert.rejects(() => ipc['mcp:importServers']({ scope: 'workspace', candidates: null as any }), /candidates/i);
     } finally { reg.dispose(); safeRm(root); }
   });
 });

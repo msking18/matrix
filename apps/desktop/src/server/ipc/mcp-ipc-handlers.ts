@@ -7,7 +7,10 @@ import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { makeMcpToolKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer } from '../customizations/browser-preview.helper.ts';
 import { closeServerInAllPools } from '../customizations/mcp-session-pool.helper.ts';
-import { importSelectedMcpServers, parseRawMcpJson, scanImportSources } from '../customizations/mcp-import-wizard.helper.ts';
+import {
+  importSelectedMcpServers, parseRawMcpJson, sanitizeImportCandidate, scanImportSources,
+  type McpImportCandidate, type SanitizedMcpImportCandidate,
+} from '../customizations/mcp-import-wizard.helper.ts';
 
 /** MCP IPC channels exposed by {@link createMcpIpcHandlers}. */
 export type McpIpcChannels =
@@ -21,6 +24,24 @@ type McpTypedHandlers = {
 };
 
 const getWs = (rt: WorkspaceRuntime): WorkspaceSettings | undefined => (rt.hasWorkspace ? rt.workspaceSettingsStore.getSettings() : undefined);
+
+function resolveHostCandidates(
+  rt: WorkspaceRuntime,
+  candidates: readonly (McpImportCandidate | SanitizedMcpImportCandidate)[],
+): McpImportCandidate[] {
+  const needsHost = candidates.some((c) => c && c.source !== 'raw-json' && (!('env' in c && c.env) || !('headers' in c && c.headers)));
+  const hostList = needsHost
+    ? scanImportSources({ homeDir: rt.mcpRegistry.getHomeDir(), workspaceDir: rt.workspaceDir || undefined }, rt.mcpRegistry)
+    : [];
+  return candidates.map((c) => {
+    if (!c || c.source === 'raw-json') return c as McpImportCandidate;
+    const host = hostList.find((h) => h.source === c.source && h.serverId === c.serverId && (!c.configPath || h.configPath === c.configPath))
+      ?? hostList.find((h) => h.source === c.source && h.serverId === c.serverId);
+    if (!host) return c as McpImportCandidate;
+    const rec = c as Partial<McpImportCandidate>;
+    return { ...host, ...c, env: rec.env ?? host.env, headers: rec.headers ?? host.headers };
+  });
+}
 
 /** Builds typed IPC handlers for all `mcp:*` control-plane channels. */
 export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime }): McpTypedHandlers {
@@ -103,7 +124,7 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime 
     'mcp:scanImportSources': async (req) => {
       const rt = getRuntime();
       const all = scanImportSources({ homeDir: rt.mcpRegistry.getHomeDir(), workspaceDir: rt.workspaceDir || undefined }, rt.mcpRegistry);
-      return { candidates: req?.includeDisabled ? all : all.filter((c) => c.enabled !== false) };
+      return { candidates: (req?.includeDisabled ? all : all.filter((c) => c.enabled !== false)).map(sanitizeImportCandidate) };
     },
     'mcp:parseImportJson': async (req) => {
       const rt = getRuntime();
@@ -111,7 +132,9 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime 
     },
     'mcp:importServers': async (req) => {
       const rt = getRuntime();
-      return importSelectedMcpServers(rt.mcpRegistry, req.candidates, { scope: req.scope, selectedIds: req.selectedIds });
+      if (!Array.isArray(req?.candidates)) throw new Error('Invalid MCP import request: "candidates" must be an array.');
+      const resolved = resolveHostCandidates(rt, req.candidates);
+      return importSelectedMcpServers(rt.mcpRegistry, resolved, { scope: req.scope, selectedIds: req.selectedIds });
     },
     'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
     'browser:refreshFrame': async (req) => {

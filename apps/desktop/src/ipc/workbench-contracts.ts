@@ -21,7 +21,7 @@ import type { RulesSubagentIpcChannelMap } from './rules-subagent-contracts.ts';
 import type { WorkspaceSettingsIpcChannelMap } from './workspace-settings-contracts.ts';
 import type { PoolWorktreeIpcChannelMap } from './pool-worktree-contracts.ts';
 import type { ExternalConversationSummary } from '../server/importers/importer-types.ts';
-import type { McpImportCandidate, McpImportResult } from '../server/customizations/mcp-import-wizard.helper.ts';
+import type { McpImportCandidate, McpImportResult, SanitizedMcpImportCandidate } from '../server/customizations/mcp-import-wizard.helper.ts';
 
 export type * from './harness-contracts.ts';
 export type * from './settings-archive-contracts.ts';
@@ -136,9 +136,9 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'mcp:callTool': { req: { serverId: string; toolName: string; arguments?: Record<string, unknown>; reapprove?: boolean; timeoutMs?: number }; res: { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string } };
   'mcp:readResource': { req: { serverId: string; uri: string; timeoutMs?: number }; res: { ok: boolean; contents: unknown; text: string; error?: string } };
   'mcp:getPrompt': { req: { serverId: string; name: string; arguments?: Record<string, string>; timeoutMs?: number }; res: { ok: boolean; description?: string; messages: unknown; text: string; error?: string } };
-  'mcp:scanImportSources': { req: { includeDisabled?: boolean } | undefined; res: { candidates: McpImportCandidate[] } };
+  'mcp:scanImportSources': { req: { includeDisabled?: boolean } | undefined; res: { candidates: SanitizedMcpImportCandidate[] } };
   'mcp:parseImportJson': { req: { rawJson: string }; res: { candidates: McpImportCandidate[] } };
-  'mcp:importServers': { req: { scope: 'global' | 'workspace'; candidates: McpImportCandidate[]; selectedIds?: string[] }; res: McpImportResult };
+  'mcp:importServers': { req: { scope: 'global' | 'workspace'; candidates: Array<McpImportCandidate | SanitizedMcpImportCandidate>; selectedIds?: string[] }; res: McpImportResult };
   'browser:getState': { req: undefined; res: Record<string, unknown> };
   'browser:refreshFrame': { req: { serverId?: string } | undefined; res: Record<string, unknown> };
   'browser:setHeadless': { req: { headless: boolean; serverId?: string }; res: Record<string, unknown> };

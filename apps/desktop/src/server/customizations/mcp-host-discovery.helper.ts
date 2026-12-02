@@ -151,7 +151,9 @@ export function discoverImportHostConfigs(opts?: HostImportDiscoveryOptions): Di
   loadJsonServers('antigravity', join(geminiDir, 'antigravity', 'mcp_config.json'), out);
   for (const pRoot of [join(geminiDir, 'config', 'plugins'), join(geminiDir, 'antigravity', 'plugins')]) {
     if (!existsSync(pRoot)) continue;
-    for (const d of readdirSync(pRoot, { withFileTypes: true })) if (d.isDirectory()) loadJsonServers('antigravity', join(pRoot, d.name, 'mcp_config.json'), out, d.name);
+    try {
+      for (const d of readdirSync(pRoot, { withFileTypes: true })) if (d.isDirectory()) loadJsonServers('antigravity', join(pRoot, d.name, 'mcp_config.json'), out, d.name);
+    } catch { /* ignore unreadable plugin root */ }
   }
   attachAntigravityCache(geminiDir, out);
 

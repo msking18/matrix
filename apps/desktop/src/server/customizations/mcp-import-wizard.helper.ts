@@ -36,11 +36,19 @@ export interface McpImportCandidate {
   selected?: boolean;
 }
 
+export type SanitizedMcpImportCandidate = Omit<McpImportCandidate, 'env' | 'headers'>;
+
 export interface McpImportResult {
   scope: McpRegistryScope;
   importedIds: string[];
   skippedIds: string[];
   servers: McpServerCatalogItem[];
+}
+
+/** Strips plaintext `env` and `headers` secret maps before sending candidates over IPC. */
+export function sanitizeImportCandidate(c: McpImportCandidate): SanitizedMcpImportCandidate {
+  const { env: _env, headers: _headers, ...rest } = c;
+  return rest;
 }
 
 const VAULT_OR_ENV_REF_RE = /^\$\{[^}]+\}$/;
@@ -160,36 +168,24 @@ export function importSelectedMcpServers(
 ): McpImportResult {
   const scope = assertScope(opts.scope);
   const selectedSet = opts.selectedIds ? new Set(opts.selectedIds) : null;
-  const importedIds: string[] = [];
-  const skippedIds: string[] = [];
-  const servers: McpServerCatalogItem[] = [];
+  const importedSet = new Set<string>(), skippedIds: string[] = [], servers: McpServerCatalogItem[] = [];
   for (const c of candidates) {
-    const isChosen = c.selected !== false && (!selectedSet || selectedSet.has(c.serverId));
+    const isChosen = selectedSet ? selectedSet.has(c.serverId) : c.selected !== false;
     if (!isChosen) { skippedIds.push(c.serverId); continue; }
     const saved = registry.upsertServer({
-      scope,
-      serverId: c.serverId,
-      transport: c.transport,
-      mode: c.mode ?? 'lazy',
-      enabled: c.enabled ?? true,
-      ...(c.command ? { command: c.command } : {}),
-      ...(c.args?.length ? { args: c.args } : {}),
-      ...(c.env ? { env: c.env } : {}),
-      ...(c.envKeys?.length ? { envKeys: c.envKeys } : {}),
-      ...(c.url ? { url: c.url } : {}),
-      ...(c.headers ? { headers: c.headers } : {}),
+      scope, serverId: c.serverId, transport: c.transport, mode: c.mode ?? 'lazy', enabled: c.enabled ?? true,
+      ...(c.command ? { command: c.command } : {}), ...(c.args?.length ? { args: c.args } : {}),
+      ...(c.env ? { env: c.env } : {}), ...(c.envKeys?.length ? { envKeys: c.envKeys } : {}),
+      ...(c.url ? { url: c.url } : {}), ...(c.headers ? { headers: c.headers } : {}),
       ...(c.manualTools?.length ? {
         manualTools: c.manualTools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          parametersSchema: t.parametersSchema,
-          ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
-          ...(t.annotations ? { annotations: t.annotations } : {}),
+          name: t.name, description: t.description, parametersSchema: t.parametersSchema,
+          ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}), ...(t.annotations ? { annotations: t.annotations } : {}),
         })),
       } : {}),
     });
-    importedIds.push(saved.serverId);
+    importedSet.add(saved.serverId);
     servers.push(saved);
   }
-  return { scope, importedIds, skippedIds, servers };
+  return { scope, importedIds: [...importedSet], skippedIds, servers };
 }
