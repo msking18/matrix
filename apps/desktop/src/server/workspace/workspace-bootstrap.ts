@@ -3,14 +3,13 @@
  * probe setup, runtime pool, event bus, and `DesktopIpcRouter` assembly (`F-11`).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { ApiKeysRepository, MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
 import type { DlpSecretFirewall, VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
-import { AgMemorySqliteReader, compileCognitiveHandoff, resolveAgMemoryStorePath, formatHandoffMarkdown } from '../../../../../packages/memory-bridge/src/index.ts';
 import { DesktopIpcRouter } from '../../main/ipc-router.ts';
 import type { HardwareDashboardPayload } from '../../ipc/ipc-contracts.ts';
-import { buildReactFlowGraph } from '../../features/dag/dag-node-builders.ts';
 import type { RepositoryProvenanceTreemap } from '../../features/provenance/provenance-treemap.vm.ts';
+import { createBootstrapDagController } from './bootstrap-dag.helper.ts';
 import { openGlobalRegistry } from './bootstrap-helpers.ts';
 import { liveProxy, syncPooledWorkspace, toWorkspaceRunnerView } from './bootstrap-pool.helper.ts';
 import {
@@ -48,7 +47,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; approvalBroker: ToolApprovalBroker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -134,37 +133,12 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       enclave: liveProxy<VaultEnclave>(() => resolveRuntime().enclave),
       dlpFirewall: liveProxy<DlpSecretFirewall>(() => resolveRuntime().dlpFirewall),
       keyStore: { upsertKey: (r) => resolveRuntime().keysRepo.upsertKey(r), listKeys: () => resolveRuntime().keysRepo.listKeys() },
-      dagController: {
-        getGraph: async (filter, workspaceId) => {
-          const rt = resolveRuntime(workspaceId);
-          if (!rt.hasWorkspace) return { projectId: '', nodes: [], edges: [] };
-          const snap = rt.dagRepo.getWorkspaceGraph(rt.projectId);
-          const memAdrs = rt.scanner.readMemoryAndDeadEnds().architectureNodes.slice(0, 8).map((m) => ({ id: m.id, title: m.title, slug: m.slug ?? m.id }));
-          const hiddenSubIds = new Set(snap.nodes.filter((n) => n.id.startsWith('sub-') && n.status !== 'RUNNING').map((n) => n.id));
-          const visNodes = hiddenSubIds.size ? snap.nodes.filter((n) => !hiddenSubIds.has(n.id)) : snap.nodes;
-          const visEdges = hiddenSubIds.size ? snap.edges.filter((e) => !hiddenSubIds.has(e.sourceNodeId) && !hiddenSubIds.has(e.targetNodeId)) : snap.edges;
-          const graph = buildReactFlowGraph({ projectId: rt.projectId, nodes: visNodes, edges: visEdges, usageRows: rt.usageRepo.listUsageByProject(rt.projectId), memoryAdrNodes: memAdrs });
-          return rt.projectGraph.enrichFlowGraph(filter ? rt.dagActions.filterGraphForViewport(graph, filter) : graph);
-        },
-        hotSwapNodeModel: async (req) => {
-          const rt = resolveRuntime(req.workspaceId), snap = rt.dagRepo.getWorkspaceGraph(rt.projectId), src = snap.nodes.find((n) => n.id === req.sourceNodeId);
-          const dirtyFiles = rt.provRepo.listProjectSpans(rt.projectId).filter((s) => s.status === 'DIRTY').map((s) => s.filePath);
-          const reader = new AgMemorySqliteReader(resolveAgMemoryStorePath(rt.workspaceDir, options.agMemoryDataDir) ?? join(rt.workspaceDir, '.ag-memory-mcp', 'memory.db'));
-          const mem = (() => { try { return { architectureNodes: reader.getHydratedStatus(rt.workspaceDir).architectureNodes, ...reader.getFileMemories(dirtyFiles) }; } finally { reader.close(); } })();
-          const handoffMarkdown = formatHandoffMarkdown(compileCognitiveHandoff({ activeGoal: src?.title ?? rt.workspaceDir, previousModelId: src?.activeModelId ?? 'unknown', nextModelId: req.nextModelId, handoffReason: req.reason, dirtyFiles, architectureNodes: mem.architectureNodes, fileMemories: mem.nodes, deadEnds: mem.deadEnds, nextMicroTask: req.nextMicroTask }));
-          const res = await rt.dagActions.hotSwapNodeModel({ projectId: rt.projectId, sourceNodeId: req.sourceNodeId, nextProvider: req.nextProvider, nextModelId: req.nextModelId, nextApiKeyId: req.nextApiKeyId, reason: req.reason, handoffMarkdown });
-          return { newNodeId: res.newNodeId, handoffMarkdown };
-        },
-        forkArena: async (req) => {
-          const rt = resolveRuntime(req.workspaceId);
-          return { forkedNodeIds: (await rt.dagActions.forkWorktreeArena({ projectId: rt.projectId, parentNodeId: req.parentNodeId, contenders: req.contenders })).forkedNodeIds };
-        },
-      },
+      dagController: createBootstrapDagController(resolveRuntime, options.agMemoryDataDir),
       getFinOpsSummary: createFinOpsSummaryHandler(resolveRuntime, globalRegistry, () => pool.listOpen().map((w) => pool.get(w.workspaceId)).filter((r): r is WorkspaceRuntime => Boolean(r))),
       getHardwareTelemetry: sampleHardware,
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),
       workbench: createWorkbenchIpcHandlers({
-        getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, taskMutationTracker, turnRunner,
+        getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, taskMutationTracker, eventBus, turnRunner,
         pool, worktreeService, syncOpenedWorkspace, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
       }),
     });
@@ -174,7 +148,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, approvalBroker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
         try { turnRunner.abortAll(); } finally {
           try { pool.closeAll(); } finally {

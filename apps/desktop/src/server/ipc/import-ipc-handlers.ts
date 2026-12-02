@@ -58,7 +58,7 @@ export function createImportIpcHandlers(deps: ImportIpcHandlerDeps): TypedImport
     'conversation:forkNode': async (req) => {
       const rt = getRuntime();
       if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
-      return rt.projectGraph.forkConversationNode(
+      const forked = rt.projectGraph.forkConversationNode(
         rt.dagRepo,
         rt.projectId,
         req.sourceNodeId,
@@ -69,6 +69,12 @@ export function createImportIpcHandlers(deps: ImportIpcHandlerDeps): TypedImport
           turnsRepo: rt.turnsRepo,
         },
       );
+      rt.tasksRepo.cloneIncompleteTasksForBranch({
+        projectId: rt.projectId,
+        sourceNodeId: req.sourceNodeId,
+        targetNodeId: forked.node.id,
+      });
+      return forked;
     },
   };
 }

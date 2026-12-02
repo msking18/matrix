@@ -11,8 +11,10 @@ import type { ProviderId } from '../../../../../packages/shared-types/src/index.
 import type {
   PersistedNodeTurn, PersistedTurnEvent, TurnAttachmentMeta, TurnEventKind, TurnsRepository,
 } from '../../../../../packages/storage/src/repositories/turns.repo.ts';
+import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/repositories/workspace-tasks.repo.ts';
 import type { PromoteProjectInput, PromoteProjectResult, TurnStreamEvent } from '../../ipc/harness-contracts.ts';
 import type { ImpromptuStore } from './impromptu-store.ts';
+import type { ImpromptuTaskStatus } from './impromptu-tasks-store.ts';
 
 /** Dependency injection contract for {@link promoteImpromptuToProject}. */
 export interface PromoteDeps {
@@ -24,8 +26,11 @@ export interface PromoteDeps {
     projectId: string;
     createRootNode: (title: string, prov: ProviderId, modelId: string) => { nodeId: string };
     turnsRepo: TurnsRepository;
+    tasksRepo?: WorkspaceTasksRepository;
   }>;
 }
+
+const TERMINAL_IMPROMPTU_TASK_STATUSES = new Set<ImpromptuTaskStatus>(['completed', 'skipped', 'failed']);
 
 const NATIVE_EVENT_KINDS = new Set<TurnEventKind>([
   'thought_delta', 'tool_start', 'tool_diff', 'tool_result', 'assistant_delta', 'status',
@@ -128,6 +133,24 @@ export async function promoteImpromptuToProject(
   }));
 
   bound.turnsRepo.insertBatch(migratedTurns);
+  const incompleteTasks = deps.store.tasks.list(conversation.id).filter((t) => !TERMINAL_IMPROMPTU_TASK_STATUSES.has(t.status));
+  if (bound.tasksRepo && incompleteTasks.length > 0) {
+    incompleteTasks.forEach((t, idx) => {
+      bound.tasksRepo!.createTask({
+        projectId: bound.projectId,
+        nodeId,
+        title: t.title,
+        description: t.description,
+        status: t.status === 'in_progress' ? 'pending' : t.status,
+        ownerKind: 'node',
+        ownerId: nodeId,
+        sortOrder: idx,
+        resultSummary: t.resultSummary,
+        sourceKind: 'impromptu_promote',
+        sourceId: t.id,
+      });
+    });
+  }
   deps.store.markPromoted(conversation.id, targetDir, nodeId);
 
   return {
