@@ -53,3 +53,17 @@ export {
   type RevertableTurnRecord,
   type TurnRevertSummary,
 } from './repositories/turns-revert.helper.ts';
+export { WorkspaceTasksRepository } from './repositories/workspace-tasks.repo.ts';
+export {
+  computeTaskReadiness,
+  detectDependencyCycle,
+  remapClonedTasks,
+  TERMINAL_TASK_STATUSES,
+  type CreateTaskInput,
+  type ListTasksFilter,
+  type SetTaskItemInput,
+  type TaskOwnerKind,
+  type TaskPatchInput,
+  type TaskStatus,
+  type WorkspaceTaskRecord,
+} from './repositories/workspace-tasks-graph.helper.ts';
