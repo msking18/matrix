@@ -8,6 +8,7 @@ import { runColumnMigrations } from './column-migrations.helper.ts';
 import { migrateToSchemaV2 } from './schema-v2-migration.helper.ts';
 import { TURNS_DDL } from './turns-ddl.ts';
 import { TASKS_DDL } from './tasks-ddl.ts';
+import { SWARM_DDL } from './swarm-ddl.ts';
 
 const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -101,6 +102,7 @@ export function applyMigrations(db: MatrixDatabase): void {
     db.raw.exec(SCHEMA_DDL);
     db.raw.exec(TURNS_DDL);
     db.raw.exec(TASKS_DDL);
+    db.raw.exec(SWARM_DDL);
   });
   migrateToSchemaV2(db);
   runColumnMigrations(db);

@@ -67,3 +67,19 @@ export {
   type TaskStatus,
   type WorkspaceTaskRecord,
 } from './repositories/workspace-tasks-graph.helper.ts';
+export { SwarmRepository } from './repositories/swarm.repo.ts';
+export {
+  type AgentArtifactKind,
+  type AgentArtifactRecord,
+  type AgentMessageKind,
+  type AgentMessageRecord,
+  type CreateAgentArtifactInput,
+  type CreateAgentMessageInput,
+  type CreateSwarmSessionInput,
+  type CreateSwarmWorkerInput,
+  type SwarmIsolationMode,
+  type SwarmSessionRecord,
+  type SwarmStatus,
+  type SwarmWorkerRecord,
+  type SwarmWorkerStatus,
+} from './repositories/swarm-types.ts';
