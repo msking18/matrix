@@ -27,7 +27,7 @@ export interface PluginsIpcChannelMap {
   };
   'plugins:disable': { req: { pluginKey: string; workspaceId?: string }; res: { plugin: InstalledPluginRecord } };
   'plugins:uninstall': { req: { pluginKey: string; workspaceId?: string }; res: { removed: boolean } };
-  'plugins:importLegacy': { req: { candidateIds?: string[] } | undefined; res: { imported: LegacyPluginImportItem[] } };
+  'plugins:importLegacy': { req: { candidateIds?: string[]; importMcp?: boolean } | undefined; res: { imported: LegacyPluginImportItem[]; mcpImportedCount?: number } };
   'plugins:scanExternal': { req: undefined; res: { candidates: ExternalPluginCandidate[] } };
   'plugins:listPanels': { req: { workspaceId?: string } | undefined; res: { panels: PluginPanelView[] } };
 }

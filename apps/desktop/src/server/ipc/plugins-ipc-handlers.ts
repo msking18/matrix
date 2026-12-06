@@ -1,9 +1,13 @@
 /**
  * @fileoverview IPC handlers for `plugins:*` lifecycle, permission approval, legacy import, and UI panels.
  */
+import { readFileSync } from 'node:fs';
 import type { PluginsIpcChannelMap } from '../../ipc/plugins-contracts.ts';
+import { importSelectedMcpServers, parseRawMcpJson } from '../customizations/mcp-import-wizard.helper.ts';
+import { sealImportCandidateSecrets } from '../customizations/mcp-vault-secrets.helper.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import type { PluginProcessHost } from '../plugins/plugin-process-host.ts';
+import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 
 type PluginChannels = keyof PluginsIpcChannelMap;
@@ -16,6 +20,7 @@ export function createPluginsIpcHandlers(deps: {
   getRuntime: (workspaceId?: string) => WorkspaceRuntime;
   pluginManager: PluginManagerService;
   pluginHost?: PluginProcessHost;
+  globalRegistry?: GlobalRegistryService;
 }): TypedPluginHandlers {
   const wsDirFor = (wsId?: string) => {
     try {
@@ -62,7 +67,25 @@ export function createPluginsIpcHandlers(deps: {
     },
 
     'plugins:scanExternal': async () => ({ candidates: deps.pluginManager.scanExternalPlugins() }),
-    'plugins:importLegacy': async (req) => deps.pluginManager.importLegacyPlugins(req?.candidateIds),
+    'plugins:importLegacy': async (req) => {
+      const res = deps.pluginManager.importLegacyPlugins(req?.candidateIds);
+      let mcpImportedCount = 0;
+      if (req?.importMcp !== false) {
+        const rt = deps.getRuntime();
+        const vault = deps.globalRegistry?.vault ?? rt.mcpRegistry.getVaultStore();
+        for (const item of res.imported) {
+          if (!item.mcpConfigPath) continue;
+          try {
+            const rawJson = readFileSync(item.mcpConfigPath, 'utf8');
+            const parsed = parseRawMcpJson(rawJson, { existingIds: rt.mcpRegistry.listCatalog().map((s) => s.serverId) });
+            const ready = vault ? await sealImportCandidateSecrets(parsed, { vaultSecrets: vault.secrets, dlpFirewall: vault.dlpFirewall }) : parsed;
+            const mcpRes = importSelectedMcpServers(rt.mcpRegistry, ready, { scope: 'global' });
+            mcpImportedCount += mcpRes.imported.length;
+          } catch { /* non-fatal companion MCP import error */ }
+        }
+      }
+      return { ...res, mcpImportedCount };
+    },
 
     'plugins:listPanels': async (req) => {
       const c = deps.pluginManager.collectTier1Contributions(wsDirFor(req?.workspaceId));

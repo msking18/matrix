@@ -28,22 +28,28 @@ function renderImportWizard(host, pane, ctx) {
       chk.addEventListener('change', () => (chk.checked ? selected.add(c.candidateId) : selected.delete(c.candidateId)));
       const info = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
       info.append(
-        el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)`, null, { fontSize: '12px', color: 'var(--text-primary, #f1f5f9)' }),
+        el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)${c.mcpCount ? `, ${c.mcpCount} MCP (${c.mcpServerNames.join(', ')})` : ''}`, null, { fontSize: '12px', color: 'var(--text-primary, #f1f5f9)' }),
         el('span', '', c.description, null, TEXT_SUB),
       );
       if (c.skippedWarnings?.length) info.append(el('span', 'mono', `Skipped: ${c.skippedWarnings.join('; ')}`, null, { fontSize: '11px', color: '#fbbf24' }));
       row.append(chk, info);
       box.append(row);
     }
+    const mcpOpt = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer', ...TEXT_SUB });
+    const mcpChk = el('input', '', null, { type: 'checkbox', checked: true });
+    mcpOpt.append(mcpChk, el('span', '', 'Also import companion MCP servers (.mcp.json, secrets sealed in Vault)'));
     const goBtn = el('button', 'btn btn-sm btn-primary', 'Import Selected Plugins', { type: 'button' }, { alignSelf: 'flex-start' });
     goBtn.addEventListener('click', async () => {
-      const imp = await ctx.invokeIpc('plugins:importLegacy', { candidateIds: [...selected] });
+      const imp = await ctx.invokeIpc('plugins:importLegacy', { candidateIds: [...selected], importMcp: mcpChk.checked });
       const items = imp?.imported || [];
+      const mcpCnt = imp?.mcpImportedCount || 0;
       const warns = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
-      ctx?.showToast?.(warns.length ? `Imported ${items.length}. Skipped: ${warns.join(' | ')}` : `Imported ${items.length} plugin(s)`, warns.length ? 'warn' : undefined);
+      if (ctx?.state) { ctx.state.customizations = null; ctx.state.mcpServers = null; }
+      const base = `Imported ${items.length} plugin(s)${mcpCnt ? ` & ${mcpCnt} MCP server(s)` : ''}`;
+      ctx?.showToast?.(warns.length ? `${base}. Skipped: ${warns.join(' | ')}` : base, warns.length ? 'warn' : undefined);
       await renderPluginsTab(pane, ctx);
     });
-    box.append(goBtn);
+    box.append(mcpOpt, goBtn);
     host.replaceChildren(box);
   }).catch((err) => {
     const msg = err instanceof Error ? err.message : String(err);

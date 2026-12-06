@@ -74,7 +74,7 @@ export function createWorkbenchIpcHandlers(
     ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...createSwarmIpcHandlers({ getRuntime, globalRegistry }),
     ...createApiIpcHandlers({ globalRegistry }),
-    ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost }) : ({} as Record<string, never>)),
+    ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost, globalRegistry }) : ({} as Record<string, never>)),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
       : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),

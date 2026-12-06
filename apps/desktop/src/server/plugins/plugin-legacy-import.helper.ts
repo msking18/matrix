@@ -16,6 +16,8 @@ export interface ExternalPluginCandidate {
   sourceDir: string;
   skillsCount: number;
   rulesCount: number;
+  mcpCount: number;
+  mcpServerNames: string[];
   skippedWarnings: string[];
 }
 
@@ -25,6 +27,9 @@ export interface LegacyPluginImportItem {
   installDir: string;
   skillsCount: number;
   rulesCount: number;
+  mcpCount: number;
+  mcpServerNames: string[];
+  mcpConfigPath: string | null;
   skippedWarnings: string[];
 }
 
@@ -53,10 +58,16 @@ function collectSkillsAndRules(srcDir: string) {
   if (existsSync(join(srcDir, 'hooks', 'hooks.json')) || existsSync(join(srcDir, 'hooks.json'))) {
     skippedWarnings.push('hooks.json not imported (requires Tier 2 JS/TS adapter)');
   }
-  if (existsSync(join(srcDir, '.mcp.json')) || existsSync(join(srcDir, 'mcp.json'))) {
-    skippedWarnings.push('.mcp.json not imported (use MCP Import Wizard)');
+  const mcpPath = existsSync(join(srcDir, '.mcp.json')) ? join(srcDir, '.mcp.json') : (existsSync(join(srcDir, 'mcp.json')) ? join(srcDir, 'mcp.json') : null);
+  let mcpServerNames: string[] = [];
+  if (mcpPath) {
+    try {
+      const raw = JSON.parse(readFileSync(mcpPath, 'utf8')) as { mcpServers?: Record<string, unknown> } & Record<string, unknown>;
+      const rec = raw.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
+      mcpServerNames = Object.keys(rec).filter((k) => k !== 'mcpServers' && typeof rec[k] === 'object' && rec[k] !== null);
+    } catch { /* ignore malformed .mcp.json */ }
   }
-  return { skills, rules, skippedWarnings };
+  return { skills, rules, mcpPath, mcpServerNames, skippedWarnings };
 }
 
 function extractPluginDescription(srcDir: string, skills: string[], host: ExternalPluginHost): string {
@@ -96,8 +107,8 @@ export function scanExternalHarnessPlugins(homeDir: string): ExternalPluginCandi
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isFile()) continue;
       const srcDir = join(dir, entry.name);
-      const { skills, rules, skippedWarnings } = collectSkillsAndRules(srcDir);
-      if (skills.length === 0 && rules.length === 0) continue;
+      const { skills, rules, mcpServerNames, skippedWarnings } = collectSkillsAndRules(srcDir);
+      if (skills.length === 0 && rules.length === 0 && mcpServerNames.length === 0) continue;
       const safeName = entry.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
       const description = extractPluginDescription(srcDir, skills, host);
       out.push({
@@ -108,6 +119,8 @@ export function scanExternalHarnessPlugins(homeDir: string): ExternalPluginCandi
         sourceDir: srcDir,
         skillsCount: skills.length,
         rulesCount: rules.length,
+        mcpCount: mcpServerNames.length,
+        mcpServerNames,
         skippedWarnings,
       });
     }
@@ -136,7 +149,7 @@ export function importLegacyAntigravityPlugins(opts: {
     const destDir = join(opts.targetPluginsDir, safeId);
     mkdirSync(destDir, { recursive: true });
 
-    const { skills, rules, skippedWarnings } = collectSkillsAndRules(cand.sourceDir);
+    const { skills, rules, mcpPath, mcpServerNames, skippedWarnings } = collectSkillsAndRules(cand.sourceDir);
     if (existsSync(join(cand.sourceDir, 'skills'))) cpSync(join(cand.sourceDir, 'skills'), join(destDir, 'skills'), { recursive: true });
     else if (existsSync(join(cand.sourceDir, 'SKILL.md'))) cpSync(join(cand.sourceDir, 'SKILL.md'), join(destDir, 'SKILL.md'));
     if (existsSync(join(cand.sourceDir, 'rules'))) cpSync(join(cand.sourceDir, 'rules'), join(destDir, 'rules'), { recursive: true });
@@ -151,7 +164,7 @@ export function importLegacyAntigravityPlugins(opts: {
       contributes: { skills, rules },
     };
     writeFileSync(join(destDir, 'matrix-plugin.json'), JSON.stringify(manifest, null, 2), 'utf8');
-    imported.push({ id: safeId, sourceHost: cand.sourceHost, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length, skippedWarnings });
+    imported.push({ id: safeId, sourceHost: cand.sourceHost, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length, mcpCount: mcpServerNames.length, mcpServerNames, mcpConfigPath: mcpPath, skippedWarnings });
   }
 
   return { imported };
