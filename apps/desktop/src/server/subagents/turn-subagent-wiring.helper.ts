@@ -36,6 +36,9 @@ export interface SubAgentWiringWorkspace {
   artifactStore?: SwarmArtifactStore;
   mailbox?: SwarmIpcMailbox;
   worktreeCoordinator?: SwarmWorktreeCoordinator;
+  swarmArtifactStore?: SwarmArtifactStore;
+  swarmMailbox?: SwarmIpcMailbox;
+  swarmWorktreeCoordinator?: SwarmWorktreeCoordinator;
 }
 
 /** Input parameters for {@link buildSubAgentToolHooks}. */
@@ -68,9 +71,9 @@ export interface BuildSubAgentHooksParams {
 /** Builds `spawnSubagent` and `subagentOps` hooks for `ToolExecContext`. */
 export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<ToolExecContext, 'spawnSubagent' | 'subagentOps'> {
   const { ws, parentTarget, settings, sig, ckptId, batchId, fsWorkingDir, memoryWorkspaceDir, workspaceSettings, authorizeTool, scanner, skillsManager, mcpRegistry, emitProgress, resolveAdapter, executeTool } = params;
-  const artifactStore = ws?.artifactStore ?? params.artifactStore;
-  const mailbox = ws?.mailbox ?? params.mailbox;
-  const worktreeCoordinator = ws?.worktreeCoordinator ?? params.worktreeCoordinator;
+  const artifactStore = ws?.artifactStore ?? ws?.swarmArtifactStore ?? params.artifactStore;
+  const mailbox = ws?.mailbox ?? ws?.swarmMailbox ?? params.mailbox;
+  const worktreeCoordinator = ws?.worktreeCoordinator ?? ws?.swarmWorktreeCoordinator ?? params.worktreeCoordinator;
   const rt: SubAgentDelegationParams['rt'] = ws ? {
     workspaceDir: fsWorkingDir ?? ws.workspaceDir, memoryWorkspaceDir: memoryWorkspaceDir ?? ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
     dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService,

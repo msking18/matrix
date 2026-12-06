@@ -29,40 +29,37 @@ import { syncLegacyFeatureGroups } from '../project/legacy-feature-groups.helper
 import { resolveWorkspaceProjectId, seedWorkspaceIfEmpty } from './workspace-seed.ts';
 import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import {
+  createWorkspaceSwarmServices, type SwarmArtifactStore, type SwarmIpcMailbox,
+  type SwarmOrchestrator, type SwarmRepository, type SwarmWorktreeCoordinator, type WorkspaceSwarmServices,
+} from './workspace-swarm.helper.ts';
 
 /** Configuration overrides for constructing a {@link WorkspaceRuntime}. */
 export interface WorkspaceRuntimeOptions {
   workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
-  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
   const raw = explicitDbPath?.trim();
-  if (!raw) return join(targetDir, '.matrix', 'matrix.db');
-  if (raw === ':memory:' || raw.startsWith('file:')) return raw;
-  return resolve(raw);
+  return !raw ? join(targetDir, '.matrix', 'matrix.db') : (raw === ':memory:' || raw.startsWith('file:') ? raw : resolve(raw));
 }
 
 /** Owns the active workspace's SQLite DB, security vault, and per-workspace services. */
 export class WorkspaceRuntime {
   private readonly options: WorkspaceRuntimeOptions;
   private readonly seedDemo: boolean;
-  private closed = true;
-  private _hasWorkspace = false;
-  private ownsEnclave = false;
-  private disposedUnbound = false;
+  private closed = true; private _hasWorkspace = false; private ownsEnclave = false; private disposedUnbound = false;
   private _db: MatrixDatabase | null = null;
-  private _dagRepo: DagRepository | null = null;
-  private _dagLifecycle: DagLifecycleRepository | null = null;
-  private _usageRepo: UsageLedgerRepository | null = null;
-  private _provRepo: ProvenanceRepository | null = null;
+  private _dagRepo: DagRepository | null = null; private _dagLifecycle: DagLifecycleRepository | null = null;
+  private _usageRepo: UsageLedgerRepository | null = null; private _provRepo: ProvenanceRepository | null = null;
   private _turnsRepo: TurnsRepository | null = null; private _tasksRepo: WorkspaceTasksRepository | null = null;
-  private _dagActions: DagActionsController | null = null;
-  private _projectGraph: ProjectGraphService | null = null;
-  private _turnService: TurnExecutionService | null = null;
-  private _automations: AutomationsService | null = null;
+  private _dagActions: DagActionsController | null = null; private _projectGraph: ProjectGraphService | null = null;
+  private _turnService: TurnExecutionService | null = null; private _automations: AutomationsService | null = null;
+  private _swarm: WorkspaceSwarmServices | null = null;
 
   workspaceDir = ''; dbPath = ''; projectId = '';
   enclave!: VaultEnclave; dlpFirewall!: DlpSecretFirewall; keysRepo!: ApiKeysRepository;
@@ -92,6 +89,11 @@ export class WorkspaceRuntime {
   get projectGraph(): ProjectGraphService { return this.req(this._projectGraph); }
   get turnService(): TurnExecutionService { return this.req(this._turnService); }
   get automations(): AutomationsService { return this.req(this._automations); }
+  get swarmRepo(): SwarmRepository { return this.req(this._swarm).swarmRepo; }
+  get swarmArtifactStore(): SwarmArtifactStore { return this.req(this._swarm).swarmArtifactStore; }
+  get swarmMailbox(): SwarmIpcMailbox { return this.req(this._swarm).swarmMailbox; }
+  get swarmWorktreeCoordinator(): SwarmWorktreeCoordinator { return this.req(this._swarm).swarmWorktreeCoordinator; }
+  get swarmOrchestrator(): SwarmOrchestrator { return this.req(this._swarm).swarmOrchestrator; }
 
   /** Returns `true` when demo workspace seeding is explicitly enabled. */
   get isDemoSeeded(): boolean { return this.seedDemo; }
@@ -118,10 +120,11 @@ export class WorkspaceRuntime {
     this.disposedUnbound = true;
     this.subagentManager.abortAll();
     this.backgroundTaskManager.killAll();
+    this._swarm?.swarmOrchestrator.dispose();
     this.mcpRegistry?.dispose();
     try { if (this.ownsEnclave) this.enclave.destroy(); } finally {
       this._db?.close();
-      this._db = null; this._dagRepo = null; this._dagLifecycle = null; this._usageRepo = null; this._provRepo = null;
+      this._db = null; this._dagRepo = null; this._dagLifecycle = null; this._usageRepo = null; this._provRepo = null; this._swarm = null;
       this._turnsRepo = null; this._tasksRepo = null; this._dagActions = null; this._projectGraph = null; this._turnService = null; this._automations = null;
     }
   }
@@ -171,24 +174,17 @@ export class WorkspaceRuntime {
       const projectId = this.seedDemo ? seedWorkspaceIfEmpty(db, enclave, dlpFirewall, keysRepo, dagRepo, usageRepo, provRepo).projectId : resolveWorkspaceProjectId(db);
       this.workspaceSettingsStore.setWorkspaceDir(targetDir);
       const getWsSettings = () => this.workspaceSettingsStore.getSettings();
-      const workspaceService = new WorkspaceService(targetDir, this.options.getGlobalSettings, getWsSettings);
-      const projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
+      const workspaceService = new WorkspaceService(targetDir, this.options.getGlobalSettings, getWsSettings), projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
       const turnService = new TurnExecutionService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, provRepo, keysRepo, turnsRepo, getSettings: () => workspaceService.getSettings(), isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
-      const mcpRegistry = new McpRegistryService(targetDir, {
-        mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId,
-        globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth,
-      });
-      const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir });
-      const rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
+      const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId, globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth });
+      const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir }), rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
       const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });
-
       this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;
-      this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo);
-      this.workspaceService = workspaceService; this._projectGraph = projectGraph; this._turnService = turnService; this._automations = automations;
-      this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
-      this.subagentManager.setWorkspaceDir(targetDir);
-      this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
+      this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo); this.workspaceService = workspaceService; this._projectGraph = projectGraph;
+      this._turnService = turnService; this._automations = automations; this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
+      this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
+      this.subagentManager.setWorkspaceDir(targetDir); this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
     } catch (err) {
       if (!this.closed) this.close(); else db.close();
       throw err;

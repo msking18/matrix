@@ -152,6 +152,7 @@ export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
     targetFiles: { type: 'array', items: { type: 'string' }, description: 'Optional workspace-relative files to focus on.' },
     thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Reasoning depth override for the child agent.' },
     background: { type: 'boolean', description: 'Run in background and return handle immediately; default false awaits completion.' },
+    isolation: { type: 'string', enum: ['shared', 'worktree'], description: 'Workspace isolation mode ("shared" default, or "worktree" for isolated Git branch).' },
   }, ['task']),
   def('check_subagent', 'Check status, edited files, and summary of a specific sub-agent or all sub-agents.', {
     subagentId: { type: 'string', description: 'Optional sub-agent ID to inspect; omit to list all.' },

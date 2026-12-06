@@ -24,6 +24,10 @@ import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.help
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
 import { executeTaskTool, isTaskTool } from './agent-tools-tasks.helper.ts';
+import { executeSwarmTool, isSwarmTool } from './agent-tools-swarm.helper.ts';
+import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
+import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
+import type { SwarmOrchestrator } from '../swarm/swarm-orchestrator.ts';
 import { formatCapabilitiesMcpServers, runCallMcpTool, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
@@ -67,11 +71,14 @@ export interface ToolExecContext {
   signal?: AbortSignal; checkpointedShell?: Set<string>;
   spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   sendAgentMessage?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  swarmOrchestrator?: SwarmOrchestrator; swarmMailbox?: SwarmIpcMailbox; swarmArtifactStore?: SwarmArtifactStore;
+  agentId?: string; agentName?: string; swarmId?: string | null;
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 
 const IMPROMPTU_PROJECT_ONLY = new Set([
   'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent',
+  'spawn_swarm', 'check_swarm', 'cancel_swarm', 'send_agent_message', 'read_artifact', 'read_agent_output', 'resolve_swarm_conflict', 'wait_for_message',
   'start_background_command', 'check_background_task', 'kill_background_task',
   'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end', 'read_parent_context',
 ]);
@@ -97,6 +104,7 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
 
   if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
   if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
+  if (isSwarmTool(call.name)) return scrub({ output: await executeSwarmTool(ctx, call) });
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
   if (call.name === 'load_skill') {
     const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();

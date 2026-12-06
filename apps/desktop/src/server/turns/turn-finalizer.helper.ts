@@ -24,11 +24,13 @@ export const scrubObj = (dlp: DlpSecretFirewall, p: Record<string, unknown>) => 
 const JSON_STATUS_TOOLS = new Set([
   'run_shell', 'start_background_command', 'spawn_subagent', 'cancel_subagent',
   'revert_subagent', 'move_file', 'delete_file', 'save_project_memory', 'record_dead_end',
+  'spawn_swarm', 'cancel_swarm', 'send_agent_message', 'resolve_swarm_conflict',
 ]);
 export const READ_ONLY_TOOLS = new Set([
   'read_file', 'list_files', 'search_files', 'list_capabilities', 'search_memory',
   'get_file_memories', 'check_dead_ends', 'inspect_attachment', 'load_skill',
   'check_background_task', 'check_subagent', 'read_parent_context',
+  'check_swarm', 'read_artifact', 'read_agent_output',
 ]);
 export const isToolOk = (n: string, out: string): boolean => {
   if (!JSON_STATUS_TOOLS.has(n) || !out.startsWith('{')) return true;

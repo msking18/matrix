@@ -70,7 +70,7 @@ export class WorkspaceRuntimePool {
     const runtime = new WorkspaceRuntime({
       ...this.runtimeOptions, workspaceDir: item.workspaceDir, workspaceId: item.workspaceId,
       ...(forcedDbPath ? { dbPath: forcedDbPath } : {}),
-      globalVault: this.globalRegistry.vault,
+      globalVault: this.globalRegistry.vault, eventBus: this.eventBus,
       getGlobalSettings: () => this.globalRegistry.settings.getGlobalSettings(),
     });
     this.entries.set(item.workspaceId, {

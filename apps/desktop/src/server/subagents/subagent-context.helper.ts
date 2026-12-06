@@ -28,7 +28,10 @@ export function setupSubAgentDagAndStore(p: { parentTarget: SubAgentDelegationPa
   return { childNodeId, turnStore, assistantTurnId };
 }
 
-const SUBAGENT_EXCLUDED_TOOLS = new Set(['spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent']);
+const SUBAGENT_EXCLUDED_TOOLS = new Set([
+  'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent',
+  'spawn_swarm', 'check_swarm', 'cancel_swarm', 'resolve_swarm_conflict',
+]);
 const SUBAGENT_MAX_SYS_CHARS = 6000;
 
 function formatSubAgentRules(rules: Array<{ scope: string; sourceName: string; content?: string; preview: string }>, budget: number): string {
@@ -69,6 +72,10 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
     scanner: p.rt?.scanner, skillsManager: p.rt?.skillsManager, mcpRegistry: p.rt?.mcpRegistry, workspaceSettings: p.workspaceSettings,
     authorizeTool: p.authorizeTool, signal: p.signal, tasksRepo: p.rt?.tasksRepo, fileLeaseGuard: p.rt?.fileLeaseGuard,
     isSharedTree: p.rt?.isSharedTree ?? (p.isolation === 'worktree' ? false : true),
+    swarmMailbox: mb as ToolExecContext['swarmMailbox'],
+    swarmArtifactStore: (p.rt as { artifactStore?: ToolExecContext['swarmArtifactStore'] } | null)?.artifactStore,
+    agentId: p.childNodeId ?? p.subId ?? p.subCkptId,
+    agentName: p.childRole,
     sendAgentMessage: mb ? async (args) => {
       const res = mb.send({ projectId: p.parentTarget.projectId || 'default', workspaceId: p.parentTarget.workspaceId, fromAgentId: p.childNodeId ?? p.subId ?? p.subCkptId, fromName: p.childRole, to: String(args.to ?? 'coordinator'), kind: args.kind ?? 'status', summary: String(args.summary ?? ''), artifactIds: Array.isArray(args.artifactIds) ? args.artifactIds.map(String) : [], filePaths: Array.isArray(args.filePaths) ? args.filePaths.map(String) : [] });
       return { ok: res.ok, messageId: res.message?.id };

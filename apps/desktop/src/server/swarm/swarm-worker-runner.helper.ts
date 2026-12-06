@@ -11,21 +11,17 @@ import type {
   ProviderId,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { PROJECT_TOOLS } from '../turns/agent-tools-defs.ts';
+import { SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS as WORKER_SWARM_TOOLS } from '../turns/agent-tools-swarm.helper.ts';
 import type { SwarmIpcEnvelope } from './swarm-ipc-mailbox.ts';
 import type { SwarmToolExecContext, SwarmWorkerRunParams } from './swarm-types.ts';
 
 const VALID_ROLES = new Set<AgentRole>(['planner', 'coder', 'reviewer', 'router', 'cli-passthrough']);
 
+const EXCLUDED_FROM_WORKER = new Set(SWARM_COORDINATOR_TOOLS.map((t) => t.name));
+
 export const SWARM_WORKER_TOOLS: NormalizedToolDefinition[] = [
-  ...PROJECT_TOOLS,
-  {
-    name: 'wait_for_message',
-    description: 'Pause execution cleanly and wait for an incoming IPC or human reply.',
-    parametersSchema: {
-      type: 'object',
-      properties: { reason: { type: 'string', description: 'Reason for waiting.' } },
-    },
-  },
+  ...PROJECT_TOOLS.filter((t) => !EXCLUDED_FROM_WORKER.has(t.name)),
+  ...WORKER_SWARM_TOOLS,
 ];
 
 /** Normalizes arbitrary worker role labels into strict `AgentRole` literals. */
@@ -48,6 +44,11 @@ export function buildWorkerToolContext(params: SwarmWorkerRunParams): SwarmToolE
     provRepo: params.provRepo,
     tasksRepo: params.tasksRepo ?? undefined,
     eventBus: params.eventBus,
+    swarmMailbox: params.mailbox,
+    swarmArtifactStore: params.artifactStore,
+    agentId: params.worker.id,
+    agentName: params.worker.name,
+    swarmId: params.session.id,
     isSharedTree: params.worker.isolationMode === 'shared',
     signal: params.signal,
   };

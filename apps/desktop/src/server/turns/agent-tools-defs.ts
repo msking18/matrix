@@ -12,6 +12,7 @@ import {
   VALID_MEMORY_CATEGORIES,
 } from './agent-tools-schemas.helper.ts';
 import { IMPROMPTU_TASK_TOOLS, PROJECT_TASK_TOOLS } from './agent-tools-tasks.helper.ts';
+import { SWARM_COORDINATOR_TOOLS } from './agent-tools-swarm.helper.ts';
 
 export { VALID_MEMORY_CATEGORIES };
 
@@ -49,6 +50,7 @@ export const PROJECT_TOOLS: NormalizedToolDefinition[] = [
   ...COMMON_UTILITY_TOOLS('Search project and global .ag-memory-mcp memory.'),
   ...PROJECT_TASK_TOOLS,
   ...PROJECT_EXTRA_TOOLS,
+  ...SWARM_COORDINATOR_TOOLS,
 ];
 
 export const IMPROMPTU_TOOLS: NormalizedToolDefinition[] = [
