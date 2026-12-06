@@ -98,7 +98,10 @@ export function createWorkbenchIpcHandlers(
       if (req.parentNodeId) rt.tasksRepo.cloneIncompleteTasksForBranch({ projectId: rt.projectId, sourceNodeId: req.parentNodeId, targetNodeId: created.node.id });
       return created;
     },
-    'conversation:updateNode': async (req) => getRuntime().projectGraph.updateConversationNode(getRuntime().db, req),
+    'conversation:updateNode': async (req) => {
+      const rt = getRuntime((req as { workspaceId?: string }).workspaceId);
+      return rt.projectGraph.updateConversationNode(rt.db, req);
+    },
     'conversation:linkNodes': async (req) => {
       const rt = getRuntime();
       return rt.projectGraph.linkConversationNodes(rt.dagRepo, rt.projectId, req, rt.turnsRepo, rt.db);

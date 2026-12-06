@@ -103,6 +103,12 @@ export async function mountSplitPaneHarness({ grid, tab, idx, split, ctx, mountH
     openNodeHarness: (nid) => openTab({ workspaceId: tab.workspaceId, workspaceDir: tab.workspaceDir, workspaceName: tab.workspaceName, mode: 'project', nodeId: nid }),
     openImpromptuHarness: (cid) => openTab({ workspaceId: tab.workspaceId, workspaceDir: tab.workspaceDir, workspaceName: tab.workspaceName, mode: 'impromptu', conversationId: cid }),
   };
-  paneCleanups.push(() => { paneState.activeHarnessCleanup?.(); });
-  if (typeof mountHarness === 'function') await mountHarness(bodyEl, paneCtx);
+  paneCleanups.push(() => {
+    if (idx === 0 && ctx?.state) ctx.state.syncHarnessModel = null;
+    paneState.activeHarnessCleanup?.();
+  });
+  if (typeof mountHarness === 'function') {
+    await mountHarness(bodyEl, paneCtx);
+    if (idx === 0 && ctx?.state) ctx.state.syncHarnessModel = (...args) => paneState.syncHarnessModel?.(...args);
+  }
 }

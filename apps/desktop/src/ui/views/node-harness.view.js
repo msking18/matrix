@@ -27,7 +27,14 @@ export async function mountNodeHarnessView(container, ctx) {
   let disposed = false, activeEs = null, nodeEventsEs = null, unsubTasks = null, activeRunId = null, composer = null, subBridge = null, trailNav = null, taskBar = null, queuedPending = false;
   const isStreamingRef = { current: false };
   const stopStream = () => { if (activeEs) { activeEs.close(); activeEs = null; } activeRunId = null; isStreamingRef.current = false; composer?.syncStreaming?.(); };
-  const onModelChanged = (ev) => { if (disposed) return; const d = ev?.detail || {}, th = resolveModelThinking(ctx, d.provider || curProvider, d.modelId || curModelId); composer?.syncThinking?.(d.supportsThinking ?? th.supportsThinking, d.thinkingLevel ?? th.thinkingLevel); };
+  const onModelChanged = (ev) => {
+    if (disposed) return;
+    const d = ev?.detail || {}, ht = ctx?.state?.harnessTarget;
+    const sameTarget = !ht || (ht.mode === mode && (mode === 'project' ? ht.nodeId === node?.id : ht.conversationId === conv?.id));
+    if (sameTarget && d.provider && d.modelId) { curProvider = d.provider; curModelId = d.modelId; header?.syncModel?.(curProvider, curModelId); }
+    const th = resolveModelThinking(ctx, d.provider || curProvider, d.modelId || curModelId);
+    composer?.syncThinking?.(d.supportsThinking ?? th.supportsThinking, d.thinkingLevel ?? th.thinkingLevel);
+  };
   window.addEventListener('matrix:model-changed', onModelChanged);
   if (ctx?.state) ctx.state.activeHarnessCleanup = () => {
     disposed = true; stopStream(); nodeEventsEs?.close(); nodeEventsEs = null; unsubTasks?.(); unsubTasks = null;

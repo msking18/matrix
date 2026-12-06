@@ -68,7 +68,13 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
       onSelectTab: (key, shift) => {
         const picked = tabs.find((t) => t.key === key) || null;
         if (ps.split && shift && picked) ps.secondaryTab = picked;
-        else ps.primaryKey = key;
+        else {
+          ps.primaryKey = key;
+          if (picked && ctx?.state) {
+            ctx.state.harnessTarget = picked.mode === 'impromptu' ? { mode: 'impromptu', conversationId: picked.conversationId } : { mode: 'project', nodeId: picked.nodeId };
+            if (picked.nodeId) ctx.state.selectedNodeId = picked.nodeId;
+          }
+        }
         void renderTabs(wsKey);
       },
       onOpenExisting: (spec) => openTab(spec),
