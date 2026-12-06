@@ -22,6 +22,7 @@ import type { WorkspaceSettingsIpcChannelMap } from './workspace-settings-contra
 import type { PoolWorktreeIpcChannelMap } from './pool-worktree-contracts.ts';
 import type { McpVaultIpcChannelMap } from './mcp-vault-contracts.ts';
 import type { AgentTasksIpcChannelMap } from './agent-tasks-contracts.ts';
+import type { SwarmIpcChannelMap } from './swarm-contracts.ts';
 import type { ExternalConversationSummary } from '../server/importers/importer-types.ts';
 import type { McpImportCandidate, McpImportResult, SanitizedMcpImportCandidate } from '../server/customizations/mcp-import-wizard.helper.ts';
 import type { McpHealthStatus, McpLogEntry, McpServerDiagnosticRecord } from '../server/customizations/mcp-diagnostics.helper.ts';
@@ -75,7 +76,7 @@ export interface KeyModelEntryView extends DiscoveredModelView {
 }
 
 /** Extended IPC channel definitions merged into `DesktopIpcChannelMap`. */
-export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap, PoolWorktreeIpcChannelMap, McpVaultIpcChannelMap, AgentTasksIpcChannelMap {
+export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, HarnessIpcChannelMap, RulesSubagentIpcChannelMap, WorkspaceSettingsIpcChannelMap, PoolWorktreeIpcChannelMap, McpVaultIpcChannelMap, AgentTasksIpcChannelMap, SwarmIpcChannelMap {
   'workspace:getContext': { req: undefined; res: WorkspaceContextPayload };
   'workspace:switchProject': { req: { workspaceDir: string }; res: WorkspaceContextPayload };
   'project:openOrCreate': { req: OpenOrCreateProjectInput; res: WorkspaceContextPayload };

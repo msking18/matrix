@@ -10,9 +10,11 @@ import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
 import type { FinOpsTimeframe } from './harness-contracts.ts';
 import type { FinOpsImpromptuBreakdownRow, FinOpsModelBreakdownRow, FinOpsProjectBreakdownRow, FinOpsProviderBreakdownRow } from './finops-contracts.ts';
 import type { WorkbenchIpcChannelMap } from './workbench-contracts.ts';
+import type { SwarmIpcChannelMap } from './swarm-contracts.ts';
 
 export type * from './finops-contracts.ts';
 export type * from './workbench-contracts.ts';
+export type * from './swarm-contracts.ts';
 
 /** Sanitized API key metadata safe for Electron Renderer state (zero raw or encrypted bytes). */
 export interface MaskedApiKeyView {
@@ -178,7 +180,7 @@ export interface HardwareDashboardPayload {
 }
 
 /** Strictly typed request/response map for every Electron IPC channel. */
-export interface DesktopIpcChannelMap extends WorkbenchIpcChannelMap {
+export interface DesktopIpcChannelMap extends WorkbenchIpcChannelMap, SwarmIpcChannelMap {
   'vault:storeKey': { req: StoreApiKeyInput; res: MaskedApiKeyView };
   'vault:listMaskedKeys': { req: undefined; res: MaskedApiKeyView[] };
   'dag:getWorkspaceGraph': { req: { filter?: DagFilterOptions; workspaceId?: string } | undefined; res: ReactFlowGraphPayload };
