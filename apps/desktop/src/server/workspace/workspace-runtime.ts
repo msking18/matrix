@@ -147,7 +147,7 @@ export class WorkspaceRuntime {
     });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
-    this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo });
+    this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, pluginManager: this.options.pluginManager });
     this.subagentManager.setWorkspaceDir('');
     this.backgroundTaskManager.setStorePath('');
   }
