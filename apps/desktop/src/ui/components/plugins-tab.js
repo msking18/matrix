@@ -102,16 +102,25 @@ export async function renderPluginsTab(pane, ctx) {
       const appBtn = el('button', 'btn btn-sm btn-primary', p.status === 'TAMPERED' ? 'Re-Approve & Enable' : 'Approve & Enable', { type: 'button' });
       appBtn.addEventListener('click', async () => {
         await ctx.invokeIpc('plugins:approveEnable', { pluginKey: p.key, approvedPermissions: p.requestedPermissions, workspaceId: wsId });
+        if (ctx?.state) ctx.state.customizations = null;
         await renderPluginsTab(pane, ctx);
       });
       head.lastChild.append(appBtn);
     } else {
       const disBtn = el('button', 'btn btn-sm', 'Disable', { type: 'button' });
-      disBtn.addEventListener('click', async () => { await ctx.invokeIpc('plugins:disable', { pluginKey: p.key, workspaceId: wsId }); await renderPluginsTab(pane, ctx); });
+      disBtn.addEventListener('click', async () => {
+        await ctx.invokeIpc('plugins:disable', { pluginKey: p.key, workspaceId: wsId });
+        if (ctx?.state) ctx.state.customizations = null;
+        await renderPluginsTab(pane, ctx);
+      });
       head.lastChild.append(disBtn);
     }
     const rmBtn = el('button', 'btn btn-sm btn-danger', 'Uninstall', { type: 'button' });
-    rmBtn.addEventListener('click', async () => { await ctx.invokeIpc('plugins:uninstall', { pluginKey: p.key, workspaceId: wsId }); await renderPluginsTab(pane, ctx); });
+    rmBtn.addEventListener('click', async () => {
+      await ctx.invokeIpc('plugins:uninstall', { pluginKey: p.key, workspaceId: wsId });
+      if (ctx?.state) ctx.state.customizations = null;
+      await renderPluginsTab(pane, ctx);
+    });
     head.lastChild.append(rmBtn);
 
     card.append(head);
