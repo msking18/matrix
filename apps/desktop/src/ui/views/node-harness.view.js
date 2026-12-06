@@ -31,7 +31,7 @@ export async function mountNodeHarnessView(container, ctx) {
   window.addEventListener('matrix:model-changed', onModelChanged);
   if (ctx?.state) ctx.state.activeHarnessCleanup = () => {
     disposed = true; stopStream(); nodeEventsEs?.close(); nodeEventsEs = null; unsubTasks?.(); unsubTasks = null;
-    trailNav?.dispose?.(); subBridge?.dispose?.(); taskBar?.dispose?.(); composer?.dispose?.(); window.removeEventListener('matrix:model-changed', onModelChanged);
+    trailNav?.dispose?.(); subBridge?.dispose?.(); taskBar?.dispose?.(); composer?.dispose?.(); drawer?.dispose?.(); window.removeEventListener('matrix:model-changed', onModelChanged);
     if (ctx?.state) ctx.state.syncHarnessModel = null;
   };
 

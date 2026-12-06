@@ -176,12 +176,12 @@ export function createAppController() {
   void initAuthClient().then(async () => {
     state.daemonSseActive = true;
     openDaemonEventStream((evt) => {
-      if (evt?.topic === 'task.updated') {
-        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('matrix:task-updated', { detail: evt }));
+      if (evt?.topic === 'task.updated' || evt?.topic?.startsWith?.('swarm.')) {
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(evt.topic === 'task.updated' ? 'matrix:task-updated' : 'matrix:swarm-event', { detail: evt }));
         return;
       }
       void syncPooledActivity(ctx, projectBar);
-    }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated']);
+    }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated', 'swarm.*']);
     const init = parseInitialUrlParams(typeof window !== 'undefined' ? window.location.search : '');
     state.isPopout = Boolean(init.popout);
     if (init.workspaceId) await switchWorkspace(init.workspaceId, { skipViewSwitch: true });

@@ -1,5 +1,6 @@
 /** @fileoverview Tab renderers (Files, Sub-Agents, Tools & Handoff) for the right Node Harness Inspector. */
 import { buildCognitiveHandoffCard } from './harness-handoff-card.js';
+import { renderInspectorSwarmSection } from './inspector-swarm-panel.js';
 export { renderInspectorFilesTab } from './harness-inspector-files.js';
 
 const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
@@ -29,9 +30,14 @@ const runBtn = async (ctx, btn, fn) => {
   finally { if (btn?.isConnected) btn.disabled = false; }
 };
 
-/** Renders the Sub-Agents tab from subagent:list and live SUBAGENT_PROGRESS updates (including terminal states). */
-export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, onRefresh }) {
-  host.replaceChildren(mk('div', 'muted mono', 'Loading sub-agents...', null, { fontSize: '11px' }));
+/** Renders the Agents tab (Swarms + sub-agents from subagent:list and live updates). */
+export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, onRefresh, onSwarmsLoaded }) {
+  const swarmWrap = mk('div', 'inspector-swarm-wrap', null, null, { display: 'flex', flexDirection: 'column', gap: '6px', flexShrink: '0' });
+  const subWrap = mk('div', 'inspector-subagents-wrap', null, null, { display: 'flex', flexDirection: 'column', gap: '6px', flexShrink: '0' });
+  const subHdr = mk('div', 'inspector-dir-hdr', 'Sub-Agents');
+  subWrap.replaceChildren(subHdr, mk('div', 'muted mono', 'Loading sub-agents...', null, { fontSize: '11px' }));
+  host.replaceChildren(swarmWrap, subWrap);
+  renderInspectorSwarmSection(swarmWrap, { node, ctx, onRefresh, onSwarmsLoaded });
   void (async () => {
     let list = [];
     try {
@@ -41,7 +47,7 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
         : await ctx.invokeIpc('subagent:list', { parentNodeId: node?.id, includeTerminal: true });
       list = Array.isArray(res) ? res : (Array.isArray(res?.subagents) ? res.subagents : (Array.isArray(res?.runs) ? res.runs : []));
     } catch { /* ignore list fetch errors */ }
-    if (!host.isConnected) return;
+    if (host.isConnected === false) return;
 
     const byId = new Map();
     const upsert = (s) => {
@@ -56,9 +62,10 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
     for (const s of liveSubAgents || []) upsert(s);
 
     const items = [...byId.values()];
-    if (!items.length) { host.replaceChildren(mk('div', 'muted mono', 'No active or recent sub-agents.', null, { fontSize: '11px' })); return; }
+    if (!items.length) { subWrap.replaceChildren(subHdr, mk('div', 'muted mono', 'No active or recent sub-agents.', null, { fontSize: '11px' })); return; }
 
     const frag = document.createDocumentFragment();
+    frag.append(subHdr);
     for (const item of items) {
       const card = mk('div', 'inspector-sub-card');
       const top = mk('div', null, null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' });
@@ -90,7 +97,7 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
       }
       frag.append(card);
     }
-    host.replaceChildren(frag);
+    subWrap.replaceChildren(frag);
   })();
 }
 
