@@ -5,6 +5,7 @@ import { mountProvenanceBlameView } from './views/provenance-blame.view.js';
 import { mountFinOpsHardwareView } from './views/finops-hardware.view.js';
 import { mountVaultMcpView } from './views/vault-mcp.view.js';
 import { mountNodeHarnessView } from './views/node-harness.view.js';
+import { mountSwarmControlView } from './views/swarm-control.view.js';
 import { applyAppearanceSettings, mountSettingsView } from './views/settings.view.js';
 import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
 import { mountLlmSwitcher, openCommandPalette } from './components/llm-switcher.js';
@@ -18,8 +19,8 @@ import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
 
-const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
-const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault'];
+const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
+const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms'];
 const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
 
 /** Invokes a typed control-plane IPC channel over `POST /api/ipc` with Bearer/cookie auth. */
@@ -60,9 +61,9 @@ export function createAppController() {
     const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'impromptu';
     const conv = isImp ? state.impromptuConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
     setText('crumb-workspace', state.workspaceName || parts[parts.length - 1] || 'No Project');
-    const isWsSet = state.activeView === 'workspace-settings';
-    setText('crumb-node', isWsSet ? 'Workspace Settings' : state.activeView === 'settings' ? 'Settings' : isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Workspace Graph'));
-    setText('crumb-phase', (state.activeView === 'settings' || isWsSet) ? 'CONFIG' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
+    const isWsSet = state.activeView === 'workspace-settings', isSwarms = state.activeView === 'swarms';
+    setText('crumb-node', isWsSet ? 'Workspace Settings' : isSwarms ? 'Swarm Mission Control' : state.activeView === 'settings' ? 'Settings' : isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Workspace Graph'));
+    setText('crumb-phase', (state.activeView === 'settings' || isWsSet) ? 'CONFIG' : isSwarms ? 'SWARM' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
   }
 
   const renderSidebarConversations = () => renderConversationsList(els['sidebar-conversations'], { state, ctx, openNodeHarness, loadHealth, switchView });

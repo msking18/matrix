@@ -96,29 +96,32 @@ test('1. inspector-swarm-panel renders badges, budget meter, worker controls, IP
 
     assert.match(host.textContent, /Auth Refactor/);
     assert.match(host.textContent, /CONFLICT/);
-    assert.match(host.textContent, /src\/auth\.ts/);
-    assert.match(host.textContent, /Conflict on src\/auth\.ts/);
+    assert.match(host.textContent, /1 active/);
+    assert.match(host.textContent, /1 waiting/);
 
-    host.querySelector('[data-worker-id="w-1"][data-action="pause-worker"]')!.click();
-    host.querySelector('[data-worker-id="w-2"][data-action="resume-worker"]')!.click();
-    host.querySelector('[data-worker-id="w-3"][data-action="cancel-worker"]')!.click();
-    host.querySelector('[data-worker-id="w-1"][data-action="revert-worker"]')!.click();
-    host.querySelector('[data-action="resolve-agent"]')!.click();
-    host.querySelector('[data-action="resolve-manual"]')!.click();
-    host.querySelector('[data-worker-id="w-1"][data-action="view-output"]')!.click();
+    host.querySelector('[data-action="inspect-swarm"]')!.click();
+    await tick();
+    assert.match(env.modalRoot.textContent, /IPC Message Board/);
+    assert.match(env.modalRoot.textContent, /Conflict on src\/auth\.ts/);
+    env.modalRoot.querySelector('[data-action="mc-resolve-agent"]')!.click();
+    env.modalRoot.querySelector('[data-action="mc-resolve-manual"]')!.click();
+    env.modalRoot.querySelector('[data-action="mc-pause-worker"]')!.click();
+    env.modalRoot.querySelector('[data-action="mc-revert-worker"]')!.click();
+    env.modalRoot.querySelector('[data-role="mc-msg-target"]')!.value = 'backend';
+    env.modalRoot.querySelector('[data-role="mc-msg-input"]')!.value = 'Use JWT';
+    env.modalRoot.querySelector('[data-action="mc-send-message"]')!.click();
     await tick();
 
-    host.querySelector('[data-role="msg-target"]')!.value = 'backend';
-    host.querySelector('[data-role="msg-input"]')!.value = 'Use JWT';
-    host.querySelector('[data-action="send-message"]')!.click();
+    env.modalRoot.querySelector('[data-action="mc-view-output"]')!.click();
     await tick();
 
     for (const [ch, key, val] of [
-      ['swarm:pauseWorker', 'workerId', 'w-1'], ['swarm:resumeWorker', 'workerId', 'w-2'],
-      ['swarm:cancelWorker', 'workerId', 'w-3'], ['swarm:revertWorker', 'workerId', 'w-1'],
+      ['swarm:pauseWorker', 'workerId', 'w-1'],
+      ['swarm:revertWorker', 'workerId', 'w-1'],
       ['swarm:resolveConflict', 'strategy', 'agent'], ['swarm:resolveConflict', 'strategy', 'manual'],
       ['swarm:getArtifact', 'artifactId', 'art-1'], ['swarm:sendMessage', 'text', 'Use JWT'],
     ]) assert.equal(calls.some((c) => c.ch === ch && c.payload?.[key] === val), true, `expected ${ch} (${key}=${val})`);
+    env.modalRoot.querySelector('[data-action="mc-close"]')?.click();
   } finally { env.restore(); }
 });
 

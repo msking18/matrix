@@ -1,6 +1,7 @@
 /** @fileoverview Live Swarm Inspector section renderer and real-time `swarm.*` SSE subscriber. */
 import { openDaemonEventStream } from './auth-client.js';
-import { formatSwarmBudget, formatSwarmStatusBadge, mk, renderSwarmCard } from './inspector-swarm-card.js';
+import { formatSwarmBudget, formatSwarmStatusBadge, mk } from './inspector-swarm-card.js';
+import { openSwarmMissionControlOverlay } from './swarm-mission-control.js';
 
 export { formatSwarmBudget, formatSwarmStatusBadge };
 
@@ -63,13 +64,17 @@ export function subscribeSwarmEvents({ workspaceId, hasSharedStream = false, onE
   };
 }
 
-/** Renders active & recent Swarms, workers, budgets, IPC feeds, and conflict banners into `host`. */
+/** Renders compact Swarm summaries in the right Inspector with an `Open Mission Control` overlay button. */
 export function renderInspectorSwarmSection(host, { node, ctx, onRefresh, onSwarmsLoaded } = {}) {
   if (!host) return;
   const seq = (Number(host.__swarmSeq) || 0) + 1;
   host.__swarmSeq = seq;
 
-  const hdr = mk('div', 'inspector-dir-hdr', 'Swarms');
+  const hdr = mk('div', 'swarm-row-top');
+  hdr.append(mk('div', 'inspector-dir-hdr', 'Swarms'));
+  const openAllBtn = mk('button', 'btn btn-xs btn-ghost', 'Open Mission Control', { type: 'button', 'data-action': 'open-mission-control' });
+  openAllBtn.addEventListener('click', () => openSwarmMissionControlOverlay({ ctx, parentNodeId: node?.id }));
+  hdr.append(openAllBtn);
   if (!host.children?.length) {
     host.replaceChildren(hdr, mk('div', 'muted mono', 'Loading swarms...', null, { fontSize: '11px' }));
   }
@@ -79,35 +84,52 @@ export function renderInspectorSwarmSection(host, { node, ctx, onRefresh, onSwar
     try {
       const res = await ctx?.invokeIpc?.('swarm:list', node?.id ? { parentNodeId: node.id } : {});
       swarms = Array.isArray(res?.swarms) ? res.swarms : [];
-    } catch {
-      swarms = [];
-    }
+    } catch { swarms = []; }
     if (seq !== host.__swarmSeq || host.isConnected === false) return;
     onSwarmsLoaded?.(swarms);
 
     if (!swarms.length) {
-      host.replaceChildren(hdr, mk('div', 'muted mono swarm-empty', 'No active or recent swarms.'));
+      host.replaceChildren(hdr, mk('div', 'muted swarm-empty', 'No active or recent swarms in this conversation.'));
       return;
     }
 
-    const details = await Promise.all(swarms.slice(0, 6).map(async (snap) => {
-      try {
-        const res = await ctx?.invokeIpc?.('swarm:get', { swarmId: snap.session.id, messageLimit: 40 });
-        return { swarm: res?.swarm || snap, messages: Array.isArray(res?.messages) ? res.messages : [] };
-      } catch {
-        return { swarm: snap, messages: [] };
-      }
-    }));
-    if (seq !== host.__swarmSeq || host.isConnected === false) return;
-
     const list = mk('div', 'swarm-list');
-    const isTerminal = (st) => ['COMPLETED', 'FAILED', 'ABORTED'].includes(String(st || '').toUpperCase());
-    const hasActive = details.some((d) => !isTerminal(d.swarm?.session?.status));
-    details.forEach((item, idx) => {
-      const st = item.swarm?.session?.status;
-      const expanded = !isTerminal(st) || (!hasActive && idx === 0);
-      list.append(renderSwarmCard({ swarm: item.swarm, messages: item.messages, ctx, onRefresh, expanded }));
-    });
+    for (const snap of swarms.slice(0, 8)) {
+      const s = snap.session || {};
+      const workers = Array.isArray(snap.workers) ? snap.workers : [];
+      const st = formatSwarmStatusBadge(s.status);
+      const b = formatSwarmBudget(s);
+      const item = mk('div', 'swarm-compact-item', null, { 'data-swarm-id': s.id });
+
+      const top = mk('div', 'swarm-row-top');
+      top.append(mk('strong', 'swarm-title', s.title || s.id), mk('span', st.cls, st.label, { 'data-swarm-status': st.label }));
+
+      const dots = mk('div', 'swarm-compact-dots');
+      const runN = workers.filter((w) => ['RUNNING', 'QUEUED'].includes(String(w.status).toUpperCase())).length;
+      const waitN = workers.filter((w) => String(w.status).toUpperCase() === 'WAITING').length;
+      const doneN = workers.filter((w) => String(w.status).toUpperCase() === 'COMPLETED').length;
+      const errN = workers.filter((w) => ['FAILED', 'ABORTED'].includes(String(w.status).toUpperCase())).length;
+      for (const w of workers.slice(0, 8)) dots.append(mk('span', `swarm-dot is-${String(w.status || 'running').toLowerCase()}`, null, { title: `@${w.name}: ${w.status}` }));
+      const counts = [runN && `${runN} active`, waitN && `${waitN} waiting`, doneN && `${doneN} done`, errN && `${errN} failed`].filter(Boolean).join(' · ') || `${workers.length} workers`;
+      dots.append(mk('span', null, counts));
+
+      const bar = mk('div', 'swarm-budget-bar');
+      bar.append(mk('div', `swarm-budget-fill${b.pct >= 90 ? ' is-danger' : ''}`, null, null, { width: `${b.pct}%` }));
+
+      const foot = mk('div', 'swarm-compact-footer');
+      foot.append(mk('span', 'swarm-roster-meta mono', `${b.usdText} · ${b.tokText}`));
+      const openBtn = mk('button', 'btn btn-xs btn-primary', st.label === 'CONFLICT' ? 'Resolve conflict' : 'Inspect', { type: 'button', 'data-action': 'inspect-swarm', 'data-swarm-id': s.id });
+      openBtn.addEventListener('click', () => openSwarmMissionControlOverlay({ ctx, swarmId: s.id, parentNodeId: node?.id }));
+      foot.append(openBtn);
+      if (st.label === 'RUNNING' || st.label === 'CONFLICT') {
+        const cBtn = mk('button', 'btn btn-xs btn-danger', 'Cancel', { type: 'button', 'data-action': 'cancel-swarm' });
+        cBtn.addEventListener('click', () => void ctx?.invokeIpc?.('swarm:cancel', { swarmId: s.id }).then(() => onRefresh?.()));
+        foot.append(cBtn);
+      }
+
+      item.append(top, dots, bar, foot);
+      list.append(item);
+    }
     host.replaceChildren(hdr, list);
   })();
 }
