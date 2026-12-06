@@ -1,5 +1,6 @@
 /** @fileoverview Perspective 4: Zero-Trust Key Enclave, MCP Registry, Skills/Rules & Memory Hub. */
 import { renderCustomizationsTab } from '../components/customizations-tabs.js';
+import { renderPluginsTab } from '../components/plugins-tab.js';
 import { renderVaultModelCatalog } from '../components/vault-model-catalog.js';
 import { openEditKeyPolicyModal } from '../components/vault-key-edit-modal.js';
 
@@ -17,7 +18,7 @@ const PROVIDER_BADGE = {
 };
 const TABS = [
   ['vault', 'Zero-Trust Key Vault'], ['mcp', 'MCP Server Registry'],
-  ['skills', 'Skills (SKILL.md) & Rules'], ['memory', 'Project Memory (.ag-memory-mcp)'],
+  ['skills', 'Skills (SKILL.md) & Rules'], ['plugins', 'Plugins'], ['memory', 'Project Memory (.ag-memory-mcp)'],
 ];
 
 const el = (tag, cls, text, props, styles) => {
@@ -179,6 +180,7 @@ export async function mountVaultMcpView(container, ctx) {
     for (const [id, b] of tabBtns) b.classList.toggle('is-active', id === tabId);
     if (tabId === 'vault') { tabHost.replaceChildren(vaultPane); return; }
     const pane = el('div', 'view-stack'); tabHost.replaceChildren(pane);
+    if (tabId === 'plugins') { void renderPluginsTab(pane, ctx); return; }
     void renderCustomizationsTab(pane, tabId, ctx);
   };
   for (const [id, label] of TABS) {

@@ -30,11 +30,15 @@ import { createMcpVaultIpcHandlers } from './mcp-vault-ipc-handlers.ts';
 import { createAgentTaskIpcHandlers } from './agent-tasks-ipc-handlers.ts';
 import { createSwarmIpcHandlers } from './swarm-ipc-handlers.ts';
 import { createApiIpcHandlers } from './api-ipc-handlers.ts';
+import { createPluginsIpcHandlers } from './plugins-ipc-handlers.ts';
+import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
+import type { PluginProcessHost } from '../plugins/plugin-process-host.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 
 export interface WorkbenchIpcHandlerDeps {
   getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker; taskMutationTracker?: TaskMutationTracker; eventBus?: DaemonEventBus;
   pool?: WorkspaceRuntimePool; worktreeService?: ChatWorktreeService; syncOpenedWorkspace?: (rt: WorkspaceRuntime) => Promise<void>;
+  pluginManager?: PluginManagerService; pluginHost?: PluginProcessHost;
   runInWorkspaceScope?: <T>(workspaceId: string | undefined, fn: () => Promise<T>) => Promise<T>;
   turnRunner: { startTurn(input: StartTurnInput): Promise<StartTurnResult>; abortAndAwaitScope(scopeKey: string): Promise<boolean>; getActiveRunId?(scopeKey: string): string | undefined; sendSubAgentMessage(subagentId: string, prompt: string): Promise<WorkbenchIpcChannelMap['subagent:sendMessage']['res']> };
 }
@@ -70,6 +74,7 @@ export function createWorkbenchIpcHandlers(
     ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...createSwarmIpcHandlers({ getRuntime, globalRegistry }),
     ...createApiIpcHandlers({ globalRegistry }),
+    ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost }) : ({} as Record<string, never>)),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
       : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),

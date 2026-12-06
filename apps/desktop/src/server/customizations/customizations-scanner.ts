@@ -9,6 +9,7 @@ import { listAllProjectMemories, searchDualScopeMemory } from '../../../../../pa
 import { HierarchicalRuleEngine, parseSkillFrontmatter, type RuleScope } from '../../../../../packages/matrix-core/src/index.ts';
 import type { DualScopeMemoryResult, DualScopeMemorySearchInput } from '../../ipc/harness-contracts.ts';
 import { McpRegistryService, type McpServerCatalogItem } from './mcp-registry-service.ts';
+import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import { makeRuleKey, makeSkillKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 
 export type { McpServerCatalogItem };
@@ -28,7 +29,7 @@ export interface CustomizationsCatalogPayload {
 /** Configuration overrides for {@link CustomizationsScanner}. */
 export interface CustomizationsScannerOptions {
   homeDir?: string; mcpRegistry?: McpRegistryService; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean;
-  getWorkspaceSettings?: () => WorkspaceSettings | null;
+  getWorkspaceSettings?: () => WorkspaceSettings | null; pluginManager?: PluginManagerService;
 }
 
 const MAX_SKILLS = 250;
@@ -57,6 +58,7 @@ export class CustomizationsScanner {
   private readonly seedDemo: boolean;
   private readonly mcpRegistry: McpRegistryService;
   private readonly getWorkspaceSettings?: () => WorkspaceSettings | null;
+  private readonly pluginManager?: PluginManagerService;
   private readonly deadEndOverrides = new Map<string, DeadEndView>();
   private readonly lastDeadEnds = new Map<string, DeadEndView>();
 
@@ -70,6 +72,7 @@ export class CustomizationsScanner {
     this.agMemoryDataDir = opts.agMemoryDataDir;
     this.seedDemo = Boolean(opts.seedDemo);
     this.getWorkspaceSettings = opts.getWorkspaceSettings;
+    this.pluginManager = opts.pluginManager;
     this.mcpRegistry = opts.mcpRegistry ?? new McpRegistryService(workspaceDir, { homeDir: this.homeDir });
   }
 
@@ -103,8 +106,7 @@ export class CustomizationsScanner {
       for (const entry of safeReadDir(root)) if (!entry.isFile()) loadSkill(join(root, entry.name, 'SKILL.md'), source);
     };
     scanRoot(this.skillsGlobalDir, 'global');
-    const pluginsDir = join(this.homeDir, '.gemini', 'config', 'plugins');
-    for (const p of safeReadDir(pluginsDir)) if (!p.isFile()) scanRoot(join(pluginsDir, p.name, 'skills'), 'plugin');
+    for (const s of this.pluginManager?.collectTier1Contributions(this.workspaceDir).skills ?? []) loadSkill(s.path, 'plugin');
     scanRoot(join(this.homeDir, '.gemini', 'antigravity', 'builtin', 'skills'), 'builtin');
     if (this.workspaceDir) scanRoot(join(this.workspaceDir, '.matrix', 'skills'), 'workspace');
     const dis = new Set(this.getWorkspaceSettings?.()?.disabledSkills ?? []);
@@ -129,12 +131,7 @@ export class CustomizationsScanner {
     const globalPath = join(this.homeDir, '.gemini', 'GEMINI.md');
     addRule('USER_GLOBAL', basename(globalPath), globalPath, false);
     scanRuleDir(this.rulesGlobalDir, 'USER_GLOBAL');
-    const pluginsDir = join(this.homeDir, '.gemini', 'config', 'plugins');
-    for (const p of safeReadDir(pluginsDir)) {
-      if (p.isFile()) continue;
-      const rulesDir = join(pluginsDir, p.name, 'rules');
-      for (const f of safeReadDir(rulesDir)) if (!f.isDirectory() && f.name.toLowerCase().endsWith('.md')) addRule('PLUGIN', `${p.name}/${basename(f.name)}`, join(rulesDir, f.name), false);
-    }
+    for (const r of this.pluginManager?.collectTier1Contributions(this.workspaceDir).rules ?? []) addRule('PLUGIN', r.sourceName, r.path, false);
     if (this.workspaceDir) {
       for (const file of ['AGENTS.md', 'PROJECT_TRACKER.md']) addRule('WORKSPACE', file, join(this.workspaceDir, file), false);
       scanRuleDir(join(this.workspaceDir, '.matrix', 'rules'), 'WORKSPACE');
