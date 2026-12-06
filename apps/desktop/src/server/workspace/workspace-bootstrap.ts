@@ -80,13 +80,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
       agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo,
-      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth,
+      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalVault: globalRegistry.vault,
-    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {

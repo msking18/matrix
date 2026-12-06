@@ -8,6 +8,7 @@ import type { CustomizationsScanner } from '../customizations/customizations-sca
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
+import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/background-task-manager.ts';
 import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
 import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
@@ -30,6 +31,7 @@ export interface SubAgentWiringWorkspace {
   mcpRegistry: McpRegistryService;
   dlpFirewall: NonNullable<SubAgentDelegationParams['rt']>['dlpFirewall'];
   subagentManager?: SubAgentManager;
+  backgroundTaskManager?: BackgroundTaskManager;
   tasksRepo?: WorkspaceTasksRepository;
   fileLeaseGuard?: FileLeaseGuard;
   isSharedTree?: boolean;
@@ -63,6 +65,8 @@ export interface BuildSubAgentHooksParams {
   mailbox?: SwarmIpcMailbox;
   worktreeCoordinator?: SwarmWorktreeCoordinator;
   isolation?: 'shared' | 'worktree';
+  backgroundTaskManager?: BackgroundTaskManager;
+  stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
   resolveAdapter: (provider: ProviderId) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; fallbackReason?: string }>;
   executeTool: (ctx: ToolExecContext, call: NormalizedToolCall) => Promise<{ output: string; diffText?: string; editedFile?: string }>;
@@ -74,9 +78,11 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
   const artifactStore = ws?.artifactStore ?? ws?.swarmArtifactStore ?? params.artifactStore;
   const mailbox = ws?.mailbox ?? ws?.swarmMailbox ?? params.mailbox;
   const worktreeCoordinator = ws?.worktreeCoordinator ?? ws?.swarmWorktreeCoordinator ?? params.worktreeCoordinator;
+  const bgMgr = ws?.backgroundTaskManager ?? params.backgroundTaskManager;
+  const stopScopedProcesses = params.stopScopedProcesses ?? (bgMgr ? (wtPath: string) => { stopScopedProcessesForPath(bgMgr, wtPath); } : undefined);
   const rt: SubAgentDelegationParams['rt'] = ws ? {
     workspaceDir: fsWorkingDir ?? ws.workspaceDir, memoryWorkspaceDir: memoryWorkspaceDir ?? ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
-    dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService,
+    dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService, backgroundTaskManager: bgMgr,
     scanner: ws.scanner ?? scanner, skillsManager: ws.skillsManager ?? skillsManager,
     mcpRegistry: ws.mcpRegistry ?? mcpRegistry, dlpFirewall: ws.dlpFirewall,
     tasksRepo: ws.tasksRepo ?? params.tasksRepo, fileLeaseGuard: ws.fileLeaseGuard ?? params.fileLeaseGuard,
@@ -94,7 +100,11 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
       depth: 0, parentTarget, rt, settings, emitProgress, resolveAdapter, executeTool,
     };
     if (ws?.subagentManager) {
-      return ws.subagentManager.spawn({ ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId, parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator });
+      return ws.subagentManager.spawn({
+        ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId,
+        parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator,
+        ...(isolation === 'worktree' && stopScopedProcesses ? { stopScopedProcesses } : {}),
+      });
     }
     return runSubAgentDelegation({ ...base, signal: sig, checkpointId: ckptId, isolation });
   };

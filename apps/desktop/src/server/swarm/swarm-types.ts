@@ -15,6 +15,7 @@ import type {
 } from '../../../../../packages/storage/src/index.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
+import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import type { SwarmAdmissionGuard } from './swarm-admission.helper.ts';
 import type { SwarmArtifactStore } from './swarm-artifact-store.ts';
 import type { SwarmIpcMailbox } from './swarm-ipc-mailbox.ts';
@@ -49,6 +50,8 @@ export interface SpawnSwarmInput {
   budgetTokens?: number | null;
   maxConcurrentWorkers?: number;
   contractLockFiles?: string[];
+  defaultProvider?: ProviderId;
+  defaultModelId?: string;
   workers: SpawnWorkerInput[];
   hardwareSnapshot?: HardwareSnapshot;
 }
@@ -72,12 +75,17 @@ export type SwarmToolExecutor = (
 export interface SwarmOrchestratorDeps {
   projectId: string;
   workspaceDir: string;
+  workspaceId?: string;
+  defaultProvider?: ProviderId;
+  defaultModelId?: string;
   swarmRepo: SwarmRepository;
   tasksRepo?: WorkspaceTasksRepository | null;
   provRepo?: ProvenanceRepository;
   artifactStore?: SwarmArtifactStore;
   mailbox?: SwarmIpcMailbox;
   worktreeCoordinator?: SwarmWorktreeCoordinator;
+  fileLeaseGuard?: FileLeaseGuard;
+  stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
   eventBus: DaemonEventBus;
   admissionGuard?: SwarmAdmissionGuard;
   tools?: NormalizedToolDefinition[];
@@ -96,11 +104,13 @@ export interface SwarmWorkerRunParams {
   taskPrompt?: string;
   workspaceDir: string;
   worktreePath?: string | null;
+  workspaceId?: string;
   swarmRepo: SwarmRepository;
   tasksRepo?: WorkspaceTasksRepository | null;
   provRepo?: ProvenanceRepository;
   artifactStore?: SwarmArtifactStore;
   mailbox?: SwarmIpcMailbox;
+  fileLeaseGuard?: FileLeaseGuard;
   eventBus: DaemonEventBus;
   admissionGuard: SwarmAdmissionGuard;
   tools?: NormalizedToolDefinition[];

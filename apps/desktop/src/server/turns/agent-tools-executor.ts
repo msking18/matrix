@@ -72,7 +72,7 @@ export interface ToolExecContext {
   spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   sendAgentMessage?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   swarmOrchestrator?: SwarmOrchestrator; swarmMailbox?: SwarmIpcMailbox; swarmArtifactStore?: SwarmArtifactStore;
-  agentId?: string; agentName?: string; swarmId?: string | null;
+  agentId?: string; agentName?: string; swarmId?: string | null; swarmParentNodeId?: string;
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 

@@ -1,6 +1,7 @@
 /**
  * @fileoverview Dispatch and completion helpers for SwarmOrchestrator.
  */
+import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { SwarmSessionRecord, SwarmWorkerRecord } from '../../../../../packages/storage/src/index.ts';
 import type { SwarmAdmissionGuard } from './swarm-admission.helper.ts';
 import type { SwarmIpcEnvelope } from './swarm-ipc-mailbox.ts';
@@ -19,10 +20,14 @@ export async function dispatchWorkerHelper(params: {
   runners: Map<string, SwarmWorkerRunner>;
   mailboxUnsubs: Map<string, () => void>;
   workerWorktrees: Map<string, SwarmWorkerWorktree>;
+  workerLoops?: Map<string, Promise<void>>;
+  defaultProvider?: ProviderId;
+  defaultModelId?: string;
   checkSwarmBudget: (swarmId: string) => void;
   handleWorkerTerminal: (swarmId: string) => Promise<void>;
 }): Promise<void> {
   const { session, worker, spawnInput, deps, guard, runners, mailboxUnsubs, workerWorktrees } = params;
+  const wsMeta = deps.workspaceId ? { workspaceId: deps.workspaceId } : {};
   let worktreePath: string | null = null;
   let currentWorker = worker;
 
@@ -41,13 +46,14 @@ export async function dispatchWorkerHelper(params: {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       deps.swarmRepo.updateWorker(worker.id, { status: 'FAILED', error: msg, completedAt: new Date().toISOString() });
-      deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', payload: { swarmId: session.id, workerId: worker.id, status: 'FAILED' } });
+      deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: session.id, workerId: worker.id, status: 'FAILED' } });
       await params.handleWorkerTerminal(session.id);
       return;
     }
   }
 
-  const runner = new SwarmWorkerRunner();
+  const controller = new AbortController();
+  const runner = new SwarmWorkerRunner(controller);
   runners.set(worker.id, runner);
 
   if (deps.mailbox) {
@@ -77,22 +83,25 @@ export async function dispatchWorkerHelper(params: {
     worker: currentWorker,
     systemPrompt: spawnInput?.systemPrompt,
     taskPrompt: spawnInput?.taskPrompt,
-    modelId: spawnInput?.modelId,
-    provider: spawnInput?.provider,
+    modelId: spawnInput?.modelId ?? params.defaultModelId ?? deps.defaultModelId ?? 'gemini-2.5-flash',
+    provider: spawnInput?.provider ?? params.defaultProvider ?? deps.defaultProvider ?? 'gemini',
     workspaceDir: deps.workspaceDir,
     worktreePath,
+    workspaceId: deps.workspaceId,
     swarmRepo: deps.swarmRepo,
     tasksRepo: deps.tasksRepo,
     provRepo: deps.provRepo,
     artifactStore: deps.artifactStore,
     mailbox: deps.mailbox,
+    fileLeaseGuard: deps.fileLeaseGuard,
     eventBus: deps.eventBus,
     admissionGuard: guard,
     tools: deps.tools,
     resolveAdapter: deps.resolveAdapter,
     executeTool: deps.executeTool,
+    signal: controller.signal,
     onStatusChange: (status) => {
-      deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', payload: { swarmId: session.id, workerId: worker.id, status } });
+      deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: session.id, workerId: worker.id, status } });
     },
     onSpend: () => params.checkSwarmBudget(session.id),
     onComplete: () => {
@@ -100,10 +109,13 @@ export async function dispatchWorkerHelper(params: {
       void params.handleWorkerTerminal(session.id);
     },
   };
-  runner.runWorkerLoop(runParams).catch(() => {
+  const loop = runner.runWorkerLoop(runParams).catch(() => {
     cleanupListener();
     void params.handleWorkerTerminal(session.id);
+  }).finally(() => {
+    params.workerLoops?.delete(worker.id);
   });
+  params.workerLoops?.set(worker.id, loop);
 }
 
 export async function finishSwarmIfComplete(params: {
@@ -113,6 +125,7 @@ export async function finishSwarmIfComplete(params: {
   preservedWorktrees: Map<string, SwarmWorkerWorktree[]>;
 }): Promise<void> {
   const { swarmId, deps, workerWorktrees, preservedWorktrees } = params;
+  const wsMeta = deps.workspaceId ? { workspaceId: deps.workspaceId } : {};
   const workers = deps.swarmRepo.listWorkers(swarmId);
   if (!workers.every((w) => ['COMPLETED', 'FAILED', 'ABORTED'].includes(w.status))) return;
 
@@ -123,9 +136,10 @@ export async function finishSwarmIfComplete(params: {
   if (session.isolationMode === 'worktree' && deps.worktreeCoordinator && anyCompleted) {
     const wts = workers.map((w) => workerWorktrees.get(w.id)).filter(Boolean) as SwarmWorkerWorktree[];
     const res = await reconcileSwarmOnCompletion({
-      swarmId, projectId: deps.projectId, workspaceDir: deps.workspaceDir,
+      swarmId, projectId: deps.projectId, workspaceDir: deps.workspaceDir, workspaceId: deps.workspaceId,
       contractLockJson: session.contractLockJson, workers: wts, coordinator: deps.worktreeCoordinator,
       swarmRepo: deps.swarmRepo, eventBus: deps.eventBus, provRepo: deps.provRepo,
+      stopScopedProcesses: deps.stopScopedProcesses,
     });
     if (res.status === 'CONFLICT') preservedWorktrees.set(swarmId, res.preservedWorktrees);
     else {
@@ -139,9 +153,9 @@ export async function finishSwarmIfComplete(params: {
     const allAborted = workers.every((w) => w.status === 'ABORTED');
     const status = allAborted ? 'ABORTED' : anyFailed ? 'FAILED' : 'COMPLETED';
     deps.swarmRepo.updateSession(swarmId, { status, completedAt: new Date().toISOString() });
-    deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', payload: { swarmId, status } });
+    deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId, status } });
     if (status === 'COMPLETED') {
-      deps.eventBus.publish({ topic: 'swarm.completed', source: 'swarm-orchestrator', payload: { swarmId, appliedFiles: [] } });
+      deps.eventBus.publish({ topic: 'swarm.completed', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId, appliedFiles: [] } });
     }
   }
 }

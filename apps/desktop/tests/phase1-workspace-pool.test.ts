@@ -131,3 +131,28 @@ test('WorkspaceRuntimePool refuses to evict workspaces with running background t
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test('WorkspaceRuntimePool refuses to evict workspaces with active swarms', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'matrix-swarm-evict-'));
+  const dirA = join(root, 'proj-a');
+  mkdirSync(dirA);
+  const reg = new GlobalRegistryService({ globalDbPath: join(root, 'global.db') });
+  const pool = new WorkspaceRuntimePool({ globalRegistry: reg, eventBus: new DaemonEventBus(), idleTtlMs: 60_000 });
+  try {
+    const a = pool.open(dirA);
+    const session = a.runtime.swarmRepo.createSession({ projectId: a.runtime.projectId, title: 'Active Swarm' });
+    const worker = a.runtime.swarmRepo.createWorker({ swarmId: session.id, name: 'w1', role: 'coder', status: 'RUNNING' });
+    assert.equal(a.runtime.swarmOrchestrator.getActiveCount(), 1);
+    assert.equal(pool.listOpen()[0].activeSwarms, 1);
+    assert.deepEqual(pool.evictIdle(Date.now() + 120_000), []);
+
+    a.runtime.swarmRepo.updateWorker(worker.id, { status: 'COMPLETED' });
+    a.runtime.swarmRepo.updateSession(session.id, { status: 'COMPLETED', completedAt: new Date().toISOString() });
+    assert.equal(a.runtime.swarmOrchestrator.getActiveCount(), 0);
+    assert.deepEqual(pool.evictIdle(Date.now() + 120_000), [a.workspaceId]);
+  } finally {
+    pool.closeAll();
+    reg.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

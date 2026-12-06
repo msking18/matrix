@@ -18,10 +18,10 @@ import { resolveSubAgentModel, runSubAgentDelegation, type SubAgentDelegationPar
 import { buildCompletionReceipt, compactSubAgentToolOutput, SubAgentBatchTracker, type SubAgentBatchStatus, type SubAgentCompletionReceipt } from './subagent-completion.helper.ts';
 import { attachSubAgentMailbox, persistSubAgentArtifact, provisionSubAgentWorktree, reconcileSubAgentWorktree, sendSubAgentIpc } from './subagent-ipc-worktree.helper.ts';
 
-interface ActiveHandle { controller: AbortController; pendingUserInputs: string[]; donePromise: Promise<Record<string, unknown>>; run: SubAgentRunView; projectId: string; mailbox?: SwarmIpcMailbox; worktree?: SwarmWorkerWorktree; worktreeCoordinator?: SwarmWorktreeCoordinator; }
+interface ActiveHandle { controller: AbortController; pendingUserInputs: string[]; donePromise: Promise<Record<string, unknown>>; run: SubAgentRunView; projectId: string; mailbox?: SwarmIpcMailbox; worktree?: SwarmWorkerWorktree; worktreeCoordinator?: SwarmWorktreeCoordinator; stopScopedProcesses?: (worktreePath: string) => Promise<void> | void; }
 export type SubAgentSpawnParams = Omit<SubAgentDelegationParams, 'signal' | 'subagentId' | 'checkpointId' | 'consumeUserInputs' | 'onStep'> & {
   parentSignal?: AbortSignal; signal?: AbortSignal; background?: boolean; batchId?: string;
-  isolation?: 'shared' | 'worktree'; artifactStore?: SwarmArtifactStore; mailbox?: SwarmIpcMailbox; worktreeCoordinator?: SwarmWorktreeCoordinator;
+  isolation?: 'shared' | 'worktree'; artifactStore?: SwarmArtifactStore; mailbox?: SwarmIpcMailbox; worktreeCoordinator?: SwarmWorktreeCoordinator; stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
 };
 export interface SubAgentCompletionEvent { receipt: SubAgentCompletionReceipt; batchStatus: SubAgentBatchStatus; isBackground: boolean; parentTarget: SubAgentDelegationParams['parentTarget']; }
 export interface SubAgentContinueDeps { projectId?: string; rt: SubAgentDelegationParams['rt']; settings?: SubAgentDelegationParams['settings']; emitProgress: SubAgentDelegationParams['emitProgress']; resolveAdapter: SubAgentDelegationParams['resolveAdapter']; executeTool: SubAgentDelegationParams['executeTool']; parentSignal?: AbortSignal; }
@@ -63,10 +63,10 @@ export class SubAgentManager {
     return sendSubAgentIpc(handle?.mailbox, run, handle?.projectId ?? this.runProjects.get(subagentId) ?? 'default', input);
   }
 
-  private launchRun(run: SubAgentRunView, params: SubAgentDelegationParams, opts: { parentSignal?: AbortSignal; batchId: string; isBackground: boolean; artifactStore?: SwarmArtifactStore; mailbox?: SwarmIpcMailbox; worktreeCoordinator?: SwarmWorktreeCoordinator; worktree?: SwarmWorkerWorktree; rootDir?: string }): ActiveHandle {
+  private launchRun(run: SubAgentRunView, params: SubAgentDelegationParams, opts: { parentSignal?: AbortSignal; batchId: string; isBackground: boolean; artifactStore?: SwarmArtifactStore; mailbox?: SwarmIpcMailbox; worktreeCoordinator?: SwarmWorktreeCoordinator; worktree?: SwarmWorkerWorktree; rootDir?: string; stopScopedProcesses?: (worktreePath: string) => Promise<void> | void }): ActiveHandle {
     const controller = new AbortController(), projectId = params.parentTarget.projectId || 'default', onAbort = () => controller.abort(opts.parentSignal?.reason);
     if (opts.parentSignal) { if (opts.parentSignal.aborted) onAbort(); else opts.parentSignal.addEventListener('abort', onAbort, { once: true }); }
-    const handle: ActiveHandle = { controller, pendingUserInputs: [], donePromise: Promise.resolve({}), run, projectId, mailbox: opts.mailbox, worktree: opts.worktree, worktreeCoordinator: opts.worktreeCoordinator };
+    const handle: ActiveHandle = { controller, pendingUserInputs: [], donePromise: Promise.resolve({}), run, projectId, mailbox: opts.mailbox, worktree: opts.worktree, worktreeCoordinator: opts.worktreeCoordinator, stopScopedProcesses: opts.stopScopedProcesses };
     this.activeRuns.set(run.subagentId, handle); this.runProjects.set(run.subagentId, projectId);
     const detachMailbox = attachSubAgentMailbox(opts.mailbox, run, handle.pendingUserInputs);
     handle.donePromise = runSubAgentDelegation({
@@ -83,7 +83,7 @@ export class SubAgentManager {
       run.totalTokens += Number(res.totalTokens ?? 0); run.costUsd += Number(res.costUsd ?? 0);
       if (res.summary) run.summary = String(res.summary); if (res.reasoningText) run.reasoningText = String(res.reasoningText); if (res.error) run.error = String(res.error);
       if (opts.worktree && opts.worktreeCoordinator && opts.rootDir && res.ok) {
-        const rec = await reconcileSubAgentWorktree({ coordinator: opts.worktreeCoordinator, workspaceDir: opts.rootDir, projectId, worktree: opts.worktree, provRepo: params.rt?.provRepo });
+        const rec = await reconcileSubAgentWorktree({ coordinator: opts.worktreeCoordinator, workspaceDir: opts.rootDir, projectId, worktree: opts.worktree, provRepo: params.rt?.provRepo, stopScopedProcesses: opts.stopScopedProcesses });
         if (rec.status === 'CONFLICT') { res.ok = false; res.status = 'FAILED'; run.error = `Merge conflict in: ${rec.conflictFiles.join(', ')}`; res.error = run.error; }
       }
       run.completedAt = new Date().toISOString(); this.activeRuns.delete(run.subagentId);
@@ -117,7 +117,7 @@ export class SubAgentManager {
       effectiveRt = effectiveRt ? { ...effectiveRt, workspaceDir: worktree.worktreePath, memoryWorkspaceDir: rootDir, isSharedTree: false } : { workspaceDir: worktree.worktreePath, memoryWorkspaceDir: rootDir, isSharedTree: false };
     }
     this.batchTracker.registerSpawn(batchId, parentNodeId);
-    const handle = this.launchRun(run, { ...params, rt: effectiveRt } as SubAgentDelegationParams, { parentSignal: isBackground ? undefined : (params.parentSignal ?? params.signal), batchId, isBackground, artifactStore: params.artifactStore, mailbox: params.mailbox, worktreeCoordinator: params.worktreeCoordinator, worktree, rootDir });
+    const handle = this.launchRun(run, { ...params, rt: effectiveRt } as SubAgentDelegationParams, { parentSignal: isBackground ? undefined : (params.parentSignal ?? params.signal), batchId, isBackground, artifactStore: params.artifactStore, mailbox: params.mailbox, worktreeCoordinator: params.worktreeCoordinator, worktree, rootDir, stopScopedProcesses: params.stopScopedProcesses });
     if (isBackground) return { ok: true, status: 'RUNNING', subagentId, childNodeId: subagentId, batchId, checkpointId, role, message: 'Sub-agent started in background; completion confirmation will notify parent automatically.' };
     return handle.donePromise;
   }
@@ -157,7 +157,7 @@ export class SubAgentManager {
     if (handle) {
       cancelled = true; handle.controller.abort(Object.assign(new Error('Sub-agent cancelled'), { name: 'AbortError' }));
       await Promise.race([handle.donePromise, new Promise((r) => setTimeout(r, 2500))]);
-      if (handle.worktree && handle.worktreeCoordinator) await handle.worktreeCoordinator.cleanupWorktrees({ workspaceDir: opts?.workspaceDir ?? (handle.worktree.rootWorkspaceDir || this.workspaceDir), workers: [handle.worktree] });
+      if (handle.worktree && handle.worktreeCoordinator) await handle.worktreeCoordinator.cleanupWorktrees({ workspaceDir: opts?.workspaceDir ?? (handle.worktree.rootWorkspaceDir || this.workspaceDir), workers: [handle.worktree], stopScopedProcesses: handle.stopScopedProcesses });
       this.activeRuns.delete(subagentId); this.completedRuns.delete(subagentId);
     }
     const wsDir = opts?.workspaceDir ?? this.workspaceDir;

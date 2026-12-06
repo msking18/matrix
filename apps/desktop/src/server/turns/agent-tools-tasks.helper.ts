@@ -58,6 +58,7 @@ export interface TaskToolExecContext {
   mode: 'project' | 'impromptu'; workspaceId?: string; projectId?: string; nodeId?: string; conversationId?: string;
   tasksRepo?: WorkspaceTasksRepository; impromptuTasks?: ImpromptuTasksStore; eventBus?: DaemonEventBus;
   emitStatus?: (payload: Record<string, unknown>) => void;
+  agentId?: string; agentName?: string; swarmId?: string | null; swarmParentNodeId?: string;
 }
 
 const TASK_TOOL_NAMES = new Set(['set_tasks', 'update_task', 'list_tasks']);
@@ -157,7 +158,8 @@ export function runUpdateTask(ctx: TaskToolExecContext, args: Record<string, unk
   const cur = ctx.tasksRepo.getTaskById(taskId);
   if (!cur) throw new Error(`Unknown workspace task "${taskId}".`);
   if (cur.projectId !== ctx.projectId) throw new Error(`Task "${taskId}" does not belong to the active project.`);
-  if (ctx.nodeId && cur.nodeId !== ctx.nodeId) throw new Error('Cannot update a task belonging to another conversation node.');
+  const swarmAllowed = Boolean(ctx.swarmId && ((ctx.agentId && cur.ownerId === ctx.agentId) || (ctx.agentName && (cur.ownerId === ctx.agentName || cur.ownerId === `@${ctx.agentName}`)) || (ctx.swarmParentNodeId && cur.nodeId === ctx.swarmParentNodeId)));
+  if (ctx.nodeId && cur.nodeId !== ctx.nodeId && !swarmAllowed) throw new Error('Cannot update a task belonging to another conversation node.');
   const patch: TaskPatchInput = {
     ...basePatch, ...(args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId === null || args.parentTaskId === '' ? null : String(args.parentTaskId) } : {}),
     ...(args.ownerKind !== undefined ? { ownerKind: optOwner(args.ownerKind) } : {}), ...(args.ownerId !== undefined ? { ownerId: args.ownerId === null ? null : String(args.ownerId) } : {}),

@@ -12,7 +12,7 @@ const DEFAULT_IDLE_TTL_MS = 15 * 60_000;
 /** Live status snapshot for an open workspace inside {@link WorkspaceRuntimePool}. */
 export interface PooledWorkspaceSummary {
   workspaceId: string; workspaceDir: string; workspaceName: string;
-  attachedClients: number; activeTurns: number; activeSubagents: number; activeBgTasks: number;
+  attachedClients: number; activeTurns: number; activeSubagents: number; activeBgTasks: number; activeSwarms?: number;
   lastActivityAt: string;
 }
 
@@ -140,10 +140,10 @@ export class WorkspaceRuntimePool {
   evictIdle(nowMs = Date.now()): string[] {
     const evicted: string[] = [];
     for (const [workspaceId, entry] of [...this.entries.entries()]) {
-      const { activeTurns, activeSubagents, activeBgTasks } = this.getCounts(entry);
+      const { activeTurns, activeSubagents, activeBgTasks, activeSwarms } = this.getCounts(entry);
       if (
         entry.clients.size === 0 && activeTurns === 0 && activeSubagents === 0
-        && activeBgTasks === 0 && nowMs - entry.lastActivityMs >= this.idleTtlMs
+        && activeBgTasks === 0 && activeSwarms === 0 && nowMs - entry.lastActivityMs >= this.idleTtlMs
       ) {
         this.removeEntry(workspaceId, entry);
         this.publishWorkspaceEvent('workspace.evicted', workspaceId, entry.workspaceDir, entry.workspaceName);
@@ -179,11 +179,12 @@ export class WorkspaceRuntimePool {
     this.eventBus.publish({ topic, source: 'WorkspaceRuntimePool', workspaceId, payload: { workspaceId, workspaceDir, workspaceName } });
   }
 
-  private getCounts(entry: PoolEntry): { activeTurns: number; activeSubagents: number; activeBgTasks: number } {
+  private getCounts(entry: PoolEntry): { activeTurns: number; activeSubagents: number; activeBgTasks: number; activeSwarms: number } {
     return {
       activeTurns: Math.max(0, this.getActiveTurnCount?.(entry.workspaceId) ?? 0),
       activeSubagents: entry.runtime.subagentManager.list().filter((r) => r.status === 'RUNNING').length,
       activeBgTasks: entry.runtime.backgroundTaskManager.list({ status: 'running' }).length,
+      activeSwarms: entry.runtime.hasWorkspace ? entry.runtime.swarmOrchestrator.getActiveCount() : 0,
     };
   }
 

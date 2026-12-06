@@ -4,7 +4,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import type { BackgroundTaskFilter, BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
 import {
   appendTail, buildSanitizedTaskEnv, combineAndScrubOutput, DEFAULT_SHELL_TIMEOUT_MS,
@@ -184,4 +184,16 @@ export class BackgroundTaskManager {
 
   /** Terminates all currently running background shell tasks. */
   killAll(): number { let count = 0; for (const a of this.children.values()) { a.markKilled(); count++; } return count; }
+}
+
+/** Terminates running background tasks in `mgr` whose `cwd` is inside `dirPath`. */
+export function stopScopedProcessesForPath(mgr: Pick<BackgroundTaskManager, 'list' | 'kill'>, dirPath: string): number {
+  const norm = (p: string): string => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+  const target = norm(dirPath);
+  let count = 0;
+  for (const task of mgr.list({ status: 'running' })) {
+    const taskCwd = norm(task.cwd);
+    if ((taskCwd === target || taskCwd.startsWith(`${target}${sep}`)) && mgr.kill(task.id)) count++;
+  }
+  return count;
 }

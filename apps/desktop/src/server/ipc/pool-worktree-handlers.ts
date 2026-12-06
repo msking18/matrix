@@ -2,8 +2,9 @@
  * @fileoverview IPC handler factory for `WorkspaceRuntimePool` management,
  * live workspace/approval activity queries, and opt-in per-chat Git worktrees.
  */
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import type { ChatWorktreeInfo, PoolWorktreeIpcChannelMap } from '../../ipc/pool-worktree-contracts.ts';
+import { stopScopedProcessesForPath } from '../turns/background-task-manager.ts';
 import type { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
 import type { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
@@ -143,20 +144,11 @@ export function createPoolWorktreeHandlers(deps: PoolWorktreeHandlerDeps): PoolW
       const rt = resolveRuntime(req?.workspaceId);
       if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
       const info = resolveWorktreeInfo(rt, req ?? {});
-      const targetPrefix = resolve(info.worktreePath);
-      const stopScopedProcesses = (): void => {
-        for (const task of rt.backgroundTaskManager.list({ status: 'running' })) {
-          const taskCwd = resolve(task.cwd);
-          if (taskCwd === targetPrefix || taskCwd.startsWith(`${targetPrefix}${sep}`)) {
-            rt.backgroundTaskManager.kill(task.id);
-          }
-        }
-      };
       const res = await worktreeService.removeWorktree({
         workspaceDir: rt.workspaceDir,
         worktreePath: info.worktreePath,
         branch: info.branch || req?.branch,
-        stopScopedProcesses,
+        stopScopedProcesses: () => { stopScopedProcessesForPath(rt.backgroundTaskManager, info.worktreePath); },
       });
       worktrees.delete(wtKey(rt.workspaceDir, info.nodeId));
       updateNodeWorktreeCols(rt, info.nodeId, null, null);

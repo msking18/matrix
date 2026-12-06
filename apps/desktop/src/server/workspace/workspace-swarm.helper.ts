@@ -17,7 +17,8 @@ import { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import { SwarmOrchestrator } from '../swarm/swarm-orchestrator.ts';
 import { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
 import { executeAgentTool } from '../turns/agent-tools-executor.ts';
-import type { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import { resolveRunnerAdapter } from '../turns/turn-runner-helpers.ts';
 import type { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 
@@ -46,6 +47,7 @@ export function createWorkspaceSwarmServices(params: {
   skillsManager: SkillsManagerService;
   mcpRegistry: McpRegistryService;
   backgroundTaskManager: BackgroundTaskManager;
+  fileLeaseGuard?: FileLeaseGuard;
   workspaceSettingsStore: WorkspaceSettingsStore;
   getGlobalSettings?: () => MatrixSettings;
   eventBus?: DaemonEventBus;
@@ -63,12 +65,17 @@ export function createWorkspaceSwarmServices(params: {
   const swarmOrchestrator = new SwarmOrchestrator({
     projectId: params.projectId,
     workspaceDir: params.workspaceDir,
+    workspaceId: params.workspaceId,
+    defaultProvider: params.getGlobalSettings?.().orchestration?.subAgent?.provider,
+    defaultModelId: params.getGlobalSettings?.().orchestration?.subAgent?.modelId,
     swarmRepo,
     tasksRepo: params.tasksRepo,
     provRepo: params.provRepo,
     artifactStore: swarmArtifactStore,
     mailbox: swarmMailbox,
     worktreeCoordinator: swarmWorktreeCoordinator,
+    fileLeaseGuard: params.fileLeaseGuard,
+    stopScopedProcesses: (worktreePath) => { stopScopedProcessesForPath(params.backgroundTaskManager, worktreePath); },
     eventBus,
     resolveAdapter: (provider) => resolveRunnerAdapter({
       provider,
@@ -79,6 +86,7 @@ export function createWorkspaceSwarmServices(params: {
     executeTool: (ctx, call) => executeAgentTool({
       ...ctx,
       workspaceId: ctx.workspaceId ?? params.workspaceId,
+      fileLeaseGuard: ctx.fileLeaseGuard ?? params.fileLeaseGuard,
       dlpFirewall: ctx.dlpFirewall ?? params.dlpFirewall,
       scanner: ctx.scanner ?? params.scanner,
       skillsManager: ctx.skillsManager ?? params.skillsManager,

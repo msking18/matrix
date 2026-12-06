@@ -47,6 +47,11 @@ export class SwarmWorktreeCoordinator {
     this.reconciler = reconciler ?? new SwarmMergeReconciler();
   }
 
+  /** Returns true when `workspaceDir` is a valid Git repository. */
+  async isGitRepo(workspaceDir: string): Promise<boolean> {
+    return this.gitAdapter.detect(workspaceDir);
+  }
+
   /** Provisions an isolated worker worktree, pinning memoryWorkspaceDir to workspaceDir. */
   async provisionWorkerWorktree(params: {
     workspaceDir: string;

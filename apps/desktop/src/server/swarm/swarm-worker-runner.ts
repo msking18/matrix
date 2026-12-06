@@ -8,7 +8,7 @@ import type { SwarmIpcEnvelope } from './swarm-ipc-mailbox.ts';
 import type { SwarmWorkerRunParams } from './swarm-types.ts';
 import {
   buildWorkerToolContext, computeUsageDelta, drainRunnerContextDeltas,
-  normalizeAgentRole, SWARM_WORKER_TOOLS,
+  hasIncompleteBlockers, normalizeAgentRole, SWARM_WORKER_TOOLS,
 } from './swarm-worker-runner.helper.ts';
 
 export type SwarmWaitReason = 'task_blocked' | 'message_yield' | 'paused' | null;
@@ -23,6 +23,9 @@ export class SwarmWorkerRunner {
   private readonly pendingIpc: SwarmIpcEnvelope[] = [];
   private readonly pendingHuman: string[] = [];
   private readonly pendingTask: string[] = [];
+  private readonly abortController?: AbortController;
+
+  constructor(abortController?: AbortController) { this.abortController = abortController; }
 
   get status(): SwarmWorkerStatus { return this.currentStatus; }
   get waitingFor(): SwarmWaitReason { return this.waitReason; }
@@ -40,6 +43,7 @@ export class SwarmWorkerRunner {
   cancel(reason = 'Worker cancelled'): void {
     this.isCancelled = true;
     this.cancelReason = reason;
+    if (this.abortController && !this.abortController.signal.aborted) this.abortController.abort(new Error(reason));
     this.wake('cancelled');
   }
 
@@ -48,6 +52,7 @@ export class SwarmWorkerRunner {
   receiveTaskUpdate(update: string): void { this.pendingTask.push(update); }
 
   private waitForWake(): Promise<string | undefined> {
+    if (this.isCancelled) return Promise.resolve('cancelled');
     return new Promise((resolve) => { this.waitResolver = resolve; });
   }
 
@@ -68,7 +73,7 @@ export class SwarmWorkerRunner {
     const editedFiles = new Set<string>();
 
     try {
-      while (worker.taskId && tasksRepo && tasksRepo.getTaskById(worker.taskId)?.isReady === false) {
+      while (worker.taskId && tasksRepo && hasIncompleteBlockers(tasksRepo, worker.taskId)) {
         if (this.isCancelled || params.signal?.aborted) {
           return this.abort(worker, swarmRepo, params, undefined, totalTokens, costUsd, Array.from(editedFiles));
         }
@@ -90,8 +95,8 @@ export class SwarmWorkerRunner {
       const initialDelta = drainRunnerContextDeltas(this.pendingIpc, this.pendingHuman, this.pendingTask);
       messages.push({ role: 'user', content: initialDelta ? `<turn_context>\n${initialDelta}\n</turn_context>\n\n${initialPrompt}` : initialPrompt });
 
-      const provider = params.provider ?? 'anthropic';
-      const modelId = params.modelId ?? 'claude-sonnet-4';
+      const provider = params.provider ?? 'gemini';
+      const modelId = params.modelId ?? 'gemini-2.5-flash';
       const tools = params.tools ?? (params.executeTool ? SWARM_WORKER_TOOLS : []);
       const toolCtx = buildWorkerToolContext(params);
       let fullOutput = '';
@@ -115,25 +120,21 @@ export class SwarmWorkerRunner {
         let stepText = '';
         const toolCalls: NormalizedToolCall[] = [];
 
-        if (adapter?.chatStream) {
-          for await (const chunk of adapter.chatStream({ modelId, role: normalizeAgentRole(worker.role), messages, tools }, resolved?.apiKeyId ?? null, params.signal)) {
-            if (chunk.type === 'text' && chunk.text) { stepText += chunk.text; fullOutput += chunk.text; }
-            else if (chunk.type === 'thought') { fullReasoning += (chunk.text ?? chunk.reasoningContent ?? ''); }
-            else if (chunk.type === 'tool_call' && chunk.toolCall) { toolCalls.push(chunk.toolCall); }
-            else if (chunk.type === 'usage' && chunk.usage) {
-              const { deltaTokens, deltaUsd } = computeUsageDelta(chunk.usage, provider, modelId, resolved?.isFreeTier);
-              totalTokens += deltaTokens;
-              costUsd = Math.round((costUsd + deltaUsd) * 1e10) / 1e10;
-              swarmRepo.addSpend(session.id, deltaUsd, deltaTokens);
-              params.onSpend?.(deltaUsd, deltaTokens);
-              const s = swarmRepo.getSession(session.id);
-              const b = s ? admissionGuard.checkBudget(s) : { ok: true };
-              if (!b.ok) return this.abort(worker, swarmRepo, params, b.reason, totalTokens, costUsd, Array.from(editedFiles));
-            }
+        if (!adapter?.chatStream) throw new Error('No LLM adapter available for swarm worker');
+        for await (const chunk of adapter.chatStream({ modelId, role: normalizeAgentRole(worker.role), messages, tools }, resolved?.apiKeyId ?? null, params.signal)) {
+          if (chunk.type === 'text' && chunk.text) { stepText += chunk.text; fullOutput += chunk.text; }
+          else if (chunk.type === 'thought') { fullReasoning += (chunk.text ?? chunk.reasoningContent ?? ''); }
+          else if (chunk.type === 'tool_call' && chunk.toolCall) { toolCalls.push(chunk.toolCall); }
+          else if (chunk.type === 'usage' && chunk.usage) {
+            const { deltaTokens, deltaUsd } = computeUsageDelta(chunk.usage, provider, modelId, resolved?.isFreeTier);
+            totalTokens += deltaTokens;
+            costUsd = Math.round((costUsd + deltaUsd) * 1e10) / 1e10;
+            swarmRepo.addSpend(session.id, deltaUsd, deltaTokens);
+            params.onSpend?.(deltaUsd, deltaTokens);
+            const s = swarmRepo.getSession(session.id);
+            const b = s ? admissionGuard.checkBudget(s) : { ok: true };
+            if (!b.ok) return this.abort(worker, swarmRepo, params, b.reason, totalTokens, costUsd, Array.from(editedFiles));
           }
-        } else {
-          stepText = `Task done by ${worker.name}`;
-          fullOutput = stepText;
         }
 
         if (toolCalls.length === 0) break;
@@ -151,6 +152,7 @@ export class SwarmWorkerRunner {
           }
         }
         if (shouldYield) {
+          if (this.isCancelled || params.signal?.aborted) return this.abort(worker, swarmRepo, params, undefined, totalTokens, costUsd, Array.from(editedFiles));
           this.setStatus(worker, swarmRepo, params, 'WAITING', 'message_yield');
           await this.waitForWake();
           this.waitReason = null;
@@ -176,6 +178,8 @@ export class SwarmWorkerRunner {
       const updated = swarmRepo.updateWorker(worker.id, { status: 'FAILED', error: msg, totalTokens, costUsd, editedFiles: Array.from(editedFiles), completedAt: new Date().toISOString() });
       params.onStatusChange?.('FAILED');
       params.onComplete?.(updated);
+    } finally {
+      params.fileLeaseGuard?.releaseRun(`swarm-worker-${worker.id}`);
     }
   }
 

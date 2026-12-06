@@ -29,6 +29,7 @@ import { syncLegacyFeatureGroups } from '../project/legacy-feature-groups.helper
 import { resolveWorkspaceProjectId, seedWorkspaceIfEmpty } from './workspace-seed.ts';
 import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import {
   createWorkspaceSwarmServices, type SwarmArtifactStore, type SwarmIpcMailbox,
@@ -40,7 +41,7 @@ export interface WorkspaceRuntimeOptions {
   workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
-  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
@@ -183,7 +184,7 @@ export class WorkspaceRuntime {
       this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;
       this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo); this.workspaceService = workspaceService; this._projectGraph = projectGraph;
       this._turnService = turnService; this._automations = automations; this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
-      this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
+      this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, fileLeaseGuard: this.options.fileLeaseGuard, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
       this.subagentManager.setWorkspaceDir(targetDir); this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
     } catch (err) {
       if (!this.closed) this.close(); else db.close();

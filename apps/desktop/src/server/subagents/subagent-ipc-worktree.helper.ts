@@ -95,6 +95,7 @@ export async function reconcileSubAgentWorktree(params: {
   projectId: string;
   worktree: SwarmWorkerWorktree;
   provRepo?: ProvenanceRepository;
+  stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
 }): Promise<SwarmReconcileResult> {
   return params.coordinator.reconcileAndApply({
     workspaceDir: params.workspaceDir,
@@ -102,5 +103,6 @@ export async function reconcileSubAgentWorktree(params: {
     swarmId: 'subagent',
     workers: [params.worktree],
     provRepo: params.provRepo,
+    stopScopedProcesses: params.stopScopedProcesses,
   });
 }

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
-import type { LLMChatRequest, LLMProviderAdapter, StreamChunk } from '../../../packages/shared-types/src/index.ts';
+import type { LLMChatRequest, LLMProviderAdapter, ProviderId, StreamChunk } from '../../../packages/shared-types/src/index.ts';
 import {
   applyMigrations, MatrixDatabase, ProvenanceRepository,
   SwarmRepository, WorkspaceTasksRepository,
@@ -15,19 +15,19 @@ import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
 import { SwarmArtifactStore } from '../src/server/swarm/swarm-artifact-store.ts';
 import { SwarmIpcMailbox } from '../src/server/swarm/swarm-ipc-mailbox.ts';
 import { SwarmOrchestrator } from '../src/server/swarm/swarm-orchestrator.ts';
-import type { SwarmToolExecutor } from '../src/server/swarm/swarm-types.ts';
+import type { SwarmOrchestratorDeps, SwarmToolExecutor } from '../src/server/swarm/swarm-types.ts';
 import { SwarmWorktreeCoordinator } from '../src/server/swarm/swarm-worktree-coordinator.ts';
 
-export type StreamHandler = (req: LLMChatRequest) => AsyncIterable<StreamChunk> | StreamChunk[];
+export type StreamHandler = (req: LLMChatRequest, signal?: AbortSignal) => AsyncIterable<StreamChunk> | StreamChunk[];
 
-export function createMockAdapter(handler?: StreamHandler): LLMProviderAdapter {
+export function createMockAdapter(handler?: StreamHandler, provider: ProviderId = 'anthropic'): LLMProviderAdapter {
   return {
-    provider: 'anthropic' as const,
+    provider,
     async discoverModels() { return []; },
     async chat() { throw new Error('Not implemented'); },
-    async *chatStream(req: LLMChatRequest) {
+    async *chatStream(req: LLMChatRequest, _keyId?: string | null, signal?: AbortSignal) {
       if (handler) {
-        for await (const chunk of handler(req)) yield chunk;
+        for await (const chunk of handler(req, signal)) yield chunk;
       } else {
         yield { type: 'text', text: 'Task finished' };
       }
@@ -36,8 +36,12 @@ export function createMockAdapter(handler?: StreamHandler): LLMProviderAdapter {
 }
 
 export function createSwarmTestHarness(opts?: {
-  handler?: StreamHandler;
+  handler?: (req: LLMChatRequest, signal?: AbortSignal) => AsyncIterable<StreamChunk> | StreamChunk[];
   workspaceDir?: string;
+  workspaceId?: string;
+  defaultProvider?: ProviderId;
+  defaultModelId?: string;
+  resolveAdapter?: SwarmOrchestratorDeps['resolveAdapter'] | null;
   executeTool?: SwarmToolExecutor;
   tools?: import('../../../packages/shared-types/src/index.ts').NormalizedToolDefinition[];
 }) {
@@ -52,10 +56,13 @@ export function createSwarmTestHarness(opts?: {
   const mailbox = new SwarmIpcMailbox({ swarmRepo, tasksRepo, eventBus, firewall });
   const worktreeCoordinator = new SwarmWorktreeCoordinator();
 
-  const adapter = createMockAdapter(opts?.handler);
+  const adapter = createMockAdapter(opts?.handler, opts?.defaultProvider ?? 'anthropic');
   const orchestrator = new SwarmOrchestrator({
     projectId: 'test-project',
     workspaceDir: opts?.workspaceDir ?? 'D:/temp/test-ws',
+    workspaceId: opts?.workspaceId,
+    defaultProvider: opts?.defaultProvider,
+    defaultModelId: opts?.defaultModelId,
     swarmRepo,
     tasksRepo,
     provRepo,
@@ -65,7 +72,9 @@ export function createSwarmTestHarness(opts?: {
     eventBus,
     tools: opts?.tools,
     executeTool: opts?.executeTool,
-    resolveAdapter: async () => ({ adapter, apiKeyId: 'mock-key' }),
+    resolveAdapter: opts?.resolveAdapter === null
+      ? undefined
+      : (opts?.resolveAdapter ?? (async () => ({ adapter, apiKeyId: 'mock-key' }))),
   });
 
   return {
