@@ -16,6 +16,7 @@ import { runMatrixDaemonCommand } from './commands/daemon-lifecycle.cmd.ts';
 import { runMatrixMcpServeCommand } from './commands/mcp-serve.cmd.ts';
 import { runMatrixTokensCommand, runMatrixWebhooksCommand } from './commands/api-manage.cmd.ts';
 import { runMatrixPluginCommand } from './commands/plugin.cmd.ts';
+import { runMatrixAutomationCliCommand } from './commands/automation.cmd.ts';
 import { tryAttachToDaemon } from './commands/daemon-attach.helper.ts';
 import { runMatrixConfigCommand, runMatrixMemoryCommand, runMatrixModelsCommand } from './commands/models-config.cmd.ts';
 import { runMatrixImportCommand, runMatrixMcpCommand } from './commands/mcp-import.cmd.ts';
@@ -121,6 +122,8 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
   if (cmd === 'tokens') return emit(await runMatrixTokensCommand(rest, { cwd, globalDir, masterPassphrase, standalone, env, fetchFn: io?.fetchFn }));
   if (cmd === 'webhooks') return emit(await runMatrixWebhooksCommand(rest, { cwd, globalDir, masterPassphrase, standalone, env, fetchFn: io?.fetchFn }));
   if (cmd === 'plugin') return emit(await runMatrixPluginCommand(rest, { cwd, globalDir, masterPassphrase }));
+  if (cmd === 'macro') return emit(await runMatrixAutomationCliCommand('macro', rest, { cwd, globalDir, masterPassphrase }));
+  if (cmd === 'automation') return emit(await runMatrixAutomationCliCommand('automation', rest, { cwd, globalDir, masterPassphrase }));
   if (cmd === 'completion') return emit(runMatrixCompletionCommand(rest));
 
   if (cmd === 'chat' || cmd === 'run' || cmd.startsWith('-')) {

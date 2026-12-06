@@ -26,6 +26,7 @@ import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
 import { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import { PluginProcessHost } from '../plugins/plugin-process-host.ts';
 import { PluginHookEngine } from '../plugins/plugin-hook-engine.ts';
+import { DaemonCronScheduler } from '../automations/daemon-cron-scheduler.ts';
 import { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
 import { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
@@ -51,7 +52,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; pluginManager: PluginManagerService; pluginHost: PluginProcessHost; pluginHookEngine: PluginHookEngine; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; pluginManager: PluginManagerService; pluginHost: PluginProcessHost; pluginHookEngine: PluginHookEngine; cronScheduler: DaemonCronScheduler; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -72,6 +73,11 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const pluginHost = new PluginProcessHost({ apiTokensStore: globalRegistry.apiTokens, pluginsStore: globalRegistry.plugins });
   const pluginHookEngine = new PluginHookEngine({ pluginManager, processHost: pluginHost, dlpFirewall: globalRegistry.vault.dlpFirewall });
   pluginHookEngine.attachEventBus(eventBus);
+  const cronScheduler = new DaemonCronScheduler({
+    inboxStore: globalRegistry.automationInbox,
+    eventBus,
+    executeSchedule: async (sched) => resolveRuntime(sched.workspaceId).automations.invokeWorkflow(sched.workflowId, { nodeId: 'cron-scheduler' }),
+  });
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
   const taskMutationTracker = new TaskMutationTracker();
@@ -157,8 +163,9 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, cronScheduler, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
+        cronScheduler.stop();
         pluginHookEngine.dispose();
         void pluginHost.stopAll();
         webhookDispatcher.dispose();

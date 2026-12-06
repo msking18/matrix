@@ -47,6 +47,8 @@ Commands:
   tokens <list|create|revoke> [args]           Manage SHA-256 scoped API tokens
   webhooks <list|create|delete> [args]         Manage inbound/outbound HMAC webhooks
   plugin <list|install|enable|disable|...>     Manage Matrix Tier 1 & Tier 2 plugins
+  macro <list|run> [args]                      List or run YAML developer macros
+  automation <list|run|templates|inbox>        Manage scheduled/on-demand automations
   completion [powershell|bash|zsh]             Print shell tab-completion script
 
 Flags:

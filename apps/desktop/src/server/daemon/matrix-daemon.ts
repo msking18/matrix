@@ -70,6 +70,7 @@ export async function startMatrixDaemon(opts: StartMatrixDaemonOptions = {}): Pr
     const plane = server.getControlPlane();
     if (!plane) return false;
     if ((plane.turnRunner?.getActiveTurnCount() ?? 0) > 0) return true;
+    if (plane.globalRegistry.automationInbox.hasEnabledSchedules()) return true;
     return plane.pool.listOpen().some((w) => w.activeTurns > 0 || w.activeSubagents > 0 || w.activeBgTasks > 0 || (w.activeSwarms ?? 0) > 0);
   };
 

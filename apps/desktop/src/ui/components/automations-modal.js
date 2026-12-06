@@ -4,12 +4,9 @@
  */
 import { addOpts, mk, PROVIDERS } from './dag-workbench-drawer.js';
 import { renderSafeMarkdown } from './markdown-renderer.js';
+import { renderAutomationsInboxPane } from './automations-inbox-tab.js';
 
-const DEFAULT_MODELS = {
-  anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4',
-  groq: 'llama-3.3-70b-versatile', deepseek: 'deepseek-chat', xai: 'grok-3', mistral: 'codestral-latest',
-  together: 'Qwen/Qwen2.5-Coder-32B-Instruct', cerebras: 'llama-3.3-70b', ollama: 'qwen2.5-coder:14b',
-};
+const DEFAULT_MODELS = { anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4', ollama: 'qwen2.5-coder:14b' };
 const KIND_BADGE = { SUB_AGENT: ['badge badge-openrouter', 'SUB-AGENT'], MACRO: ['badge badge-openai', 'MACRO'] };
 const col = (gap = 8) => ({ display: 'flex', flexDirection: 'column', gap: `${gap}px` });
 const row = (gap = 6, extra) => ({ display: 'flex', alignItems: 'center', gap: `${gap}px`, flexWrap: 'wrap', ...extra });
@@ -17,17 +14,10 @@ let activeClose = null;
 
 async function runAction(ctx, btn, fn) {
   if (btn) btn.disabled = true;
-  try { await fn(); } catch (err) {
-    ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
-  } finally { if (btn?.isConnected) btn.disabled = false; }
+  try { await fn(); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } finally { if (btn?.isConnected) btn.disabled = false; }
 }
 
-/**
- * Opens the first-class Workspace Automations & Macros modal.
- * @param {Record<string, any>} ctx Shell context (`invokeIpc`, `state`, `showToast`, `refreshTopTelemetry`).
- * @param {string | null | undefined} targetNodeId Optional node ID to invoke automations against.
- * @param {(() => Promise<void> | void) | undefined} onMutated Callback invoked after run/create/update/delete.
- */
+/** Opens the Workspace Automations, Macros, Templates & Runs Inbox modal. */
 export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   const root = document.getElementById('modal-root');
   if (!root) return;
@@ -40,7 +30,17 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   const closeBtn = mk('button', 'modal-close', '×', null, { type: 'button' });
   closeBtn.setAttribute('aria-label', 'Close');
   const head = mk('div', 'modal-head');
-  head.append(mk('h3', null, 'Automations & Sub-Agent Macros ⚡', null, { id: 'automations-modal-title' }), closeBtn);
+  const inboxBtn = mk('button', 'btn btn-sm', 'Templates, Schedules & Inbox', null, { type: 'button', marginLeft: 'auto', marginRight: '8px' });
+  const inboxPane = mk('div', 'view-stack', null, { display: 'none', gap: '8px', minHeight: '0' });
+  let showingInbox = false;
+  inboxBtn.addEventListener('click', () => {
+    showingInbox = !showingInbox;
+    inboxBtn.textContent = showingInbox ? 'Back to Workflows' : 'Templates, Schedules & Inbox';
+    inboxPane.style.display = showingInbox ? 'flex' : 'none';
+    for (const n of [targetRow, listBox, outBox, form]) n.style.display = showingInbox ? 'none' : '';
+    if (showingInbox) void renderAutomationsInboxPane(inboxPane, ctx, async () => { await reload(); await onMutated?.(); });
+  });
+  head.append(mk('h3', null, 'Automations & Sub-Agent Macros ⚡', null, { id: 'automations-modal-title' }), inboxBtn, closeBtn);
   const body = mk('div', 'modal-body');
   dlg.append(head, body);
   bd.appendChild(dlg);
@@ -177,7 +177,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
     });
   });
 
-  body.append(targetRow, listBox, outBox, form);
+  body.append(targetRow, listBox, outBox, form, inboxPane);
 
   void (async () => {
     try {

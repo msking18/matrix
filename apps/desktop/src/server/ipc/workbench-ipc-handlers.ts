@@ -31,6 +31,7 @@ import { createAgentTaskIpcHandlers } from './agent-tasks-ipc-handlers.ts';
 import { createSwarmIpcHandlers } from './swarm-ipc-handlers.ts';
 import { createApiIpcHandlers } from './api-ipc-handlers.ts';
 import { createPluginsIpcHandlers } from './plugins-ipc-handlers.ts';
+import { createAutomationsV2IpcHandlers } from './automations-v2-ipc-handlers.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import type { PluginProcessHost } from '../plugins/plugin-process-host.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
@@ -74,6 +75,7 @@ export function createWorkbenchIpcHandlers(
     ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...createSwarmIpcHandlers({ getRuntime, globalRegistry }),
     ...createApiIpcHandlers({ globalRegistry }),
+    ...createAutomationsV2IpcHandlers({ getRuntime, globalRegistry }),
     ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost, globalRegistry }) : ({} as Record<string, never>)),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
@@ -120,13 +122,12 @@ export function createWorkbenchIpcHandlers(
     'conversation:saveLayout': async (req) => getRuntime().projectGraph.saveLayout(req),
     'orchestrator:dispatchTurn': async (req) => {
       const rt = getRuntime();
-      const autoToken = req.prompt?.trim().match(/^\/auto:([^\s]+)/i)?.[1];
+      const autoToken = req.prompt?.trim().match(/^\/(?:auto|macro):([^\s]+)/i)?.[1];
       if (autoToken) {
         const r = await rt.automations.invokeAutomation({ automationId: autoToken, parentNodeId: req.nodeId });
         return {
-          status: 'SUCCESS', turnId: r.runId, assistantMessage: r.reportSummary,
-          costUsd: r.automation.kind === 'SUB_AGENT' ? 0.0018 : 0,
-          totalTokens: r.automation.kind === 'SUB_AGENT' ? 420 : 0, transcript: r.transcript,
+          status: r.status === 'COMPLETED' ? 'SUCCESS' : 'FAILED', turnId: r.runId, assistantMessage: r.reportSummary,
+          costUsd: r.costUsd, totalTokens: r.totalTokens, transcript: r.transcript,
         };
       }
       return rt.turnService.dispatchTurn(req);
