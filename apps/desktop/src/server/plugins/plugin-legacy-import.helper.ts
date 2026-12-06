@@ -10,6 +10,7 @@ export interface LegacyPluginImportItem {
   installDir: string;
   skillsCount: number;
   rulesCount: number;
+  skippedWarnings: string[];
 }
 
 /** Imports legacy Antigravity plugin folders into Matrix Tier 1 plugin bundles. */
@@ -57,17 +58,25 @@ export function importLegacyAntigravityPlugins(opts: {
       }
     }
 
+    const skippedWarnings: string[] = [];
+    if (existsSync(join(srcDir, 'hooks', 'hooks.json')) || existsSync(join(srcDir, 'hooks.json'))) {
+      skippedWarnings.push('hooks.json not imported (requires Tier 2 JS/TS adapter)');
+    }
+    if (existsSync(join(srcDir, '.mcp.json')) || existsSync(join(srcDir, 'mcp.json'))) {
+      skippedWarnings.push('.mcp.json not imported (use MCP Import Wizard)');
+    }
+
     const manifest = {
       id: safeId,
       name: `${entry.name} (Imported)`,
       version: '1.0.0',
-      description: `Imported from legacy Antigravity plugin "${entry.name}".`,
+      description: `Imported from legacy Antigravity plugin "${entry.name}".${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
       tier: 1,
       permissions: [],
       contributes: { skills, rules },
     };
     writeFileSync(join(destDir, 'matrix-plugin.json'), JSON.stringify(manifest, null, 2), 'utf8');
-    imported.push({ id: safeId, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length });
+    imported.push({ id: safeId, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length, skippedWarnings });
   }
 
   return { imported };

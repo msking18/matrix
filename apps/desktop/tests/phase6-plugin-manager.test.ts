@@ -73,9 +73,11 @@ test('PluginManagerService handles install, approval gate, tamper detection, dis
     const legacySkillDir = join(homeDir, '.gemini', 'config', 'plugins', 'my-legacy', 'skills', 'foo');
     mkdirSync(legacySkillDir, { recursive: true });
     writeFileSync(join(legacySkillDir, 'SKILL.md'), '---\nname: foo\ndescription: Foo\n---\n', 'utf8');
+    writeFileSync(join(homeDir, '.gemini', 'config', 'plugins', 'my-legacy', '.mcp.json'), '{}', 'utf8');
     const imp = mgr.importLegacyPlugins();
     assert.equal(imp.imported.length, 1);
     assert.equal(imp.imported[0].id, 'legacy-my-legacy');
+    assert.ok(imp.imported[0].skippedWarnings.some((w) => w.includes('.mcp.json')));
     assert.equal(mgr.listPlugins()[0].status, 'PENDING_APPROVAL');
   } finally {
     reg.close();

@@ -34,7 +34,12 @@ export async function renderPluginsTab(pane, ctx) {
   const importBtn = el('button', 'btn btn-sm', 'Import Legacy Plugins', { type: 'button' });
   importBtn.addEventListener('click', async () => {
     const res = await ctx.invokeIpc('plugins:importLegacy');
-    ctx?.showToast?.(`Imported ${res?.imported?.length ?? 0} legacy plugin(s)`);
+    const items = res?.imported || [];
+    const warnings = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
+    const msg = warnings.length
+      ? `Imported ${items.length} plugin(s). Skipped: ${warnings.join(' | ')}`
+      : `Imported ${items.length} legacy plugin(s)`;
+    ctx?.showToast?.(msg, warnings.length ? 'warn' : undefined);
     await renderPluginsTab(pane, ctx);
   });
   bar.append(srcInput, scopeSel, installBtn, importBtn);
