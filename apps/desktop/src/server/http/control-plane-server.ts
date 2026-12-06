@@ -25,7 +25,7 @@ import { bootstrapWorkspaceControlPlane, type BootstrappedControlPlane } from '.
 export interface ControlPlaneServerOptions {
   workspaceDir?: string | null; dbPath?: string; host?: string; port?: number; authToken?: string;
   masterPassphrase?: string; enableLiveHardware?: boolean; uiDir?: string; controlPlane?: BootstrappedControlPlane;
-  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean; devCookieOnRoot?: boolean;
+  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; pluginsGlobalDir?: string; seedDemo?: boolean; devCookieOnRoot?: boolean;
   enableDaemonProxy?: boolean; executeProxyTurn?: ProxyTurnExecutor;
   onShutdownRequested?: () => Promise<void> | void; getDaemonStatus?: () => Record<string, unknown>;
 }
@@ -69,7 +69,7 @@ export class ControlPlaneServer {
         masterPassphrase: this.options.masterPassphrase, enableLiveHardware: this.options.enableLiveHardware,
         globalDbPath: this.options.globalDbPath, mcpGlobalPath: this.options.mcpGlobalPath,
         skillsGlobalDir: this.options.skillsGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir,
-        seedDemo: this.options.seedDemo,
+        pluginsGlobalDir: this.options.pluginsGlobalDir, seedDemo: this.options.seedDemo,
       });
       this.ownsPlane = true;
     }

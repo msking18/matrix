@@ -23,6 +23,9 @@ import { ChatWorktreeService } from './chat-worktree-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
+import { PluginManagerService } from '../plugins/plugin-manager-service.ts';
+import { PluginProcessHost } from '../plugins/plugin-process-host.ts';
+import { PluginHookEngine } from '../plugins/plugin-hook-engine.ts';
 import { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
 import { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
@@ -39,7 +42,7 @@ export type { ProvenanceBlamePayload };
 export interface BootstrapWorkspaceOptions {
   workspaceDir?: string | null; dbPath?: string; masterPassphrase?: string;
   enableLiveHardware?: boolean; sampleHardware?: () => Promise<HardwareDashboardPayload>;
-  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string; fsDialog?: FsDialogService;
+  globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string; pluginsGlobalDir?: string; fsDialog?: FsDialogService;
   seedDemo?: boolean;
 }
 
@@ -48,7 +51,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; pluginManager: PluginManagerService; pluginHost: PluginProcessHost; pluginHookEngine: PluginHookEngine; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -65,6 +68,10 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const globalRegistry = openGlobalRegistry(options, initialDir);
   const eventBus = new DaemonEventBus();
   const webhookDispatcher = new WebhookDispatcher(eventBus, globalRegistry.webhooks);
+  const pluginManager = new PluginManagerService({ pluginsStore: globalRegistry.plugins, globalPluginsDir: options.pluginsGlobalDir });
+  const pluginHost = new PluginProcessHost({ apiTokensStore: globalRegistry.apiTokens, pluginsStore: globalRegistry.plugins });
+  const pluginHookEngine = new PluginHookEngine({ pluginManager, processHost: pluginHost, dlpFirewall: globalRegistry.vault.dlpFirewall });
+  pluginHookEngine.attachEventBus(eventBus);
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
   const taskMutationTracker = new TaskMutationTracker();
@@ -82,13 +89,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
       agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo,
-      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard,
+      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalVault: globalRegistry.vault,
-    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
@@ -141,7 +148,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),
       workbench: createWorkbenchIpcHandlers({
         getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, taskMutationTracker, eventBus, turnRunner,
-        pool, worktreeService, syncOpenedWorkspace, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
+        pool, worktreeService, syncOpenedWorkspace, pluginManager, pluginHost, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
       }),
     });
 
@@ -150,8 +157,10 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
+        pluginHookEngine.dispose();
+        void pluginHost.stopAll();
         webhookDispatcher.dispose();
         try { turnRunner.abortAll(); } finally {
           try { pool.closeAll(); } finally {

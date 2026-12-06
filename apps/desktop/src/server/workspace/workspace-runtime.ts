@@ -31,6 +31,7 @@ import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
 import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import {
   createWorkspaceSwarmServices, type SwarmArtifactStore, type SwarmIpcMailbox,
   type SwarmOrchestrator, type SwarmRepository, type SwarmWorktreeCoordinator, type WorkspaceSwarmServices,
@@ -41,7 +42,7 @@ export interface WorkspaceRuntimeOptions {
   workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
-  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; pluginManager?: PluginManagerService;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
@@ -146,7 +147,7 @@ export class WorkspaceRuntime {
     });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
-    this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo });
+    this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, pluginManager: this.options.pluginManager });
     this.subagentManager.setWorkspaceDir('');
     this.backgroundTaskManager.setStorePath('');
   }
@@ -180,7 +181,7 @@ export class WorkspaceRuntime {
       const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId, globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth });
       const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir }), rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
-      const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings });
+      const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings, pluginManager: this.options.pluginManager });
       this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;
       this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo); this.workspaceService = workspaceService; this._projectGraph = projectGraph;
       this._turnService = turnService; this._automations = automations; this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;

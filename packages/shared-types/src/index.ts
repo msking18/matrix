@@ -10,3 +10,4 @@ export type * from './hardware.types.ts';
 export type * from './stream.types.ts';
 export { ALL_PERMISSION_SCOPES } from './api.types.ts';
 export type * from './api.types.ts';
+export type * from './plugin.types.ts';

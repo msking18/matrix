@@ -14,6 +14,7 @@ import { handleV1WorkspaceExtraRoute } from './v1-workspace-extra-routes.ts';
 import { handleV1EventsSse } from './ws-events-server.ts';
 import { handleMatrixMcpHttpRequest } from './matrix-mcp-server.ts';
 import { handleInboundWebhookTrigger, handleWebhookManagementRoute } from './v1-webhooks-route.ts';
+import { handleV1PluginsRoute } from './v1-plugins-route.ts';
 
 /** Context required by {@link handleV1ApiRequest}. */
 export interface V1RouterContext {
@@ -60,6 +61,7 @@ export async function handleV1ApiRequest(
     }
 
     if (await handleWebhookManagementRoute(req, res, url, ctx.plane, ctx.principal)) return true;
+    if (await handleV1PluginsRoute(req, res, url, ctx.plane, ctx.principal, ctx.baseUrl)) return true;
     if (await handleV1GlobalRoute(req, res, url, ctx.plane, ctx.principal)) return true;
 
     const wsMatch = url.pathname.match(/^\/api\/v1\/workspaces\/([^/]+)(\/.*)$/);

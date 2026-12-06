@@ -46,6 +46,7 @@ Commands:
   mcp-serve [--token T] [--url U]              Serve Matrix tools over stdio MCP JSON-RPC
   tokens <list|create|revoke> [args]           Manage SHA-256 scoped API tokens
   webhooks <list|create|delete> [args]         Manage inbound/outbound HMAC webhooks
+  plugin <list|install|enable|disable|...>     Manage Matrix Tier 1 & Tier 2 plugins
   completion [powershell|bash|zsh]             Print shell tab-completion script
 
 Flags:

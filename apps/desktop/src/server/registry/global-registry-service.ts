@@ -17,6 +17,7 @@ import {
 } from './global-registry-schema.helper.ts';
 import { GlobalSettingsStore } from './global-settings-store.ts';
 import { ApiTokensStore } from './api-tokens-store.ts';
+import { PluginsStore } from './plugins-store.ts';
 import { WebhooksStore } from './webhooks-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
 import { ImpromptuStore } from './impromptu-store.ts';
@@ -41,6 +42,7 @@ export class GlobalRegistryService {
   readonly #impromptu: ImpromptuStore;
   readonly #settings: GlobalSettingsStore;
   readonly apiTokens: ApiTokensStore;
+  readonly plugins: PluginsStore;
   readonly webhooks: WebhooksStore;
   readonly vault: GlobalVaultStore;
 
@@ -60,6 +62,7 @@ export class GlobalRegistryService {
     this.#impromptu = new ImpromptuStore(this.#db, resolveImpromptuTempRoot(this.#dbPath));
     this.#settings = new GlobalSettingsStore(this.#db);
     this.apiTokens = new ApiTokensStore(this.#db);
+    this.plugins = new PluginsStore(this.#db);
     this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase });
     this.webhooks = new WebhooksStore(this.#db, this.vault.enclave);
   }
