@@ -143,7 +143,7 @@ export function importLegacyAntigravityPlugins(opts: {
 
     const manifest = {
       id: safeId,
-      name: `${cand.name} (${cand.sourceHost})`,
+      name: cand.name,
       version: '1.0.0',
       description: `${cand.description}${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
       tier: 1,

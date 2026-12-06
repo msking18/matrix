@@ -93,7 +93,8 @@ export async function renderPluginsTab(pane, ctx) {
     const head = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
     head.append(el('div', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }), el('div', '', null, null, { display: 'flex', gap: '6px' }));
     head.firstChild.append(
-      el('strong', '', `${p.name} (${p.id})`),
+      el('strong', '', p.name),
+      ...(p.id !== p.name ? [el('span', 'badge mono', p.id)] : []),
       el('span', 'badge mono', `v${p.version} · Tier ${p.tier} · ${p.scope}`),
       el('span', `badge ${p.status === 'ACTIVE' ? 'badge-openai' : p.status === 'TAMPERED' || p.status === 'ERROR' ? 'badge-danger' : 'badge-gold'} mono`, p.status),
     );
