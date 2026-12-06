@@ -12,7 +12,7 @@ const el = (tag, cls, text, props, css) => {
 };
 
 /** Renders the API, Tokens & Webhooks settings tab into `pane`. */
-export async function renderApiTab(pane, draft, setField, ctx) {
+export async function renderApiTab(pane, draft, setField, ctx, uiState = {}) {
   pane.replaceChildren(el('div', 'muted', 'Loading Platform API settings...'));
   const [tokRes, whRes, epRes] = await Promise.allSettled([
     ctx.invokeIpc('apiTokens:list'),
@@ -20,6 +20,9 @@ export async function renderApiTab(pane, draft, setField, ctx) {
     ctx.invokeIpc('api:getEndpoints'),
   ]);
   const tokens = tokRes.status === 'fulfilled' ? tokRes.value?.tokens || [] : [];
+  const activeTokens = tokens.filter((t) => !t.revokedAt);
+  const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
+  const visibleTokens = uiState.showRevoked ? tokens : activeTokens;
   const webhooks = whRes.status === 'fulfilled' ? whRes.value?.webhooks || [] : [];
   const ep = epRes.status === 'fulfilled' ? epRes.value : { baseUrl: 'http://127.0.0.1:4173', mcpUrl: 'http://127.0.0.1:4173/api/v1/mcp', proxyOpenAiUrl: 'http://127.0.0.1:4173/proxy/v1' };
 
@@ -42,7 +45,7 @@ export async function renderApiTab(pane, draft, setField, ctx) {
   // 2. Scoped API Tokens Card
   const tokCard = el('div', 'card', null, null, { padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' });
   tokCard.append(el('h3', 'section-title', 'Scoped API Tokens (SHA-256)'));
-  const tokBanner = el('div', 'badge badge-gold mono', '', null, { display: 'none', padding: '8px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' });
+  const tokBanner = el('div', 'badge badge-gold mono', uiState.tokBanner || '', null, { display: uiState.tokBanner ? 'block' : 'none', padding: '8px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'text' });
   const tokForm = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '8px' });
   const tokName = el('input', 'input', null, { type: 'text', placeholder: 'Token name (e.g. cursor-proxy, ci-bot)' });
   const scopeBox = el('div', '', null, null, { display: 'flex', flexWrap: 'wrap', gap: '6px' });
@@ -54,33 +57,41 @@ export async function renderApiTab(pane, draft, setField, ctx) {
     lbl.append(chk, el('span', 'mono', s, null, { fontSize: '11px' }));
     scopeBox.append(lbl);
   }
-  const mintBtn = el('button', 'btn btn-sm btn-primary', 'Mint Scoped Token', { type: 'button' });
+  const mintBtn = el('button', 'btn btn-sm btn-primary', 'Mint Scoped Token', { type: 'button' }, { alignSelf: 'flex-start' });
   mintBtn.addEventListener('click', async () => {
     try {
       const res = await ctx.invokeIpc('apiTokens:create', { name: tokName.value.trim(), scopes: [...selectedScopes] });
-      tokBanner.style.display = 'block';
-      tokBanner.textContent = `Copy token now (shown once): ${res.plaintextToken}`;
       ctx?.showToast?.('Scoped API token created');
+      await renderApiTab(pane, draft, setField, ctx, { ...uiState, tokBanner: `Copy token now (shown once): ${res.plaintextToken}` });
     } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   });
   tokForm.append(tokName, scopeBox, mintBtn);
   const tokList = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '6px' });
-  for (const t of tokens) {
+  for (const t of visibleTokens) {
     const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 8px', border: '1px solid var(--border-subtle)', borderRadius: '6px' });
-    row.append(el('span', 'mono', `${t.name} (${t.tokenPrefix}...) [${t.scopes.join(', ')}] ${t.revokedAt ? 'REVOKED' : ''}`, null, { fontSize: '11.5px' }));
+    row.append(el('span', 'mono', `${t.name} (${t.tokenPrefix}...) [${t.scopes.join(', ')}]${t.revokedAt ? ' · REVOKED' : ''}`, null, { fontSize: '11.5px', opacity: t.revokedAt ? '0.55' : '1' }));
     if (!t.revokedAt) {
       const revBtn = el('button', 'btn btn-sm', 'Revoke', { type: 'button' });
-      revBtn.addEventListener('click', async () => { await ctx.invokeIpc('apiTokens:revoke', { tokenId: t.id }); await renderApiTab(pane, draft, setField, ctx); });
+      revBtn.addEventListener('click', async () => {
+        await ctx.invokeIpc('apiTokens:revoke', { tokenId: t.id });
+        ctx?.showToast?.('Token revoked');
+        await renderApiTab(pane, draft, setField, ctx, { ...uiState, tokBanner: '' });
+      });
       row.append(revBtn);
     }
     tokList.append(row);
+  }
+  if (revokedTokens.length > 0) {
+    const toggleRevBtn = el('button', 'btn btn-sm', uiState.showRevoked ? 'Hide revoked tokens' : `Show revoked (${revokedTokens.length})`, { type: 'button' }, { alignSelf: 'flex-start', opacity: '0.75' });
+    toggleRevBtn.addEventListener('click', () => void renderApiTab(pane, draft, setField, ctx, { ...uiState, showRevoked: !uiState.showRevoked }));
+    tokList.append(toggleRevBtn);
   }
   tokCard.append(tokBanner, tokForm, tokList);
 
   // 3. Webhooks Card
   const whCard = el('div', 'card', null, null, { padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' });
   whCard.append(el('h3', 'section-title', 'HMAC Webhooks'));
-  const whBanner = el('div', 'badge badge-gold mono', '', null, { display: 'none', padding: '8px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' });
+  const whBanner = el('div', 'badge badge-gold mono', uiState.whBanner || '', null, { display: uiState.whBanner ? 'block' : 'none', padding: '8px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'text' });
   const whRow = el('div', '', null, null, { display: 'flex', gap: '8px', flexWrap: 'wrap' });
   const whName = el('input', 'input', null, { type: 'text', placeholder: 'Webhook name' });
   const whUrl = el('input', 'input', null, { type: 'text', placeholder: 'Outbound target URL (https://...)' });
@@ -89,9 +100,8 @@ export async function renderApiTab(pane, draft, setField, ctx) {
   whBtn.addEventListener('click', async () => {
     try {
       const res = await ctx.invokeIpc('webhooks:create', { name: whName.value.trim(), direction: 'outbound', targetUrl: whUrl.value.trim(), topics: whTopics.value.split(',').map((s) => s.trim()).filter(Boolean) });
-      whBanner.style.display = 'block';
-      whBanner.textContent = `HMAC Secret (shown once): ${res.plaintextSecret}`;
       ctx?.showToast?.('Webhook created');
+      await renderApiTab(pane, draft, setField, ctx, { ...uiState, whBanner: `HMAC Secret (shown once): ${res.plaintextSecret}` });
     } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   });
   whRow.append(whName, whUrl, whTopics, whBtn);
