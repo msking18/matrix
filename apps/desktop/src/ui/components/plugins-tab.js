@@ -4,9 +4,11 @@ const el = (tag, cls, text, props, css) => {
   if (css) Object.assign(n.style, css);
   return n;
 };
+const TEXT_SUB = { fontSize: '12.5px', color: 'var(--text-secondary, #cbd5e1)', lineHeight: '1.4' };
+const TEXT_META = { fontSize: '11.5px', color: 'var(--text-secondary, #94a3b8)' };
 
 function renderImportWizard(host, pane, ctx) {
-  host.replaceChildren(el('div', 'muted', 'Scanning Antigravity, Claude Code, Codex & Cursor...'));
+  host.replaceChildren(el('div', '', 'Scanning Antigravity, Claude Code, Codex & Cursor...', null, TEXT_SUB));
   void ctx.invokeIpc('plugins:scanExternal').then((res) => {
     const candidates = res?.candidates || [];
     const box = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', borderColor: 'var(--accent-gold, #f59e0b)' });
@@ -15,18 +17,21 @@ function renderImportWizard(host, pane, ctx) {
     top.lastChild.addEventListener('click', () => host.replaceChildren());
     box.append(top);
     if (!candidates.length) {
-      box.append(el('div', 'muted', 'No external plugins found in Antigravity, Claude Code, Codex, or Cursor.'));
+      box.append(el('div', '', 'No external plugins found in Antigravity, Claude Code, Codex, or Cursor.', null, TEXT_SUB));
       host.replaceChildren(box);
       return;
     }
     const selected = new Set(candidates.map((c) => c.candidateId));
     for (const c of candidates) {
-      const row = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer', fontSize: '12px' });
+      const row = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer', padding: '4px 0' });
       const chk = el('input', '', null, { type: 'checkbox', checked: true });
       chk.addEventListener('change', () => (chk.checked ? selected.add(c.candidateId) : selected.delete(c.candidateId)));
       const info = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
-      info.append(el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)`));
-      if (c.skippedWarnings?.length) info.append(el('span', 'muted mono', `Skipped: ${c.skippedWarnings.join('; ')}`, null, { fontSize: '11px' }));
+      info.append(
+        el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)`, null, { fontSize: '12px', color: 'var(--text-primary, #f1f5f9)' }),
+        el('span', '', c.description, null, TEXT_SUB),
+      );
+      if (c.skippedWarnings?.length) info.append(el('span', 'mono', `Skipped: ${c.skippedWarnings.join('; ')}`, null, { fontSize: '11px', color: '#fbbf24' }));
       row.append(chk, info);
       box.append(row);
     }
@@ -40,12 +45,20 @@ function renderImportWizard(host, pane, ctx) {
     });
     box.append(goBtn);
     host.replaceChildren(box);
+  }).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    const errBox = el('div', 'card', null, null, { padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderColor: '#ef4444' });
+    errBox.append(el('span', 'mono', `Scan failed: ${msg} (restart Matrix if daemon was not restarted)`, null, { fontSize: '12px', color: '#fca5a5' }));
+    const closeBtn = el('button', 'btn btn-sm', 'Dismiss', { type: 'button' });
+    closeBtn.addEventListener('click', () => host.replaceChildren());
+    errBox.append(closeBtn);
+    host.replaceChildren(errBox);
   });
 }
 
 /** Renders the Matrix Plugins manager & sandboxed UI panel host into `pane`. */
 export async function renderPluginsTab(pane, ctx) {
-  pane.replaceChildren(el('div', 'muted', 'Loading Matrix plugins...'));
+  pane.replaceChildren(el('div', '', 'Loading Matrix plugins...', null, TEXT_SUB));
   const wsId = ctx?.state?.workspaceId;
   const [listRes, panelsRes] = await Promise.allSettled([
     ctx.invokeIpc('plugins:list', wsId ? { workspaceId: wsId } : undefined),
@@ -101,8 +114,8 @@ export async function renderPluginsTab(pane, ctx) {
     head.lastChild.append(rmBtn);
 
     card.append(head);
-    if (p.description) card.append(el('div', 'muted', p.description, null, { fontSize: '12px' }));
-    card.append(el('div', 'mono muted', `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} | SHA-256: ${p.currentDigest.slice(0, 16)}...`, null, { fontSize: '11px' }));
+    if (p.description) card.append(el('div', '', p.description, null, TEXT_SUB));
+    card.append(el('div', 'mono', `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} | SHA-256: ${p.currentDigest.slice(0, 16)}...`, null, TEXT_META));
     if (p.errorMessage) card.append(el('div', 'badge badge-danger mono', p.errorMessage));
     root.append(card);
   }
@@ -111,7 +124,7 @@ export async function renderPluginsTab(pane, ctx) {
     const pCard = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' });
     pCard.append(el('h3', 'section-title', 'Sandboxed Plugin UI Panels'));
     for (const panel of panels) {
-      pCard.append(el('div', 'mono muted', `${panel.pluginId} / ${panel.title} (${panel.slot})`, null, { fontSize: '11.5px' }));
+      pCard.append(el('div', 'mono', `${panel.pluginId} / ${panel.title} (${panel.slot})`, null, TEXT_META));
       pCard.append(el('iframe', '', null, { src: panel.panelUrl, sandbox: 'allow-scripts', title: panel.title }, { width: '100%', height: '220px', border: '1px solid var(--border-subtle)', borderRadius: '6px', background: 'var(--bg-surface)' }));
     }
     root.append(pCard);

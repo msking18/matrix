@@ -3,7 +3,7 @@
  * Antigravity (`~/.gemini/config/plugins`), Claude Code (`~/.claude/plugins`),
  * Codex (`~/.codex/{plugins,skills}`), and Cursor (`~/.cursor/plugins`).
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type ExternalPluginHost = 'antigravity' | 'claude-code' | 'codex' | 'cursor';
@@ -59,6 +59,27 @@ function collectSkillsAndRules(srcDir: string) {
   return { skills, rules, skippedWarnings };
 }
 
+function extractPluginDescription(srcDir: string, skills: string[], host: ExternalPluginHost): string {
+  for (const rel of ['plugin.json', '.claude-plugin/plugin.json', 'package.json']) {
+    const p = join(srcDir, rel);
+    if (!existsSync(p)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(p, 'utf8')) as { description?: unknown };
+      if (typeof parsed.description === 'string' && parsed.description.trim()) return parsed.description.trim();
+    } catch { /* ignore */ }
+  }
+  for (const s of skills) {
+    const p = join(srcDir, s);
+    if (!existsSync(p)) continue;
+    try {
+      const raw = readFileSync(p, 'utf8');
+      const m = raw.match(/^---\r?\n[\s\S]*?\bdescription:\s*(.+)\r?\n[\s\S]*?---/);
+      if (m?.[1]?.trim()) return m[1].trim().replace(/^["']|["']$/g, '');
+    } catch { /* ignore */ }
+  }
+  return `Imported from ${host} (${skills.length} skill(s)).`;
+}
+
 /** Scans Antigravity, Claude Code, Codex, and Cursor directories for importable plugin bundles. */
 export function scanExternalHarnessPlugins(homeDir: string): ExternalPluginCandidate[] {
   const roots: Array<{ host: ExternalPluginHost; dir: string }> = [
@@ -78,11 +99,12 @@ export function scanExternalHarnessPlugins(homeDir: string): ExternalPluginCandi
       const { skills, rules, skippedWarnings } = collectSkillsAndRules(srcDir);
       if (skills.length === 0 && rules.length === 0) continue;
       const safeName = entry.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+      const description = extractPluginDescription(srcDir, skills, host);
       out.push({
         candidateId: `${host}:${safeName}`,
         sourceHost: host,
         name: entry.name,
-        description: `From ${host} (${skills.length} skill(s), ${rules.length} rule(s))`,
+        description,
         sourceDir: srcDir,
         skillsCount: skills.length,
         rulesCount: rules.length,
@@ -123,7 +145,7 @@ export function importLegacyAntigravityPlugins(opts: {
       id: safeId,
       name: `${cand.name} (${cand.sourceHost})`,
       version: '1.0.0',
-      description: `Imported from ${cand.sourceHost} plugin "${cand.name}" (${skills.length} skill(s), ${rules.length} rule(s)).${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
+      description: `${cand.description}${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
       tier: 1,
       permissions: [],
       contributes: { skills, rules },
