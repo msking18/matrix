@@ -1,82 +1,135 @@
 /**
- * @fileoverview Explicit one-time importer converting legacy `~/.gemini/config/plugins/*`
- * skills and rules into Matrix Tier 1 `matrix-plugin.json` bundles under `~/.matrix/plugins/`.
+ * @fileoverview Multi-harness plugin scanner & selective importer supporting
+ * Antigravity (`~/.gemini/config/plugins`), Claude Code (`~/.claude/plugins`),
+ * Codex (`~/.codex/{plugins,skills}`), and Cursor (`~/.cursor/plugins`).
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+export type ExternalPluginHost = 'antigravity' | 'claude-code' | 'codex' | 'cursor';
+
+export interface ExternalPluginCandidate {
+  candidateId: string;
+  sourceHost: ExternalPluginHost;
+  name: string;
+  description: string;
+  sourceDir: string;
+  skillsCount: number;
+  rulesCount: number;
+  skippedWarnings: string[];
+}
+
 export interface LegacyPluginImportItem {
   id: string;
+  sourceHost: ExternalPluginHost;
   installDir: string;
   skillsCount: number;
   rulesCount: number;
   skippedWarnings: string[];
 }
 
-/** Imports legacy Antigravity plugin folders into Matrix Tier 1 plugin bundles. */
+function collectSkillsAndRules(srcDir: string) {
+  const skills: string[] = [];
+  const rules: string[] = [];
+  const skillsSrc = join(srcDir, 'skills');
+  const rulesSrc = join(srcDir, 'rules');
+
+  if (existsSync(skillsSrc)) {
+    if (existsSync(join(skillsSrc, 'SKILL.md'))) skills.push('skills/SKILL.md');
+    for (const s of readdirSync(skillsSrc, { withFileTypes: true })) {
+      if (!s.isFile() && existsSync(join(skillsSrc, s.name, 'SKILL.md'))) skills.push(`skills/${s.name}/SKILL.md`);
+    }
+  } else if (existsSync(join(srcDir, 'SKILL.md'))) {
+    skills.push('SKILL.md');
+  }
+
+  if (existsSync(rulesSrc)) {
+    for (const r of readdirSync(rulesSrc, { withFileTypes: true })) {
+      if (!r.isDirectory() && r.name.toLowerCase().endsWith('.md')) rules.push(`rules/${r.name}`);
+    }
+  }
+
+  const skippedWarnings: string[] = [];
+  if (existsSync(join(srcDir, 'hooks', 'hooks.json')) || existsSync(join(srcDir, 'hooks.json'))) {
+    skippedWarnings.push('hooks.json not imported (requires Tier 2 JS/TS adapter)');
+  }
+  if (existsSync(join(srcDir, '.mcp.json')) || existsSync(join(srcDir, 'mcp.json'))) {
+    skippedWarnings.push('.mcp.json not imported (use MCP Import Wizard)');
+  }
+  return { skills, rules, skippedWarnings };
+}
+
+/** Scans Antigravity, Claude Code, Codex, and Cursor directories for importable plugin bundles. */
+export function scanExternalHarnessPlugins(homeDir: string): ExternalPluginCandidate[] {
+  const roots: Array<{ host: ExternalPluginHost; dir: string }> = [
+    { host: 'antigravity', dir: join(homeDir, '.gemini', 'config', 'plugins') },
+    { host: 'claude-code', dir: join(homeDir, '.claude', 'plugins') },
+    { host: 'codex', dir: join(homeDir, '.codex', 'plugins') },
+    { host: 'codex', dir: join(homeDir, '.codex', 'skills') },
+    { host: 'cursor', dir: join(homeDir, '.cursor', 'plugins') },
+  ];
+
+  const out: ExternalPluginCandidate[] = [];
+  for (const { host, dir } of roots) {
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile()) continue;
+      const srcDir = join(dir, entry.name);
+      const { skills, rules, skippedWarnings } = collectSkillsAndRules(srcDir);
+      if (skills.length === 0 && rules.length === 0) continue;
+      const safeName = entry.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+      out.push({
+        candidateId: `${host}:${safeName}`,
+        sourceHost: host,
+        name: entry.name,
+        description: `From ${host} (${skills.length} skill(s), ${rules.length} rule(s))`,
+        sourceDir: srcDir,
+        skillsCount: skills.length,
+        rulesCount: rules.length,
+        skippedWarnings,
+      });
+    }
+  }
+  return out;
+}
+
+/** Imports selected (or all) external harness plugins into Matrix Tier 1 bundles. */
 export function importLegacyAntigravityPlugins(opts: {
   homeDir: string;
   targetPluginsDir: string;
+  candidateIds?: string[];
 }): { imported: LegacyPluginImportItem[] } {
-  const legacyRoot = join(opts.homeDir, '.gemini', 'config', 'plugins');
-  if (!existsSync(legacyRoot)) return { imported: [] };
+  const candidates = scanExternalHarnessPlugins(opts.homeDir);
+  const selected = opts.candidateIds?.length
+    ? candidates.filter((c) => opts.candidateIds!.includes(c.candidateId))
+    : candidates;
 
   mkdirSync(opts.targetPluginsDir, { recursive: true });
   const imported: LegacyPluginImportItem[] = [];
 
-  for (const entry of readdirSync(legacyRoot, { withFileTypes: true })) {
-    if (entry.isFile()) continue;
-    const srcDir = join(legacyRoot, entry.name);
-    const skillsSrc = join(srcDir, 'skills');
-    const rulesSrc = join(srcDir, 'rules');
-    const hasSkills = existsSync(skillsSrc);
-    const hasRules = existsSync(rulesSrc);
-    if (!hasSkills && !hasRules) continue;
-
-    const safeId = `legacy-${entry.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`;
+  for (const cand of selected) {
+    const safeId = cand.sourceHost === 'antigravity'
+      ? `legacy-${cand.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`
+      : `${cand.sourceHost}-${cand.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`;
     const destDir = join(opts.targetPluginsDir, safeId);
     mkdirSync(destDir, { recursive: true });
 
-    const skills: string[] = [];
-    if (hasSkills) {
-      cpSync(skillsSrc, join(destDir, 'skills'), { recursive: true });
-      if (existsSync(join(destDir, 'skills', 'SKILL.md'))) skills.push('skills/SKILL.md');
-      for (const s of readdirSync(join(destDir, 'skills'), { withFileTypes: true })) {
-        if (!s.isFile() && existsSync(join(destDir, 'skills', s.name, 'SKILL.md'))) {
-          skills.push(`skills/${s.name}/SKILL.md`);
-        }
-      }
-    }
-
-    const rules: string[] = [];
-    if (hasRules) {
-      cpSync(rulesSrc, join(destDir, 'rules'), { recursive: true });
-      for (const r of readdirSync(join(destDir, 'rules'), { withFileTypes: true })) {
-        if (!r.isDirectory() && r.name.toLowerCase().endsWith('.md')) {
-          rules.push(`rules/${r.name}`);
-        }
-      }
-    }
-
-    const skippedWarnings: string[] = [];
-    if (existsSync(join(srcDir, 'hooks', 'hooks.json')) || existsSync(join(srcDir, 'hooks.json'))) {
-      skippedWarnings.push('hooks.json not imported (requires Tier 2 JS/TS adapter)');
-    }
-    if (existsSync(join(srcDir, '.mcp.json')) || existsSync(join(srcDir, 'mcp.json'))) {
-      skippedWarnings.push('.mcp.json not imported (use MCP Import Wizard)');
-    }
+    const { skills, rules, skippedWarnings } = collectSkillsAndRules(cand.sourceDir);
+    if (existsSync(join(cand.sourceDir, 'skills'))) cpSync(join(cand.sourceDir, 'skills'), join(destDir, 'skills'), { recursive: true });
+    else if (existsSync(join(cand.sourceDir, 'SKILL.md'))) cpSync(join(cand.sourceDir, 'SKILL.md'), join(destDir, 'SKILL.md'));
+    if (existsSync(join(cand.sourceDir, 'rules'))) cpSync(join(cand.sourceDir, 'rules'), join(destDir, 'rules'), { recursive: true });
 
     const manifest = {
       id: safeId,
-      name: `${entry.name} (Imported)`,
+      name: `${cand.name} (${cand.sourceHost})`,
       version: '1.0.0',
-      description: `Imported from legacy Antigravity plugin "${entry.name}".${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
+      description: `Imported from ${cand.sourceHost} plugin "${cand.name}" (${skills.length} skill(s), ${rules.length} rule(s)).${skippedWarnings.length ? ` Note: ${skippedWarnings.join('; ')}.` : ''}`,
       tier: 1,
       permissions: [],
       contributes: { skills, rules },
     };
     writeFileSync(join(destDir, 'matrix-plugin.json'), JSON.stringify(manifest, null, 2), 'utf8');
-    imported.push({ id: safeId, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length, skippedWarnings });
+    imported.push({ id: safeId, sourceHost: cand.sourceHost, installDir: destDir, skillsCount: skills.length, rulesCount: rules.length, skippedWarnings });
   }
 
   return { imported };

@@ -16,7 +16,7 @@ import type {
 } from '../../../../../packages/shared-types/src/index.ts';
 import { makePluginKey, type PluginsStore, type StoredPluginState } from '../registry/plugins-store.ts';
 import { installPluginFromSource } from './plugin-installer.helper.ts';
-import { importLegacyAntigravityPlugins } from './plugin-legacy-import.helper.ts';
+import { importLegacyAntigravityPlugins, scanExternalHarnessPlugins } from './plugin-legacy-import.helper.ts';
 import { loadPluginManifestWithDigest, resolveContainedPluginPath } from './plugin-manifest.helper.ts';
 
 export interface Tier1ContributionsSnapshot {
@@ -140,9 +140,14 @@ export class PluginManagerService {
     return { removed: this.store.deleteByKey(rec.key) };
   }
 
-  /** One-time importer for legacy `~/.gemini/config/plugins/*` bundles. */
-  importLegacyPlugins() {
-    return importLegacyAntigravityPlugins({ homeDir: this.homeDir, targetPluginsDir: this.globalPluginsDir });
+  /** Scans external agent harnesses (Antigravity, Claude Code, Codex, Cursor) for importable plugins. */
+  scanExternalPlugins() {
+    return scanExternalHarnessPlugins(this.homeDir);
+  }
+
+  /** Selective importer for external harness plugins (or all if `candidateIds` omitted). */
+  importLegacyPlugins(candidateIds?: string[]) {
+    return importLegacyAntigravityPlugins({ homeDir: this.homeDir, targetPluginsDir: this.globalPluginsDir, candidateIds });
   }
 
   /** Collects deterministic, sorted Tier 1 contributions from ACTIVE plugins only. */

@@ -61,7 +61,8 @@ export function createPluginsIpcHandlers(deps: {
       return deps.pluginManager.uninstallPlugin(req.pluginKey, wsDir);
     },
 
-    'plugins:importLegacy': async () => deps.pluginManager.importLegacyPlugins(),
+    'plugins:scanExternal': async () => ({ candidates: deps.pluginManager.scanExternalPlugins() }),
+    'plugins:importLegacy': async (req) => deps.pluginManager.importLegacyPlugins(req?.candidateIds),
 
     'plugins:listPanels': async (req) => {
       const c = deps.pluginManager.collectTier1Contributions(wsDirFor(req?.workspaceId));

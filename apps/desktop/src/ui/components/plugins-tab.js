@@ -1,9 +1,47 @@
-/** @fileoverview Plugins tab in Perspective 4: install, Permission & Integrity Review, and sandboxed iframe panels. */
+/** @fileoverview Plugins tab in Perspective 4: install, Import Wizard, Permission/Integrity Review & iframe panels. */
 const el = (tag, cls, text, props, css) => {
   const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
   if (css) Object.assign(n.style, css);
   return n;
 };
+
+function renderImportWizard(host, pane, ctx) {
+  host.replaceChildren(el('div', 'muted', 'Scanning Antigravity, Claude Code, Codex & Cursor...'));
+  void ctx.invokeIpc('plugins:scanExternal').then((res) => {
+    const candidates = res?.candidates || [];
+    const box = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', borderColor: 'var(--accent-gold, #f59e0b)' });
+    const top = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center' });
+    top.append(el('strong', '', 'Import Plugins from External Harnesses'), el('button', 'btn btn-sm', 'Close', { type: 'button' }));
+    top.lastChild.addEventListener('click', () => host.replaceChildren());
+    box.append(top);
+    if (!candidates.length) {
+      box.append(el('div', 'muted', 'No external plugins found in Antigravity, Claude Code, Codex, or Cursor.'));
+      host.replaceChildren(box);
+      return;
+    }
+    const selected = new Set(candidates.map((c) => c.candidateId));
+    for (const c of candidates) {
+      const row = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer', fontSize: '12px' });
+      const chk = el('input', '', null, { type: 'checkbox', checked: true });
+      chk.addEventListener('change', () => (chk.checked ? selected.add(c.candidateId) : selected.delete(c.candidateId)));
+      const info = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
+      info.append(el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)`));
+      if (c.skippedWarnings?.length) info.append(el('span', 'muted mono', `Skipped: ${c.skippedWarnings.join('; ')}`, null, { fontSize: '11px' }));
+      row.append(chk, info);
+      box.append(row);
+    }
+    const goBtn = el('button', 'btn btn-sm btn-primary', 'Import Selected Plugins', { type: 'button' }, { alignSelf: 'flex-start' });
+    goBtn.addEventListener('click', async () => {
+      const imp = await ctx.invokeIpc('plugins:importLegacy', { candidateIds: [...selected] });
+      const items = imp?.imported || [];
+      const warns = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
+      ctx?.showToast?.(warns.length ? `Imported ${items.length}. Skipped: ${warns.join(' | ')}` : `Imported ${items.length} plugin(s)`, warns.length ? 'warn' : undefined);
+      await renderPluginsTab(pane, ctx);
+    });
+    box.append(goBtn);
+    host.replaceChildren(box);
+  });
+}
 
 /** Renders the Matrix Plugins manager & sandboxed UI panel host into `pane`. */
 export async function renderPluginsTab(pane, ctx) {
@@ -17,8 +55,8 @@ export async function renderPluginsTab(pane, ctx) {
   const panels = panelsRes.status === 'fulfilled' ? panelsRes.value?.panels || [] : [];
 
   const root = el('div', 'view-stack', null, null, { gap: '12px' });
+  const wizardHost = el('div');
 
-  // Install & Legacy Import bar
   const bar = el('div', 'card', null, null, { padding: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' });
   const srcInput = el('input', 'input', null, { type: 'text', placeholder: 'Local path, Git URL, .tar.gz/.zip, or registry://...' }, { flex: '1', minWidth: '240px' });
   const scopeSel = el('select', 'input', null, {}, { width: '130px' });
@@ -31,29 +69,16 @@ export async function renderPluginsTab(pane, ctx) {
       await renderPluginsTab(pane, ctx);
     } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   });
-  const importBtn = el('button', 'btn btn-sm', 'Import Legacy Plugins', { type: 'button' });
-  importBtn.addEventListener('click', async () => {
-    const res = await ctx.invokeIpc('plugins:importLegacy');
-    const items = res?.imported || [];
-    const warnings = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
-    const msg = warnings.length
-      ? `Imported ${items.length} plugin(s). Skipped: ${warnings.join(' | ')}`
-      : `Imported ${items.length} legacy plugin(s)`;
-    ctx?.showToast?.(msg, warnings.length ? 'warn' : undefined);
-    await renderPluginsTab(pane, ctx);
-  });
+  const importBtn = el('button', 'btn btn-sm', 'Import from Harnesses...', { type: 'button' });
+  importBtn.addEventListener('click', () => renderImportWizard(wizardHost, pane, ctx));
   bar.append(srcInput, scopeSel, installBtn, importBtn);
-  root.append(bar);
+  root.append(bar, wizardHost);
 
-  // Installed plugins list
   if (!plugins.length) root.append(el('div', 'card empty-state', 'No Matrix plugins installed yet.'));
   for (const p of plugins) {
-    const card = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' });
+    const card = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px' });
     const head = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
-    head.append(
-      el('div', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }),
-      el('div', '', null, null, { display: 'flex', gap: '6px' }),
-    );
+    head.append(el('div', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }), el('div', '', null, null, { display: 'flex', gap: '6px' }));
     head.firstChild.append(
       el('strong', '', `${p.name} (${p.id})`),
       el('span', 'badge mono', `v${p.version} · Tier ${p.tier} · ${p.scope}`),
@@ -75,15 +100,13 @@ export async function renderPluginsTab(pane, ctx) {
     rmBtn.addEventListener('click', async () => { await ctx.invokeIpc('plugins:uninstall', { pluginKey: p.key, workspaceId: wsId }); await renderPluginsTab(pane, ctx); });
     head.lastChild.append(rmBtn);
 
-    card.append(
-      head,
-      el('div', 'mono muted', `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} | SHA-256: ${p.currentDigest.slice(0, 16)}...`, null, { fontSize: '11px' }),
-    );
+    card.append(head);
+    if (p.description) card.append(el('div', 'muted', p.description, null, { fontSize: '12px' }));
+    card.append(el('div', 'mono muted', `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} | SHA-256: ${p.currentDigest.slice(0, 16)}...`, null, { fontSize: '11px' }));
     if (p.errorMessage) card.append(el('div', 'badge badge-danger mono', p.errorMessage));
     root.append(card);
   }
 
-  // Sandboxed UI panels
   if (panels.length) {
     const pCard = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' });
     pCard.append(el('h3', 'section-title', 'Sandboxed Plugin UI Panels'));
