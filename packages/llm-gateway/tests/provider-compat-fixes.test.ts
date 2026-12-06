@@ -125,6 +125,16 @@ test('DeepSeek reasoning_content, Mistral 9-char tool_call_id, OpenRouter plain 
   });
   assert.equal((dsPayload.messages as Array<Record<string, unknown>>)[1]!.reasoning_content, 'Let me think...');
 
+  const groqPayload = new OpenAICompatAdapter({ provider: 'groq', resolveSecret: () => 'sk' }).buildPayload({
+    modelId: 'openai/gpt-oss-120b', role: 'coder',
+    messages: [
+      { role: 'user', content: 'is git initialized?' },
+      { role: 'assistant', content: '', reasoningContent: 'Need to check .git', toolCalls: [{ id: 'call_g1', name: 'run_shell', arguments: {} }] },
+      { role: 'tool', toolCallId: 'call_g1', toolName: 'run_shell', content: 'true' },
+    ],
+  });
+  assert.equal('reasoning_content' in (groqPayload.messages as Array<Record<string, unknown>>)[1]!, false);
+
   const mPayload = new OpenAICompatAdapter({ provider: 'mistral', resolveSecret: () => 'sk' }).buildPayload({
     modelId: 'mistral-large-latest', role: 'coder',
     messages: [

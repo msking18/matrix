@@ -38,7 +38,11 @@ export function buildByteStableMessages(messages: ChatMessage[]): ChatMessage[] 
 }
 
 /** Converts normalized `ChatMessage[]` into OpenAI-compatible (or Ollama object-args) wire messages. */
-export function toOpenAIChatMessages(messages: ChatMessage[], toolArgsAsObject = false): Array<Record<string, unknown>> {
+export function toOpenAIChatMessages(
+  messages: ChatMessage[],
+  toolArgsAsObject = false,
+  includeReasoningContent = true,
+): Array<Record<string, unknown>> {
   return buildByteStableMessages(messages).map((m) => {
     const imageAtts = m.role === 'user'
       ? (m.attachments ?? []).filter((a) => a.kind === 'image' && Boolean(a.contentBase64))
@@ -55,7 +59,7 @@ export function toOpenAIChatMessages(messages: ChatMessage[], toolArgsAsObject =
     return {
       role: m.role,
       content,
-      ...(m.role === 'assistant' && m.reasoningContent ? { reasoning_content: m.reasoningContent } : {}),
+      ...(includeReasoningContent && m.role === 'assistant' && m.reasoningContent ? { reasoning_content: m.reasoningContent } : {}),
       ...(m.role === 'tool' && m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
       ...(m.role === 'tool' && m.toolName ? { name: m.toolName } : {}),
       ...(m.role === 'assistant' && m.toolCalls?.length

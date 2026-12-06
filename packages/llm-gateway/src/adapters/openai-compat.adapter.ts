@@ -121,7 +121,7 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
 
   /** Builds a provider-compliant `/chat/completions` payload without `strict: true` tools. */
   buildPayload(request: LLMChatRequest): Record<string, unknown> {
-    const wireMessages = toOpenAIChatMessages(request.messages);
+    const wireMessages = toOpenAIChatMessages(request.messages, false, this.provider !== 'groq');
     const messages = this.provider === 'mistral' ? sanitizeMistralToolCallIds(wireMessages) : wireMessages;
     const payload: Record<string, unknown> = { model: request.modelId, messages };
     if (request.tools?.length) payload.tools = toOpenAIToolDefinitions(request.tools, false);
