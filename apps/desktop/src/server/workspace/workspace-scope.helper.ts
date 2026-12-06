@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { assertWritableWorkspacePath } from '../../../../../packages/sandbox/src/index.ts';
-import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const IMMUTABLE_IGNORED = new Set(['.git', 'node_modules', '.matrix']);
@@ -95,7 +95,7 @@ export function resolveScopedReadPath(workspaceDir: string, rawPath: string, fol
   if (!existsSync(abs)) throw new Error(`Path not found: "${rawPath}"`);
   const realTarget = realpathSync(abs), realRel = relative(realRoot, realTarget), posixRel = realRel.split(sep).join('/') || '.';
   if (realRel.startsWith('..') || isAbsolute(realRel)) throw new Error(`Path "${rawPath}" resolves outside workspace directory.`);
-  if (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked) throw new Error(`Access denied for protected path "${rawPath}".`);
+  if (isProtectedWorkspacePath(abs, baseRoot).blocked || isProtectedWorkspacePath(realTarget, realRoot).blocked) throw new Error(`Access denied for protected path "${rawPath}".`);
   if (!extMatch) checkFolderRules(posixRel, folders, true);
   else if (posixRel.split('/').some((s) => IMMUTABLE_IGNORED.has(s))) throw new Error(`Access to ignored directory in "${rawPath}" is forbidden.`);
   return { abs: realTarget, rel: extMatch ? `@ext/${extMatch.tag}/${posixRel}` : posixRel, ...(extMatch ? { externalRoot: baseRoot } : {}) };

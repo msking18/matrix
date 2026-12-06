@@ -104,12 +104,12 @@ function buildWorkerRow(sessionId, w, ctx, onRefresh) {
 }
 
 /** Renders a full Swarm card including budget, conflict banner, workers, IPC feed & human messaging. */
-export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh }) {
+export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh, expanded = true }) {
   const s = swarm?.session || {};
   const workers = Array.isArray(swarm?.workers) ? swarm.workers : [];
-  const card = mk('div', 'swarm-card', null, { 'data-swarm-id': s.id });
+  const card = mk('details', 'swarm-card', null, { 'data-swarm-id': s.id, ...(expanded ? { open: true } : {}) });
 
-  const head = mk('div', 'swarm-row-top');
+  const head = mk('summary', 'swarm-row-top swarm-card-summary');
   const st = formatSwarmStatusBadge(s.status);
   const titleWrap = mk('div', 'swarm-row-left');
   titleWrap.append(mk('strong', 'swarm-title', s.title || s.id), mk('span', 'badge mono', s.isolationMode || 'shared'));
@@ -117,11 +117,12 @@ export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh }) {
   headRight.append(mk('span', st.cls, st.label, { 'data-swarm-status': st.label }));
   if (st.label === 'RUNNING' || st.label === 'CONFLICT') {
     const cBtn = mk('button', 'btn btn-xs btn-danger', 'Cancel', { type: 'button', 'data-action': 'cancel-swarm' });
-    cBtn.addEventListener('click', () => { void runAct(ctx, cBtn, async () => { await ctx.invokeIpc('swarm:cancel', { swarmId: s.id }); onRefresh?.(); }); });
+    cBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); void runAct(ctx, cBtn, async () => { await ctx.invokeIpc('swarm:cancel', { swarmId: s.id }); onRefresh?.(); }); });
     headRight.append(cBtn);
   }
   head.append(titleWrap, headRight);
-  card.append(head);
+  const body = mk('div', 'swarm-card-body');
+  card.append(head, body);
 
   if (st.label === 'CONFLICT') {
     const banner = mk('div', 'swarm-conflict-banner');
@@ -135,7 +136,7 @@ export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh }) {
     mnBtn.addEventListener('click', () => { void runAct(ctx, mnBtn, async () => { await ctx.invokeIpc('swarm:resolveConflict', { swarmId: s.id, strategy: 'manual' }); onRefresh?.(); }); });
     cActs.append(agBtn, mnBtn);
     banner.append(cActs);
-    card.append(banner);
+    body.append(banner);
   }
 
   const b = formatSwarmBudget(s);
@@ -144,33 +145,34 @@ export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh }) {
   const bar = mk('div', 'swarm-budget-bar');
   bar.append(mk('div', `swarm-budget-fill${b.pct >= 90 ? ' is-danger' : ''}`, null, null, { width: `${b.pct}%` }));
   bBox.append(bar);
-  card.append(bBox);
+  body.append(bBox);
 
   const wList = mk('div', 'swarm-worker-list');
   for (const w of workers) wList.append(buildWorkerRow(s.id, w, ctx, onRefresh));
-  card.append(wList);
+  body.append(wList);
 
-  const feed = mk('div', 'swarm-msg-feed');
-  if (!messages.length) feed.append(mk('div', 'muted mono', 'No IPC messages yet.', null, { fontSize: '10.5px' }));
-  for (const m of messages.slice(-12)) {
-    const mr = mk('div', 'swarm-msg-row');
-    const mh = mk('div', 'swarm-row-top');
-    mh.append(mk('span', 'mono swarm-msg-route', `${m.fromName || m.fromAgentId} → ${m.toTarget}`), mk('span', MSG_CLS[m.kind] || 'badge', m.kind || 'status'));
-    mr.append(mh, mk('div', 'swarm-msg-summary', m.summary || ''));
-    if (Array.isArray(m.artifactIds) && m.artifactIds.length > 0) {
-      const aRow = mk('div', 'inspector-sub-actions');
-      for (const aid of m.artifactIds) {
-        const ab = mk('button', 'btn btn-xs btn-ghost mono', `Artifact ${String(aid).slice(0, 8)}`, { type: 'button', 'data-action': 'open-msg-artifact' });
-        ab.addEventListener('click', () => openSwarmArtifactModal({ ctx, artifactId: aid, title: `Artifact ${aid}` }));
-        aRow.append(ab);
+  if (messages.length > 0) {
+    const feed = mk('div', 'swarm-msg-feed');
+    for (const m of messages.slice(-12)) {
+      const mr = mk('div', 'swarm-msg-row');
+      const mh = mk('div', 'swarm-row-top');
+      mh.append(mk('span', 'mono swarm-msg-route', `${m.fromName || m.fromAgentId} → ${m.toTarget}`), mk('span', MSG_CLS[m.kind] || 'badge', m.kind || 'status'));
+      mr.append(mh, mk('div', 'swarm-msg-summary', m.summary || ''));
+      if (Array.isArray(m.artifactIds) && m.artifactIds.length > 0) {
+        const aRow = mk('div', 'inspector-sub-actions');
+        for (const aid of m.artifactIds) {
+          const ab = mk('button', 'btn btn-xs btn-ghost mono', `Artifact ${String(aid).slice(0, 8)}`, { type: 'button', 'data-action': 'open-msg-artifact' });
+          ab.addEventListener('click', () => openSwarmArtifactModal({ ctx, artifactId: aid, title: `Artifact ${aid}` }));
+          aRow.append(ab);
+        }
+        mr.append(aRow);
       }
-      mr.append(aRow);
+      feed.append(mr);
     }
-    feed.append(mr);
+    body.append(feed);
   }
-  card.append(feed);
 
-  if (workers.length > 0) {
+  if (workers.length > 0 && ['RUNNING', 'WAITING', 'PAUSED', 'CONFLICT'].includes(st.label)) {
     const form = mk('div', 'swarm-msg-form');
     const sel = mk('select', 'select mono', null, { 'data-role': 'msg-target', 'aria-label': 'Target worker' });
     for (const w of workers) sel.append(mk('option', null, `@${w.name}`, { value: w.name }));
@@ -188,7 +190,7 @@ export function renderSwarmCard({ swarm, messages = [], ctx, onRefresh }) {
       });
     });
     form.append(sel, inp, sendBtn);
-    card.append(form);
+    body.append(form);
   }
   return card;
 }

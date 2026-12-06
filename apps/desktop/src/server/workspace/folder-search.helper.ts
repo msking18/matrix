@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGitignoreMatcher, IMMUTABLE_IGNORED_DIRS } from '../../../../../packages/sandbox/src/index.ts';
-import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const normSeg = (s: string): string => s.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
@@ -63,7 +63,7 @@ function collectScopedDirs(
         if (!statSync(childReal).isDirectory()) continue;
         const rel = relative(rootReal, childReal).split(sep).join('/');
         if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) continue;
-        if (isProtectedPathOrCommand(childPath).blocked || isProtectedPathOrCommand(childReal).blocked) continue;
+        if (isProtectedWorkspacePath(childPath, rootAbs).blocked || isProtectedWorkspacePath(childReal, rootReal).blocked) continue;
         const realKey = normReal(childReal);
         if (visited.has(realKey)) continue;
         if (gitignore.isIgnored(rel, true)) continue;

@@ -25,6 +25,12 @@ export function applySwarmEventToMap(liveSwarms, evt) {
   return true;
 }
 
+/** Computes active count and alert class for the Inspector `Swarm` badge. */
+export function getSwarmBadgeState(liveSwarms) {
+  const active = [...liveSwarms.values()].filter((s) => !['COMPLETED', 'FAILED', 'ABORTED'].includes(s.status));
+  return { total: active.length, cls: active.some((s) => s.alert) ? 'badge badge-danger' : 'badge badge-gold' };
+}
+
 /** Computes total active count and alert class for the Inspector `Agents` badge. */
 export function getAgentsBadgeState(liveSubAgents, liveSwarms) {
   const active = [...liveSwarms.values()].filter((s) => !['COMPLETED', 'FAILED', 'ABORTED'].includes(s.status));
@@ -95,9 +101,13 @@ export function renderInspectorSwarmSection(host, { node, ctx, onRefresh, onSwar
     if (seq !== host.__swarmSeq || host.isConnected === false) return;
 
     const list = mk('div', 'swarm-list');
-    for (const item of details) {
-      list.append(renderSwarmCard({ swarm: item.swarm, messages: item.messages, ctx, onRefresh }));
-    }
+    const isTerminal = (st) => ['COMPLETED', 'FAILED', 'ABORTED'].includes(String(st || '').toUpperCase());
+    const hasActive = details.some((d) => !isTerminal(d.swarm?.session?.status));
+    details.forEach((item, idx) => {
+      const st = item.swarm?.session?.status;
+      const expanded = !isTerminal(st) || (!hasActive && idx === 0);
+      list.append(renderSwarmCard({ swarm: item.swarm, messages: item.messages, ctx, onRefresh, expanded }));
+    });
     host.replaceChildren(hdr, list);
   })();
 }

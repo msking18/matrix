@@ -5,7 +5,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import type { NormalizedToolCall } from '../../../../../packages/shared-types/src/index.ts';
-import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceFolderConfig, WorkspacePermissions } from '../workspace/workspace-settings-store.ts';
 import type { PermissionScope, ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
 import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
@@ -141,7 +141,7 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     }
 
     const targetPath = resolveCallTargetPath(call, rootAbs);
-    if (targetPath.includes('\0') || isProtectedPathOrCommand(targetPath).blocked) {
+    if (targetPath.includes('\0') || isProtectedWorkspacePath(targetPath, rootAbs).blocked) {
       return { allowed: false, reason: `Access denied for protected path "${targetPath}".` };
     }
 

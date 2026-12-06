@@ -114,6 +114,9 @@ describe('WorkspaceCheckpointer & assertWritableWorkspacePath', () => {
     assert.throws(() => assertWritableWorkspacePath(workspace, '.matrix/state.json'));
     assert.throws(() => assertWritableWorkspacePath(workspace, '.vscode/tasks.json'));
     assert.equal(assertWritableWorkspacePath(workspace, 'src/index.ts'), path.join(workspace, 'src', 'index.ts'));
+    const wt = path.join(workspace, '.matrix', 'worktrees', 'swarm-1');
+    assert.equal(assertWritableWorkspacePath(wt, 'README.md'), path.join(wt, 'README.md'));
+    assert.throws(() => assertWritableWorkspacePath(wt, '.matrix/matrix.db'));
   });
 
   it('snapshots a workspace and rolls back deletions, corruptions, and extra files byte-for-byte', () => {

@@ -5,7 +5,7 @@
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGitignoreMatcher, IMMUTABLE_IGNORED_DIRS, type GitignoreMatcher } from '../../../../../packages/sandbox/src/index.ts';
-import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import { isProtectedWorkspacePath } from '../../../../../packages/security-vault/src/index.ts';
 import { resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
 
@@ -74,7 +74,7 @@ function buildFolderBlock(
         const childPath = join(dirAbs, entry.name), childReal = realpathSync(childPath);
         const rel = relative(baseRootReal, childReal).split(sep).join('/');
         if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) continue;
-        if (isProtectedPathOrCommand(childPath).blocked || isProtectedPathOrCommand(childReal).blocked) continue;
+        if (isProtectedWorkspacePath(childPath, baseRootReal).blocked || isProtectedWorkspacePath(childReal, baseRootReal).blocked) continue;
         const st = statSync(childReal), isDir = st.isDirectory();
         if ((!isDir && !st.isFile()) || gitignore.isIgnored(rel, isDir)) continue;
         if (applyRules && (excluded.some((ex) => segMatch(rel, ex)) || (included.length > 0 && !included.some((inc) => segMatch(rel, inc) || (isDir && segMatch(inc, rel)))))) continue;

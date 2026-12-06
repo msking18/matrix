@@ -12,3 +12,7 @@ export {
   EphemeralTokenManager,
   isProtectedPathOrCommand,
 } from './domain-guard.ts';
+export {
+  isManagedWorktreeRoot,
+  isProtectedWorkspacePath,
+} from './worktree-path-guard.helper.ts';

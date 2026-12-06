@@ -160,11 +160,13 @@ test('3. harness-side-drawer updates Agents badge & refreshes live on swarm.* SS
     };
     const drawer = buildHarnessSideDrawer({ node: { id: 'node-1', data: {} }, handoffMd: '', ctx });
     await tick();
-    const badge = drawer.el.querySelector('[data-badge="agents"]')!;
+    const badge = drawer.el.querySelector('[data-badge="swarm"]')!;
     assert.equal(badge.textContent, '1');
     drawer.el.querySelector('[data-tab="agents"]')!.click();
     await tick();
     assert.equal(drawer.el.querySelectorAll('.inspector-sub-card').length, 1);
+    drawer.el.querySelector('[data-tab="swarm"]')!.click();
+    await tick();
     assert.match(drawer.el.textContent, /Live Swarm/);
 
     const swarmEs = env.streams.find((s) => s.url.includes('swarm.*'));

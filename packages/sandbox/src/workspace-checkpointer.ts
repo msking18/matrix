@@ -9,7 +9,7 @@ import {
   readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { isProtectedPathOrCommand } from '../../security-vault/src/index.ts';
+import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../security-vault/src/index.ts';
 import { createGitignoreMatcher, type GitignoreMatcher } from './gitignore.ts';
 
 /** Result returned after capturing a pre-turn workspace checkpoint. */
@@ -103,8 +103,12 @@ export function assertWritableWorkspacePath(workspaceDir: string, targetPath: st
   if (isPersistenceVectorRel(rel) || isPersistenceVectorRel(realRel)) {
     throw new Error(`Write access to persistence vector "${rel}" is forbidden`);
   }
-  for (const candidate of [targetPath, resolved, realTarget]) {
-    const protection = isProtectedPathOrCommand(candidate);
+  const checks = [
+    isProtectedPathOrCommand(targetPath),
+    isProtectedWorkspacePath(resolved, root),
+    isProtectedWorkspacePath(realTarget, realRoot),
+  ];
+  for (const protection of checks) {
     if (protection.blocked) {
       throw new Error(protection.reason ?? `Protected path "${targetPath}" is forbidden`);
     }
