@@ -13,7 +13,7 @@ import { SUPPORTED_PROVIDERS } from './commands/daemon-keys.cmd.ts';
 
 /** Extracted global workspace/vault scope flags and remaining command arguments. */
 export interface ExtractedScopeFlags {
-  dbPath: string; explicitDb: boolean; cwd: string; globalDir?: string; args: string[]; error?: string;
+  dbPath: string; explicitDb: boolean; cwd: string; globalDir?: string; standalone: boolean; args: string[]; error?: string;
 }
 
 /** Full Matrix CLI usage reference printed for `--help`, `-h`, and bare TTY invocations. */
@@ -43,10 +43,13 @@ Commands:
   proxy <env|start> [--port N] [--shell S]     Emit proxy env vars or run Local Gateway Proxy
   env [--port N] [--shell S]                   Alias for "proxy env"
   daemon <start|stop|status> [--port N]        Manage the persistent Matrix background daemon
+  mcp-serve [--token T] [--url U]              Serve Matrix tools over stdio MCP JSON-RPC
+  tokens <list|create|revoke> [args]           Manage SHA-256 scoped API tokens
+  webhooks <list|create|delete> [args]         Manage inbound/outbound HMAC webhooks
   completion [powershell|bash|zsh]             Print shell tab-completion script
 
 Flags:
-  --db <path> | --cwd <dir> | --global-dir <dir>         Database, workspace, and global vault overrides
+  --db <path> | --cwd <dir> | --global-dir <dir> | --standalone
   -p, --print <prompt> | --output-format text|json|stream-json
   --provider <id> | -m, --model <id> | --thinking auto|off|low|medium|high
   -c, --continue | --resume <nodeId> | --fork <nodeId> | --impromptu
@@ -57,7 +60,7 @@ Providers: ${SUPPORTED_PROVIDERS.join(', ')}`;
 
 /** Extracts `--db`, `--cwd`, and `--global-dir` flags while preserving subcommand arguments. */
 export function stripScopeFlags(argv: string[], defaultCwd: string, defaultGlobalDir?: string): ExtractedScopeFlags {
-  let cwd = resolve(defaultCwd), dbPath: string | undefined, explicitDb = false, stopFlags = false;
+  let cwd = resolve(defaultCwd), dbPath: string | undefined, explicitDb = false, stopFlags = false, standalone = false;
   let globalDir = defaultGlobalDir ? resolve(defaultGlobalDir) : undefined;
   const args: string[] = [];
 
@@ -65,11 +68,12 @@ export function stripScopeFlags(argv: string[], defaultCwd: string, defaultGloba
     const token = argv[i]!;
     if (stopFlags) { args.push(token); continue; }
     if (token === '--') { stopFlags = true; args.push(token); continue; }
+    if (token === '--standalone') { standalone = true; continue; }
     const eq = token.indexOf('='), flag = eq > 0 ? token.slice(0, eq) : token, inline = eq > 0 ? token.slice(eq + 1) : undefined;
     if (flag === '--db' || flag === '--cwd' || flag === '--global-dir') {
       const val = inline !== undefined ? inline : argv[i + 1];
       if (!val || (inline === undefined && val.startsWith('-'))) {
-        return { dbPath: dbPath ?? join(cwd, '.matrix', 'matrix.db'), explicitDb, cwd, globalDir, args, error: `Missing path argument for ${flag}${inline !== undefined ? '=' : ''}.` };
+        return { dbPath: dbPath ?? join(cwd, '.matrix', 'matrix.db'), explicitDb, cwd, globalDir, standalone, args, error: `Missing path argument for ${flag}${inline !== undefined ? '=' : ''}.` };
       }
       if (inline === undefined) i++;
       if (flag === '--db') { dbPath = val; explicitDb = true; }
@@ -79,7 +83,7 @@ export function stripScopeFlags(argv: string[], defaultCwd: string, defaultGloba
     }
     args.push(token);
   }
-  return { dbPath: dbPath ?? join(cwd, '.matrix', 'matrix.db'), explicitDb, cwd, globalDir, args };
+  return { dbPath: dbPath ?? join(cwd, '.matrix', 'matrix.db'), explicitDb, cwd, globalDir, standalone, args };
 }
 
 /** Reads piped stdin text from injected `io.stdinText` or non-TTY `process.stdin`. */

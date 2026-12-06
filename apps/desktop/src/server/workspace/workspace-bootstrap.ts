@@ -22,6 +22,7 @@ import { WorkspaceRuntimePool } from './workspace-runtime-pool.ts';
 import { ChatWorktreeService } from './chat-worktree-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
 import { McpDiagnosticsService } from '../customizations/mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from '../customizations/mcp-http-pool.helper.ts';
 import { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
@@ -47,7 +48,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -63,6 +64,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const initialDir = options.workspaceDir === null ? null : resolve(options.workspaceDir ?? process.cwd());
   const globalRegistry = openGlobalRegistry(options, initialDir);
   const eventBus = new DaemonEventBus();
+  const webhookDispatcher = new WebhookDispatcher(eventBus, globalRegistry.webhooks);
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
   const taskMutationTracker = new TaskMutationTracker();
@@ -148,8 +150,9 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
+        webhookDispatcher.dispose();
         try { turnRunner.abortAll(); } finally {
           try { pool.closeAll(); } finally {
             try { unboundRuntime.close(); } finally {

@@ -2,7 +2,17 @@
  * @fileoverview Shared HTTP response, origin validation, JSON body parsing,
  * and protected-route matching helpers for `ControlPlaneServer`.
  */
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { buildContentSecurityPolicy } from '../../main/security-options.ts';
+import { buildSessionCookieHeader } from './daemon-auth.helper.ts';
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+};
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -57,7 +67,10 @@ export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 /** Returns `true` for daemon API paths requiring Bearer/cookie authentication. */
-export function isProtectedApiPath(pathname: string): boolean {
+export function isProtectedApiPath(pathname: string, method = 'GET'): boolean {
+  if (method.toUpperCase() === 'POST' && /^\/api\/v1\/webhooks\/[^/]+$/.test(pathname)) {
+    return false;
+  }
   return (
     pathname === '/api/ipc'
     || pathname === '/api/events'
@@ -68,5 +81,31 @@ export function isProtectedApiPath(pathname: string): boolean {
     || pathname.startsWith('/api/nodes/')
     || pathname === '/api/provenance'
     || pathname.startsWith('/api/provenance/')
+    || pathname === '/api/v1'
+    || pathname.startsWith('/api/v1/')
+    || pathname === '/proxy'
+    || pathname.startsWith('/proxy/')
   );
+}
+
+/** Serves a static UI asset under `uiDir` with strict path containment and CSP. */
+export function serveStaticUiAsset(
+  uiDir: string, pathname: string, headOnly: boolean, res: ServerResponse,
+  opts: { devCookieOnRoot?: boolean; authToken: string },
+): void {
+  let decoded: string;
+  try { decoded = decodeURIComponent(pathname); } catch { sendJson(res, 400, { ok: false, error: 'Malformed path' }); return; }
+  if (decoded.includes('\0')) { sendJson(res, 400, { ok: false, error: 'Invalid path' }); return; }
+  const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
+  const target = resolve(uiDir, rel);
+  if (target !== uiDir && !target.startsWith(`${uiDir}${sep}`)) { sendJson(res, 403, { ok: false, error: 'Forbidden path traversal' }); return; }
+  if (!existsSync(target) || !statSync(target).isFile()) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }
+  const ext = extname(target).toLowerCase();
+  const headers: Record<string, string> = { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' };
+  if (ext === '.html') {
+    headers['Content-Security-Policy'] = buildContentSecurityPolicy();
+    if (opts.devCookieOnRoot === true) headers['Set-Cookie'] = buildSessionCookieHeader(opts.authToken);
+  }
+  res.writeHead(200, headers);
+  res.end(headOnly ? undefined : readFileSync(target));
 }

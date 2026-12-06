@@ -29,6 +29,7 @@ import { createPoolWorktreeHandlers } from './pool-worktree-handlers.ts';
 import { createMcpVaultIpcHandlers } from './mcp-vault-ipc-handlers.ts';
 import { createAgentTaskIpcHandlers } from './agent-tasks-ipc-handlers.ts';
 import { createSwarmIpcHandlers } from './swarm-ipc-handlers.ts';
+import { createApiIpcHandlers } from './api-ipc-handlers.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 
 export interface WorkbenchIpcHandlerDeps {
@@ -68,6 +69,7 @@ export function createWorkbenchIpcHandlers(
     ...createMcpVaultIpcHandlers({ getRuntime, globalRegistry }),
     ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...createSwarmIpcHandlers({ getRuntime, globalRegistry }),
+    ...createApiIpcHandlers({ globalRegistry }),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
       : ({} as Pick<TypedWorkbenchHandlers, 'workspace:openPooled' | 'workspace:listOpen' | 'workspace:getActivity' | 'approvals:listPending' | 'worktree:create' | 'worktree:diff' | 'worktree:merge' | 'worktree:remove'>)),

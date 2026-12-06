@@ -27,7 +27,7 @@ export interface MatrixSettings {
   confidenceGateEnabled: boolean; confidenceThresholdPct: number; threeStrikeEnabled: boolean; planRigidityEnabled: boolean;
   maxVramThresholdPct: number; vramOverflowAction: 'QUEUE' | 'UNLOAD_IDLE' | 'CLOUD_FLASH'; minGpuResidencyPct: number;
   telemetryPollIntervalMs: number; dailyBudgetUsd: number; monthlyBudgetUsd: number; budgetWarningPct: number;
-  localProxyPort: number; localProxyEnabled: boolean; defaultStartView: 'launchpad' | 'dag';
+  localProxyPort: number; localProxyEnabled: boolean; daemonProxyEnabled: boolean; defaultStartView: 'launchpad' | 'dag';
   uiDensity: 'cozy' | 'compact'; glassIntensity: 'high' | 'reduced' | 'solid'; fontSizePx: number;
   composerSendKey: 'ctrl-enter' | 'enter'; defaultProjectsDir: string; agMemoryAutoHydrate: boolean;
   importedGraphMode: ImportedGraphMode;
@@ -55,7 +55,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   confidenceGateEnabled: true, confidenceThresholdPct: 95, threeStrikeEnabled: true, planRigidityEnabled: true,
   maxVramThresholdPct: 85, vramOverflowAction: 'CLOUD_FLASH', minGpuResidencyPct: 80,
   telemetryPollIntervalMs: 10000, dailyBudgetUsd: 10, monthlyBudgetUsd: 100, budgetWarningPct: 80,
-  localProxyPort: 11435, localProxyEnabled: true, defaultStartView: 'launchpad',
+  localProxyPort: 11435, localProxyEnabled: true, daemonProxyEnabled: false, defaultStartView: 'launchpad',
   uiDensity: 'cozy', glassIntensity: 'high', fontSizePx: 13, composerSendKey: 'ctrl-enter',
   defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
@@ -66,7 +66,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
 const ROLES = ['planner', 'coder', 'reviewer'] as const;
 const URL_KEYS = ['ollama', 'lm-studio', 'llama-cpp', 'vllm'] as const;
 const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
-const BOOL_KEYS = ['autoFallbackEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'confidenceGateEnabled', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'agMemoryAutoHydrate'] as const;
+const BOOL_KEYS = ['autoFallbackEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'confidenceGateEnabled', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'daemonProxyEnabled', 'agMemoryAutoHydrate'] as const;
 const NUM_BOUNDS: ReadonlyArray<[keyof MatrixSettings, number, number]> = [
   ['defaultTemperature', 0, 2], ['maxOutputTokens', 256, 131072], ['maxAgentSteps', 1, 100], ['confidenceThresholdPct', 50, 100],
   ['maxVramThresholdPct', 10, 100], ['minGpuResidencyPct', 20, 100], ['telemetryPollIntervalMs', 1000, 120000], ['dailyBudgetUsd', 0, 100000],
