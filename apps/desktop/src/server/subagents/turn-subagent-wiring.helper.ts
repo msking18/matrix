@@ -7,6 +7,11 @@ import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
 import type { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
+import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
+import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
+import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
+import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
+import type { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
 import type { SubAgentManager } from './subagent-manager.ts';
 import { type OrchestrationSettingsView, runSubAgentDelegation, type SubAgentDelegationParams } from './subagent-runner.ts';
 
@@ -25,6 +30,12 @@ export interface SubAgentWiringWorkspace {
   mcpRegistry: McpRegistryService;
   dlpFirewall: NonNullable<SubAgentDelegationParams['rt']>['dlpFirewall'];
   subagentManager?: SubAgentManager;
+  tasksRepo?: WorkspaceTasksRepository;
+  fileLeaseGuard?: FileLeaseGuard;
+  isSharedTree?: boolean;
+  artifactStore?: SwarmArtifactStore;
+  mailbox?: SwarmIpcMailbox;
+  worktreeCoordinator?: SwarmWorktreeCoordinator;
 }
 
 /** Input parameters for {@link buildSubAgentToolHooks}. */
@@ -42,6 +53,13 @@ export interface BuildSubAgentHooksParams {
   scanner?: CustomizationsScanner;
   skillsManager?: SkillsManagerService;
   mcpRegistry?: McpRegistryService;
+  tasksRepo?: WorkspaceTasksRepository;
+  fileLeaseGuard?: FileLeaseGuard;
+  isSharedTree?: boolean;
+  artifactStore?: SwarmArtifactStore;
+  mailbox?: SwarmIpcMailbox;
+  worktreeCoordinator?: SwarmWorktreeCoordinator;
+  isolation?: 'shared' | 'worktree';
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
   resolveAdapter: (provider: ProviderId) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; fallbackReason?: string }>;
   executeTool: (ctx: ToolExecContext, call: NormalizedToolCall) => Promise<{ output: string; diffText?: string; editedFile?: string }>;
@@ -50,26 +68,32 @@ export interface BuildSubAgentHooksParams {
 /** Builds `spawnSubagent` and `subagentOps` hooks for `ToolExecContext`. */
 export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<ToolExecContext, 'spawnSubagent' | 'subagentOps'> {
   const { ws, parentTarget, settings, sig, ckptId, batchId, fsWorkingDir, memoryWorkspaceDir, workspaceSettings, authorizeTool, scanner, skillsManager, mcpRegistry, emitProgress, resolveAdapter, executeTool } = params;
+  const artifactStore = ws?.artifactStore ?? params.artifactStore;
+  const mailbox = ws?.mailbox ?? params.mailbox;
+  const worktreeCoordinator = ws?.worktreeCoordinator ?? params.worktreeCoordinator;
   const rt: SubAgentDelegationParams['rt'] = ws ? {
     workspaceDir: fsWorkingDir ?? ws.workspaceDir, memoryWorkspaceDir: memoryWorkspaceDir ?? ws.workspaceDir, turnsRepo: ws.turnsRepo, dagLifecycle: ws.dagLifecycle,
     dagRepo: ws.dagRepo, usageRepo: ws.usageRepo, provRepo: ws.provRepo, turnService: ws.turnService,
     scanner: ws.scanner ?? scanner, skillsManager: ws.skillsManager ?? skillsManager,
     mcpRegistry: ws.mcpRegistry ?? mcpRegistry, dlpFirewall: ws.dlpFirewall,
+    tasksRepo: ws.tasksRepo ?? params.tasksRepo, fileLeaseGuard: ws.fileLeaseGuard ?? params.fileLeaseGuard,
+    isSharedTree: ws.isSharedTree ?? params.isSharedTree, artifactStore, mailbox, worktreeCoordinator,
   } : null;
 
   const spawnSubagent = (a: Record<string, unknown>) => {
+    const isolation = (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
     const base = {
       task: String(a.task ?? ''),
       role: typeof a.role === 'string' ? a.role : undefined,
       targetFiles: Array.isArray(a.targetFiles) ? a.targetFiles.map(String) : undefined,
       thinkingLevel: typeof a.thinkingLevel === 'string' ? (a.thinkingLevel as ThinkingLevel) : undefined,
-      workspaceSettings, authorizeTool,
+      workspaceSettings, authorizeTool, isolation,
       depth: 0, parentTarget, rt, settings, emitProgress, resolveAdapter, executeTool,
     };
     if (ws?.subagentManager) {
-      return ws.subagentManager.spawn({ ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId, parentSignal: sig });
+      return ws.subagentManager.spawn({ ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId, parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator });
     }
-    return runSubAgentDelegation({ ...base, signal: sig, checkpointId: ckptId });
+    return runSubAgentDelegation({ ...base, signal: sig, checkpointId: ckptId, isolation });
   };
 
   if (!ws?.subagentManager) return { spawnSubagent };

@@ -66,6 +66,7 @@ export interface ToolExecContext {
   authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
   signal?: AbortSignal; checkpointedShell?: Set<string>;
   spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  sendAgentMessage?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 

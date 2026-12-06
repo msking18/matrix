@@ -78,6 +78,9 @@ export interface SubAgentRunView {
   messages: SubAgentMessageView[];
   createdAt: string;
   completedAt?: string;
+  isolation?: 'shared' | 'worktree';
+  worktreePath?: string;
+  outputArtifactId?: string;
 }
 
 /** Input payload to cancel a running sub-agent and optionally revert its edits. */

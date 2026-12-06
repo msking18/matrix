@@ -20,6 +20,7 @@ export interface SubAgentCompletionReceipt {
   summaryExcerpt: string;
   issuesDetected: string[];
   error?: string;
+  outputArtifactId?: string;
   completedAt: string;
 }
 
@@ -86,6 +87,7 @@ export function buildCompletionReceipt(
     stepsExecuted: Number(res.stepsExecuted ?? run.steps.length ?? 0),
     summaryExcerpt: rawSummary.length <= 700 ? rawSummary : `${rawSummary.slice(0, 697)}...`,
     issuesDetected: detectSubAgentIssues(run, res, workspaceDir),
+    ...(run.outputArtifactId ? { outputArtifactId: run.outputArtifactId } : {}),
     ...(run.error ? { error: run.error } : {}),
     completedAt: run.completedAt || new Date().toISOString(),
   };
@@ -108,6 +110,7 @@ export function compactSubAgentToolOutput(
     role: receipt.role,
     editedFiles: receipt.editedFiles,
     issuesDetected: receipt.issuesDetected,
+    ...(receipt.outputArtifactId ? { outputArtifactId: receipt.outputArtifactId } : res.outputArtifactId ? { outputArtifactId: res.outputArtifactId } : {}),
     summary: receipt.summaryExcerpt.slice(0, 500),
     ...(typeof res.reasoningText === 'string' && res.reasoningText ? { reasoningText: res.reasoningText.slice(0, 400) } : {}),
     ...(receipt.error ? { error: receipt.error } : {}),

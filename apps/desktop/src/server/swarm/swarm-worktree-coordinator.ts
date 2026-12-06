@@ -20,6 +20,7 @@ import type {
 import { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
 import {
   applyCleanMergedFiles,
+  collectRootModifiedBranch,
   collectWorkerFiles,
   fetchBaseFileContent,
   type SwarmReconcileResult,
@@ -127,6 +128,9 @@ export class SwarmWorktreeCoordinator {
       const content = await fetchBaseFileContent(this.runner, params.workspaceDir, rel, baseRevisionId);
       if (content !== null) baseFiles[rel] = content;
     }
+
+    const rootBranch = await collectRootModifiedBranch(params.workspaceDir, candidatePaths, baseFiles);
+    if (rootBranch) branches.push(rootBranch);
 
     let contractLock: SwarmContractLock | undefined;
     if (params.contractLockFiles && params.contractLockFiles.length > 0) {

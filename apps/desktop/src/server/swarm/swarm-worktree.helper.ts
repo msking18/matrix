@@ -119,3 +119,23 @@ export async function applyCleanMergedFiles(params: {
   }
   return applied.sort();
 }
+
+/** Collects concurrent root workspace modifications relative to `baseFiles` as a merge branch. */
+export async function collectRootModifiedBranch(
+  workspaceDir: string,
+  candidatePaths: Iterable<string>,
+  baseFiles: Record<string, string>,
+): Promise<TrialMergeBranchInput | null> {
+  const rootModifiedFiles: Record<string, string> = {};
+  for (const rel of candidatePaths) {
+    const rootPath = path.join(workspaceDir, rel);
+    if (!existsSync(rootPath)) continue;
+    const content = await fs.readFile(rootPath, 'utf8');
+    if (!Object.hasOwn(baseFiles, rel) || content !== baseFiles[rel]) {
+      rootModifiedFiles[rel] = content;
+    }
+  }
+  return Object.keys(rootModifiedFiles).length > 0
+    ? { nodeId: 'root', modelId: 'workspace', files: rootModifiedFiles }
+    : null;
+}

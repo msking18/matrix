@@ -47,7 +47,7 @@ function formatSubAgentRules(rules: Array<{ scope: string; sourceName: string; c
 }
 
 /** Assembles sub-agent tool definitions, system/user message array, and scoped {@link ToolExecContext}. */
-export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
+export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId?: string; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal; isolation?: 'shared' | 'worktree' }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
   const tools: NormalizedToolDefinition[] = getModeToolDefinitions('project').filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
   const disabledRules = new Set(p.workspaceSettings?.disabledRules ?? []);
   const enabledRules = (p.rt?.scanner?.scanRules() ?? []).filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
@@ -60,7 +60,20 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
   const sysContent = (rulesText ? `${header}\n\nRules:\n${rulesText}` : header).slice(0, SUBAGENT_MAX_SYS_CHARS);
   const sysMsg: ChatMessage = { role: 'system', content: sysContent, cacheBreakpoint: true };
   const messages: ChatMessage[] = p.priorMessages?.length ? [sysMsg, ...p.priorMessages, { role: 'user', content: p.task.trim() }] : [sysMsg, { role: 'user', content: p.task.trim() }];
-  const toolCtx: ToolExecContext = { mode: 'project', workspaceDir: p.rt?.workspaceDir, memoryWorkspaceDir: p.rt?.memoryWorkspaceDir, workspaceId: p.parentTarget.workspaceId, projectId: p.parentTarget.projectId, nodeId: p.parentTarget.nodeId ?? p.childNodeId, turnId: p.turnId, checkpointId: p.subCkptId, provider: p.provider, modelId: p.modelId, apiKeyId: p.apiKeyId, dlpFirewall: p.rt?.dlpFirewall, turnService: p.rt?.turnService, backgroundTaskManager: p.rt?.backgroundTaskManager, provRepo: p.parentTarget.isTemporary ? undefined : p.rt?.provRepo, scanner: p.rt?.scanner, skillsManager: p.rt?.skillsManager, mcpRegistry: p.rt?.mcpRegistry, workspaceSettings: p.workspaceSettings, authorizeTool: p.authorizeTool, signal: p.signal };
+  const mb = (p.rt as { mailbox?: { send(i: Record<string, unknown>): { ok: boolean; message?: { id?: string } } } } | null)?.mailbox;
+  const toolCtx: ToolExecContext = {
+    mode: 'project', workspaceDir: p.rt?.workspaceDir, memoryWorkspaceDir: p.rt?.memoryWorkspaceDir, workspaceId: p.parentTarget.workspaceId,
+    projectId: p.parentTarget.projectId, nodeId: p.parentTarget.nodeId ?? p.childNodeId, turnId: p.turnId, checkpointId: p.subCkptId,
+    provider: p.provider, modelId: p.modelId, apiKeyId: p.apiKeyId, dlpFirewall: p.rt?.dlpFirewall, turnService: p.rt?.turnService,
+    backgroundTaskManager: p.rt?.backgroundTaskManager, provRepo: p.parentTarget.isTemporary ? undefined : p.rt?.provRepo,
+    scanner: p.rt?.scanner, skillsManager: p.rt?.skillsManager, mcpRegistry: p.rt?.mcpRegistry, workspaceSettings: p.workspaceSettings,
+    authorizeTool: p.authorizeTool, signal: p.signal, tasksRepo: p.rt?.tasksRepo, fileLeaseGuard: p.rt?.fileLeaseGuard,
+    isSharedTree: p.rt?.isSharedTree ?? (p.isolation === 'worktree' ? false : true),
+    sendAgentMessage: mb ? async (args) => {
+      const res = mb.send({ projectId: p.parentTarget.projectId || 'default', workspaceId: p.parentTarget.workspaceId, fromAgentId: p.childNodeId ?? p.subId ?? p.subCkptId, fromName: p.childRole, to: String(args.to ?? 'coordinator'), kind: args.kind ?? 'status', summary: String(args.summary ?? ''), artifactIds: Array.isArray(args.artifactIds) ? args.artifactIds.map(String) : [], filePaths: Array.isArray(args.filePaths) ? args.filePaths.map(String) : [] });
+      return { ok: res.ok, messageId: res.message?.id };
+    } : undefined,
+  };
   return { tools, messages, toolCtx };
 }
 
