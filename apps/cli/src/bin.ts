@@ -13,6 +13,9 @@ import { runMatrixAgentHeadless } from './commands/agent-run.cmd.ts';
 import { runMatrixAgentRepl } from './commands/agent-repl.cmd.ts';
 import { runMatrixKeysCommand } from './commands/daemon-keys.cmd.ts';
 import { runMatrixDaemonCommand } from './commands/daemon-lifecycle.cmd.ts';
+import { runMatrixMcpServeCommand } from './commands/mcp-serve.cmd.ts';
+import { runMatrixTokensCommand, runMatrixWebhooksCommand } from './commands/api-manage.cmd.ts';
+import { tryAttachToDaemon } from './commands/daemon-attach.helper.ts';
 import { runMatrixConfigCommand, runMatrixMemoryCommand, runMatrixModelsCommand } from './commands/models-config.cmd.ts';
 import { runMatrixImportCommand, runMatrixMcpCommand } from './commands/mcp-import.cmd.ts';
 import {
@@ -55,7 +58,7 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
 
   const scope = stripScopeFlags(argv, baseCwd, io?.globalDir);
   if (scope.error) { err(`${scope.error}\n`); return 1; }
-  const { dbPath, explicitDb, cwd, globalDir, args } = scope;
+  const { dbPath, explicitDb, cwd, globalDir, standalone, args } = scope;
   const allowProcessStdin = io === undefined;
 
   if (args.length === 0) {
@@ -75,7 +78,16 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
     return 0;
   }
 
-  if (cmd === 'stats' || cmd === 'blame') return emit(await runBlameOrStats(args, dbPath, cwd));
+  if (cmd === 'stats' || cmd === 'blame') {
+    if (!explicitDb) {
+      const att = await tryAttachToDaemon({ cwd, standalone, env, fetchFn: io?.fetchFn });
+      if (att?.workspaceId) {
+        const res = cmd === 'blame' && rest[0] ? await att.client.getProvenanceBlame(att.workspaceId, rest[0]) : await att.client.getProvenanceTreemap(att.workspaceId);
+        return emit({ exitCode: 0, stdout: JSON.stringify(res, null, 2), stderr: '' });
+      }
+    }
+    return emit(await runBlameOrStats(args, dbPath, cwd));
+  }
   if (cmd === 'keys') {
     const wantsStdin = rest.includes('--stdin');
     return emit(await runMatrixKeysCommand(rest, {
@@ -88,13 +100,25 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
   if (cmd === 'memory') return emit(await runMatrixMemoryCommand(rest, { cwd, globalDir, masterPassphrase }));
   if (cmd === 'mcp') return emit(await runMatrixMcpCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
   if (cmd === 'import') return emit(await runMatrixImportCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
-  if (cmd === 'nodes') return emit(await runMatrixNodesCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
+  if (cmd === 'nodes') {
+    if (!explicitDb) {
+      const att = await tryAttachToDaemon({ cwd, standalone, env, fetchFn: io?.fetchFn });
+      if (att?.workspaceId) {
+        const res = await att.client.listNodes(att.workspaceId);
+        return emit({ exitCode: 0, stdout: JSON.stringify(res.nodes, null, 2), stderr: '' });
+      }
+    }
+    return emit(await runMatrixNodesCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
+  }
   if (cmd === 'diff') return emit(await runMatrixDiffCommand(rest, { cwd }));
   if (cmd === 'revert') return emit(await runMatrixRevertCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
   if (cmd === 'reconcile') return emit(await runMatrixReconcileCommand(rest, { cwd, dbPath: explicitDb ? dbPath : undefined, globalDir, masterPassphrase }));
   if (cmd === 'proxy') return emit(await runMatrixProxyCommand(rest, { cwd, globalDir, masterPassphrase, onOutput: out }));
   if (cmd === 'env') return emit(await runMatrixProxyCommand(['env', ...rest], { cwd, globalDir, masterPassphrase }));
   if (cmd === 'daemon') return emit(await runMatrixDaemonCommand(rest, { globalDbPath: globalDir ? join(globalDir, 'global.db') : undefined }));
+  if (cmd === 'mcp-serve') return emit(await runMatrixMcpServeCommand(rest, { stdout: out, stderr: err, stdinText: io?.stdinText, env, fetchFn: io?.fetchFn }));
+  if (cmd === 'tokens') return emit(await runMatrixTokensCommand(rest, { cwd, globalDir, masterPassphrase, standalone, env, fetchFn: io?.fetchFn }));
+  if (cmd === 'webhooks') return emit(await runMatrixWebhooksCommand(rest, { cwd, globalDir, masterPassphrase, standalone, env, fetchFn: io?.fetchFn }));
   if (cmd === 'completion') return emit(runMatrixCompletionCommand(rest));
 
   if (cmd === 'chat' || cmd === 'run' || cmd.startsWith('-')) {

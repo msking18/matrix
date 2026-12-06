@@ -2,16 +2,19 @@
  * @fileoverview Loopback-bound HTTP, SSE & JSON IPC control-plane server (`127.0.0.1:4173`)
  * enforcing Bearer/cookie auth, strict CSP, origin checks, SSE event/turn streams, and provenance routes.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, extname, resolve, sep } from 'node:path';
+import type { Duplex } from 'node:stream';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { buildContentSecurityPolicy } from '../../main/security-options.ts';
 import type { DesktopIpcChannelMap } from '../../ipc/ipc-contracts.ts';
-import { buildSessionCookieHeader, generateSessionToken, verifyDaemonAuth } from './daemon-auth.helper.ts';
+import { generateSessionToken } from './daemon-auth.helper.ts';
+import { requireSessionPrincipal, resolveRequestPrincipal } from '../api/api-auth.helper.ts';
+import { handleV1ApiRequest } from '../api/v1-router.ts';
+import { handleDaemonProxyRoute, type ProxyTurnExecutor } from '../api/daemon-proxy-route.ts';
+import { handleV1EventsUpgrade } from '../api/ws-events-server.ts';
 import { handleDaemonRoute } from './daemon-routes.helper.ts';
-import { guardTurnRoute, isAllowedOrigin, isProtectedApiPath, readJsonBody, sendJson } from './http-utils.helper.ts';
+import { guardTurnRoute, isAllowedOrigin, isProtectedApiPath, readJsonBody, sendJson, serveStaticUiAsset } from './http-utils.helper.ts';
 import { handleDaemonEventsSse, parseSseTopics } from './sse-events-route.ts';
 import { handleNodeEventsSse, handleTurnSseStream } from './sse-turn-route.ts';
 import { handleAttachmentRoute } from './attachment-route.ts';
@@ -23,17 +26,12 @@ export interface ControlPlaneServerOptions {
   workspaceDir?: string | null; dbPath?: string; host?: string; port?: number; authToken?: string;
   masterPassphrase?: string; enableLiveHardware?: boolean; uiDir?: string; controlPlane?: BootstrappedControlPlane;
   globalDbPath?: string; mcpGlobalPath?: string; skillsGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean; devCookieOnRoot?: boolean;
+  enableDaemonProxy?: boolean; executeProxyTurn?: ProxyTurnExecutor;
   onShutdownRequested?: () => Promise<void> | void; getDaemonStatus?: () => Record<string, unknown>;
 }
 
 /** Bound loopback network coordinates of a running `ControlPlaneServer`. */
 export interface ControlPlaneAddress { host: string; port: number; url: string; }
-
-const MIME_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
-};
 
 /** Localhost-only HTTP server exposing UI assets, `/api/health`, `/api/ipc`, SSE streams, and provenance routes. */
 export class ControlPlaneServer {
@@ -44,6 +42,7 @@ export class ControlPlaneServer {
   private readonly authToken: string;
   private server: Server | null = null;
   private address: ControlPlaneAddress | null = null;
+  private readonly activeWsSockets = new Set<Duplex>();
   private readonly startedAt = new Date().toISOString();
   private plane: BootstrappedControlPlane | null;
   private ownsPlane: boolean;
@@ -76,6 +75,13 @@ export class ControlPlaneServer {
     }
     const server = createServer((req, res) => { void this.handleRequest(req, res); });
     server.requestTimeout = 0;
+    server.on('upgrade', (req, socket, head) => {
+      if (!this.plane || !this.address) { socket.destroy(); return; }
+      handleV1EventsUpgrade(req, socket, head, {
+        port: this.address.port, baseUrl: this.address.url, authToken: this.authToken,
+        apiTokens: this.plane.globalRegistry.apiTokens, eventBus: this.plane.eventBus, activeSockets: this.activeWsSockets,
+      });
+    });
     await new Promise<void>((resListen, rejListen) => {
       server.once('error', rejListen);
       server.listen(this.requestedPort, this.host, () => { server.off('error', rejListen); resListen(); });
@@ -92,6 +98,8 @@ export class ControlPlaneServer {
     if (this.ownsPlane && this.plane) this.plane.turnRunner?.abortAll();
     if (this.server) {
       const srv = this.server; this.server = null; this.address = null;
+      for (const ws of [...this.activeWsSockets]) ws.destroy();
+      this.activeWsSockets.clear();
       const closePromise = new Promise<void>((resClose, rejClose) => srv.close((err) => (err ? rejClose(err) : resClose())));
       srv.closeAllConnections?.();
       await closePromise;
@@ -112,10 +120,15 @@ export class ControlPlaneServer {
     const url = new URL(req.url ?? '/', addr.url);
     if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
     if (await handleMcpOAuthRoute(req, res, url, plane.mcpOAuth)) return;
-    if (isProtectedApiPath(url.pathname) && !verifyDaemonAuth(req, this.authToken)) {
-      sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' });
+    const isProtected = isProtectedApiPath(url.pathname, req.method ?? 'GET');
+    const principal = isProtected ? resolveRequestPrincipal(req, this.authToken, plane.globalRegistry.apiTokens) : null;
+    if (isProtected && !principal) { sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' }); return; }
+    if (url.pathname.startsWith('/api/v1')) { await handleV1ApiRequest(req, res, url, { plane, principal, port: addr.port, baseUrl: addr.url }); return; }
+    if (url.pathname.startsWith('/proxy/')) {
+      await handleDaemonProxyRoute(req, res, url, plane, principal, { enableDaemonProxy: this.options.enableDaemonProxy, executeProxyTurn: this.options.executeProxyTurn });
       return;
     }
+    if (isProtected && principal && !requireSessionPrincipal(res, principal)) return;
     if (handleDaemonRoute(req, res, url, addr.port, { plane, startedAt: this.startedAt, getStatus: this.options.getDaemonStatus, onShutdown: () => (this.options.onShutdownRequested ? this.options.onShutdownRequested() : this.stop()) })) return;
     if (url.pathname === '/api/events') {
       if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { ok: false, error: 'Method not allowed; use GET' }); return; }
@@ -151,7 +164,7 @@ export class ControlPlaneServer {
     }
     if (url.pathname === '/api/ipc') { await this.handleIpc(req, res, addr.port, plane); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') { sendJson(res, 405, { ok: false, error: 'Method not allowed' }); return; }
-    this.serveStaticAsset(url.pathname, req.method === 'HEAD', res);
+    serveStaticUiAsset(this.uiDir, url.pathname, req.method === 'HEAD', res, { devCookieOnRoot: this.options.devCookieOnRoot, authToken: this.authToken });
   }
 
   private async handleIpc(req: IncomingMessage, res: ServerResponse, port: number, plane: BootstrappedControlPlane): Promise<void> {
@@ -168,23 +181,6 @@ export class ControlPlaneServer {
     }
   }
 
-  private serveStaticAsset(pathname: string, headOnly: boolean, res: ServerResponse): void {
-    let decoded: string;
-    try { decoded = decodeURIComponent(pathname); } catch { sendJson(res, 400, { ok: false, error: 'Malformed path' }); return; }
-    if (decoded.includes('\0')) { sendJson(res, 400, { ok: false, error: 'Invalid path' }); return; }
-    const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-    const target = resolve(this.uiDir, rel);
-    if (target !== this.uiDir && !target.startsWith(`${this.uiDir}${sep}`)) { sendJson(res, 403, { ok: false, error: 'Forbidden path traversal' }); return; }
-    if (!existsSync(target) || !statSync(target).isFile()) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }
-    const ext = extname(target).toLowerCase();
-    const headers: Record<string, string> = { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' };
-    if (ext === '.html') {
-      headers['Content-Security-Policy'] = buildContentSecurityPolicy();
-      if (this.options.devCookieOnRoot === true) headers['Set-Cookie'] = buildSessionCookieHeader(this.authToken);
-    }
-    res.writeHead(200, headers);
-    res.end(headOnly ? undefined : readFileSync(target));
-  }
 }
 
 const isEntrypoint = process.argv[1] ? import.meta.url === pathToFileURL(resolve(process.argv[1])).href : false;

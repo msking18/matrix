@@ -1,6 +1,7 @@
 /** @fileoverview Full-View Comprehensive Matrix Settings with Global Defaults & Project Overrides. */
 import { renderFinOpsTab, renderHarnessTab, renderModelsTab } from '../components/settings-tabs-core.js';
 import { renderAppearanceTab, renderDataArchiveTab, renderShortcutsTab } from '../components/settings-tabs-extra.js';
+import { renderApiTab } from '../components/settings-tab-api.js';
 import { mountWorkspaceSettingsView } from './workspace-settings.view.js';
 
 const SECTIONS = [
@@ -9,6 +10,7 @@ const SECTIONS = [
   ['finops', 'Hardware & FinOps'],
   ['appearance', 'Workspace & Appearance'],
   ['workspace-policy', 'Workspace Permissions & Scope'],
+  ['api', 'API, Tokens & Webhooks'],
   ['shortcuts', 'Keyboard Shortcuts'],
   ['archive', 'Data & Archive'],
 ];
@@ -100,6 +102,7 @@ export async function mountSettingsView(container, ctx) {
     else if (activeTab === 'finops') renderFinOpsTab(pane, draft, setField);
     else if (activeTab === 'appearance') renderAppearanceTab(pane, draft, setField, ctx);
     else if (activeTab === 'workspace-policy') await mountWorkspaceSettingsView(pane, ctx, { embedded: true });
+    else if (activeTab === 'api') await renderApiTab(pane, draft, setField, ctx);
     else if (activeTab === 'shortcuts') renderShortcutsTab(pane, draft, setField);
     else await renderDataArchiveTab(pane, draft, ctx, handleImport, () => renderTab());
   };

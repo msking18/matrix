@@ -16,6 +16,8 @@ import {
   type SqlRow,
 } from './global-registry-schema.helper.ts';
 import { GlobalSettingsStore } from './global-settings-store.ts';
+import { ApiTokensStore } from './api-tokens-store.ts';
+import { WebhooksStore } from './webhooks-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
 import { ImpromptuStore } from './impromptu-store.ts';
 import { resolveImpromptuTempRoot } from '../turns/impromptu-workspace.helper.ts';
@@ -38,6 +40,8 @@ export class GlobalRegistryService {
   readonly #db: DatabaseSync;
   readonly #impromptu: ImpromptuStore;
   readonly #settings: GlobalSettingsStore;
+  readonly apiTokens: ApiTokensStore;
+  readonly webhooks: WebhooksStore;
   readonly vault: GlobalVaultStore;
 
   constructor(options: GlobalRegistryOptions = {}) {
@@ -55,7 +59,9 @@ export class GlobalRegistryService {
     ensureWorkspaceRegistrySchema(this.#db);
     this.#impromptu = new ImpromptuStore(this.#db, resolveImpromptuTempRoot(this.#dbPath));
     this.#settings = new GlobalSettingsStore(this.#db);
+    this.apiTokens = new ApiTokensStore(this.#db);
     this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase });
+    this.webhooks = new WebhooksStore(this.#db, this.vault.enclave);
   }
 
   /** Resolved path (or `:memory:` URI) of the backing global SQLite database. */
