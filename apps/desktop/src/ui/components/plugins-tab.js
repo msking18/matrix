@@ -22,10 +22,27 @@ function renderImportWizard(host, pane, ctx) {
       return;
     }
     const selected = new Set(candidates.map((c) => c.candidateId));
+    const itemChks = [];
+    const allRow = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer', paddingBottom: '6px', borderBottom: '1px solid var(--border-subtle)', ...TEXT_SUB });
+    const allChk = el('input', '', null, { type: 'checkbox', checked: true });
+    allChk.addEventListener('change', () => {
+      for (const { chk, id } of itemChks) {
+        chk.checked = allChk.checked;
+        if (allChk.checked) selected.add(id);
+        else selected.delete(id);
+      }
+    });
+    allRow.append(allChk, el('strong', '', `Select / Deselect All (${candidates.length})`));
+    box.append(allRow);
     for (const c of candidates) {
       const row = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer', padding: '4px 0' });
       const chk = el('input', '', null, { type: 'checkbox', checked: true });
-      chk.addEventListener('change', () => (chk.checked ? selected.add(c.candidateId) : selected.delete(c.candidateId)));
+      chk.addEventListener('change', () => {
+        if (chk.checked) selected.add(c.candidateId);
+        else selected.delete(c.candidateId);
+        allChk.checked = selected.size === candidates.length;
+      });
+      itemChks.push({ chk, id: c.candidateId });
       const info = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
       info.append(
         el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)${c.mcpCount ? `, ${c.mcpCount} MCP (${c.mcpServerNames.join(', ')})` : ''}`, null, { fontSize: '12px', color: 'var(--text-primary, #f1f5f9)' }),

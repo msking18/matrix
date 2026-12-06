@@ -58,14 +58,17 @@ function collectSkillsAndRules(srcDir: string) {
   if (existsSync(join(srcDir, 'hooks', 'hooks.json')) || existsSync(join(srcDir, 'hooks.json'))) {
     skippedWarnings.push('hooks.json not imported (requires Tier 2 JS/TS adapter)');
   }
-  const mcpPath = existsSync(join(srcDir, '.mcp.json')) ? join(srcDir, '.mcp.json') : (existsSync(join(srcDir, 'mcp.json')) ? join(srcDir, 'mcp.json') : null);
+  const mcpCandidates = ['.mcp.json', 'mcp.json', 'mcp_config.json'].map((f) => join(srcDir, f));
+  const mcpPath = mcpCandidates.find((p) => existsSync(p)) ?? null;
   let mcpServerNames: string[] = [];
   if (mcpPath) {
     try {
       const raw = JSON.parse(readFileSync(mcpPath, 'utf8')) as { mcpServers?: Record<string, unknown> } & Record<string, unknown>;
       const rec = raw.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
       mcpServerNames = Object.keys(rec).filter((k) => k !== 'mcpServers' && typeof rec[k] === 'object' && rec[k] !== null);
-    } catch { /* ignore malformed .mcp.json */ }
+    } catch { /* ignore malformed MCP config */ }
+  } else if (existsSync(join(srcDir, 'binaries.json'))) {
+    skippedWarnings.push('Antigravity-native binary MCP (binaries.json) is not portable outside Antigravity');
   }
   return { skills, rules, mcpPath, mcpServerNames, skippedWarnings };
 }
