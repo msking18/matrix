@@ -131,16 +131,22 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
 /** Opens the 3-pane Swarm Mission Control as an in-context full-viewport overlay inside `#modal-root`. */
 export function openSwarmMissionControlOverlay({ ctx, swarmId, parentNodeId } = {}) {
   let ctrl = null;
-  mountModal('Swarm Mission Control', true, (body, close) => {
+  mountModal('Swarm Mission Control', false, (body, close) => {
     const dlg = body.closest?.('.modal-dialog');
+    const bd = dlg?.parentElement;
     if (dlg) dlg.classList.add('swarm-overlay-dialog');
+    if (bd) bd.classList.add('swarm-overlay-backdrop');
     const headEl = dlg?.querySelector?.('.modal-head');
     if (headEl) headEl.style.display = 'none';
+    const cleanup = () => { ctrl?.dispose(); ctrl = null; window.removeEventListener?.('keydown', onEsc); };
+    const onEsc = (ev) => { if (ev.key === 'Escape') cleanup(); };
+    window.addEventListener?.('keydown', onEsc);
+    bd?.addEventListener?.('click', (ev) => { if (ev.target === bd) cleanup(); });
     const wrap = mk('div', null, null, null, { flex: '1 1 auto', minHeight: '0', display: 'flex', flexDirection: 'column' });
     body.replaceChildren(wrap);
     ctrl = mountSwarmMissionControl(wrap, {
       ctx, initialSwarmId: swarmId, parentNodeId, showSwarmPicker: true,
-      onClose: () => { ctrl?.dispose(); close(); },
+      onClose: () => { cleanup(); close(); },
     });
   });
 }

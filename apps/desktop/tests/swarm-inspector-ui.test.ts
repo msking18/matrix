@@ -21,13 +21,13 @@ function installMockEnv() {
       removeEventListener(t: string, fn: Function) { ls.get(t)?.delete(fn); },
       dispatchEvent(ev: any) { for (const fn of ls.get(ev.type) ?? []) fn({ target: el, preventDefault() {}, stopPropagation() {}, ...ev }); },
       click() { if (!el.disabled) el.dispatchEvent({ type: 'click' }); },
-      append(...ns: any[]) { for (const n of ns) if (n != null) el.children.push(typeof n === 'string' ? { nodeType: 3, textContent: n } : n); },
+      append(...ns: any[]) { for (const n of ns) if (n != null) { const node = typeof n === 'string' ? { nodeType: 3, textContent: n } : n; node.parentElement = el; el.children.push(node); } },
       appendChild(n: any) { el.append(n); return n; },
       replaceChildren(...ns: any[]) { el.children = []; el.append(...ns); },
-      remove() { el._removed = true; }, focus() {}, blur() {}, closest(sel: string) { return el.matches(sel) ? el : null; },
+      remove() { el._removed = true; }, focus() {}, blur() {}, closest(sel: string) { let cur: any = el; while (cur) { if (cur.matches?.(sel)) return cur; cur = cur.parentElement; } return null; },
       getBoundingClientRect() { return { width: 320, height: 480 }; },
       matches(sel: string): boolean {
-        if (sel.startsWith('.')) return cls.has(sel.slice(1));
+        if (sel.startsWith('.')) return sel.slice(1).split('.').every((c) => cls.has(c));
         if (sel.startsWith('[')) {
           const attrs = [...sel.matchAll(/\[([^=\]]+)="([^"]*)"\]/g)];
           return attrs.length > 0 && attrs.every((m) => el.getAttribute(m[1]) === m[2]);
@@ -101,6 +101,9 @@ test('1. inspector-swarm-panel renders badges, budget meter, worker controls, IP
 
     host.querySelector('[data-action="inspect-swarm"]')!.click();
     await tick();
+    assert.ok(env.modalRoot.querySelector('.swarm-overlay-backdrop'), 'expected lighter swarm-overlay-backdrop');
+    assert.ok(env.modalRoot.querySelector('.modal-dialog.swarm-overlay-dialog'), 'expected centered modal-dialog.swarm-overlay-dialog (not modal-drawer)');
+    assert.equal(env.modalRoot.querySelector('.modal-drawer'), null, 'must not mount as narrow side drawer');
     assert.match(env.modalRoot.textContent, /IPC Message Board/);
     assert.match(env.modalRoot.textContent, /Conflict on src\/auth\.ts/);
     env.modalRoot.querySelector('[data-action="mc-resolve-agent"]')!.click();
