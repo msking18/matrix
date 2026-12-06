@@ -43,10 +43,11 @@ export class SwarmOrchestrator {
     if (needsWorktree && (!this.deps.worktreeCoordinator || !(await this.deps.worktreeCoordinator.isGitRepo(this.deps.workspaceDir)))) {
       throw new Error(`Workspace is not a Git repository: ${this.deps.workspaceDir}`);
     }
+    const budgetTokens = input.budgetTokens !== undefined ? input.budgetTokens : (this.deps.getDefaultSwarmBudgetTokens?.() ?? null);
     const session = this.deps.swarmRepo.createSession({
       id: input.id, projectId: input.projectId, parentNodeId: input.parentNodeId,
       title: input.title, description: input.description, isolationMode: input.isolationMode ?? 'shared',
-      budgetUsd: input.budgetUsd, budgetTokens: input.budgetTokens, maxConcurrentWorkers: input.maxConcurrentWorkers ?? 4,
+      budgetUsd: input.budgetUsd, budgetTokens, maxConcurrentWorkers: input.maxConcurrentWorkers ?? 4,
       contractLockJson: input.contractLockFiles ? JSON.stringify(input.contractLockFiles) : null,
     });
     if (input.defaultProvider || input.defaultModelId) this.sessionDefaults.set(session.id, { provider: input.defaultProvider, modelId: input.defaultModelId });

@@ -102,7 +102,7 @@ export async function executeSwarmTool(ctx: ToolExecContext, call: NormalizedToo
       description: typeof args.description === 'string' ? args.description : undefined,
       isolationMode: optIsolation(args.isolationMode),
       budgetUsd: optNum(args.budgetUsd) ?? null,
-      budgetTokens: optNum(args.budgetTokens) ?? null,
+      budgetTokens: optNum(args.budgetTokens),
       maxConcurrentWorkers: optNum(args.maxConcurrentWorkers),
       contractLockFiles: optStrArr(args.contractLockFiles),
       workers: parseWorkers(args.workers),

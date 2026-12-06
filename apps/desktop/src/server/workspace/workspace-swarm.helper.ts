@@ -68,6 +68,7 @@ export function createWorkspaceSwarmServices(params: {
     workspaceId: params.workspaceId,
     defaultProvider: params.getGlobalSettings?.().orchestration?.subAgent?.provider,
     defaultModelId: params.getGlobalSettings?.().orchestration?.subAgent?.modelId,
+    getDefaultSwarmBudgetTokens: () => params.getGlobalSettings?.()?.orchestration?.defaultSwarmBudgetTokens ?? null,
     swarmRepo,
     tasksRepo: params.tasksRepo,
     provRepo: params.provRepo,

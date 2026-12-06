@@ -52,6 +52,7 @@ export interface SpawnSwarmInput {
   contractLockFiles?: string[];
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  getDefaultSwarmBudgetTokens?: () => number | null;
   workers: SpawnWorkerInput[];
   hardwareSnapshot?: HardwareSnapshot;
 }
@@ -78,6 +79,7 @@ export interface SwarmOrchestratorDeps {
   workspaceId?: string;
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  getDefaultSwarmBudgetTokens?: () => number | null;
   swarmRepo: SwarmRepository;
   tasksRepo?: WorkspaceTasksRepository | null;
   provRepo?: ProvenanceRepository;

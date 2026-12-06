@@ -12,6 +12,8 @@ import { SWARM_IPC_CHANNELS } from '../src/ipc/swarm-contracts.ts';
 import { createSwarmIpcHandlers } from '../src/server/ipc/swarm-ipc-handlers.ts';
 import { ControlPlaneServer } from '../src/server/http/control-plane-server.ts';
 import { SwarmArtifactStore } from '../src/server/swarm/swarm-artifact-store.ts';
+import { applySettingsPatch, DEFAULT_MATRIX_SETTINGS } from '../src/server/registry/matrix-settings.helper.ts';
+import { createSwarmTestHarness } from './swarm-orchestrator-fixtures.ts';
 import type { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { applyMigrations, MatrixDatabase, SwarmRepository } from '../../../packages/storage/src/index.ts';
 
@@ -156,5 +158,21 @@ describe('Phase 4 Task 7: Swarm IPC Contracts, Handlers & Real-Time SSE', () => 
       }
       assert.equal(buf.includes('turn.started'), false);
     } finally { await srv.stop(); safeRm(root); }
+  });
+
+  it('4. defaultSwarmBudgetTokens defaults to null, validates bounds, and applies when spawnSwarm omits budgetTokens', async () => {
+    assert.equal(DEFAULT_MATRIX_SETTINGS.orchestration.defaultSwarmBudgetTokens, null);
+    const patched = applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { orchestration: { defaultSwarmBudgetTokens: 150000 } }, true);
+    assert.equal(patched.orchestration.defaultSwarmBudgetTokens, 150000);
+    assert.equal(applySettingsPatch(patched, { orchestration: { defaultSwarmBudgetTokens: null } }, true).orchestration.defaultSwarmBudgetTokens, null);
+    assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { orchestration: { defaultSwarmBudgetTokens: 50 } }, true), /defaultSwarmBudgetTokens/);
+
+    const h = createSwarmTestHarness({ getDefaultSwarmBudgetTokens: () => 125000 });
+    try {
+      const s1 = await h.orchestrator.spawnSwarm({ projectId: 'test-project', title: 'Inherited Budget', workers: [{ name: 'w1', role: 'coder' }] });
+      const s2 = await h.orchestrator.spawnSwarm({ projectId: 'test-project', title: 'Explicit Budget', budgetTokens: 50000, workers: [{ name: 'w2', role: 'coder' }] });
+      assert.equal(s1.session.budgetTokens, 125000);
+      assert.equal(s2.session.budgetTokens, 50000);
+    } finally { h.orchestrator.dispose(); }
   });
 });

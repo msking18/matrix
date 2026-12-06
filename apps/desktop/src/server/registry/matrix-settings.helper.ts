@@ -14,7 +14,7 @@ export interface RoleModelConfig { provider: ProviderId; modelId: string; thinki
 export interface OrchestrationSettings {
   orchestrator: RoleModelConfig; subAgent: RoleModelConfig;
   roleOverrides: Partial<Record<'planner' | 'coder' | 'reviewer', RoleModelConfig>>;
-  maxSubAgentDepth: number; maxSubAgentSteps: number;
+  maxSubAgentDepth: number; maxSubAgentSteps: number; defaultSwarmBudgetTokens: number | null;
 }
 /** Local inference endpoint URLs for self-hosted model runtimes. */
 export interface LocalRuntimeUrls { ollama: string; 'lm-studio': string; 'llama-cpp': string; vllm: string; }
@@ -60,7 +60,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
   modelThinkingDefaults: {}, customPricingCatalog: {},
-  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-pro', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6 },
+  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-pro', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6, defaultSwarmBudgetTokens: null },
 };
 
 const ROLES = ['planner', 'coder', 'reviewer'] as const;
@@ -88,7 +88,7 @@ export function cloneMatrixSettings(s: MatrixSettings): MatrixSettings {
     localRuntimeUrls: { ...s.localRuntimeUrls }, approvedShellPrefixes: [...s.approvedShellPrefixes],
     shortcuts: { ...s.shortcuts }, modelThinkingDefaults: { ...s.modelThinkingDefaults },
     customPricingCatalog: cloneCustomPricingCatalog(s.customPricingCatalog),
-    orchestration: { orchestrator: { ...s.orchestration.orchestrator }, subAgent: { ...s.orchestration.subAgent }, roleOverrides, maxSubAgentDepth: s.orchestration.maxSubAgentDepth, maxSubAgentSteps: s.orchestration.maxSubAgentSteps },
+    orchestration: { orchestrator: { ...s.orchestration.orchestrator }, subAgent: { ...s.orchestration.subAgent }, roleOverrides, maxSubAgentDepth: s.orchestration.maxSubAgentDepth, maxSubAgentSteps: s.orchestration.maxSubAgentSteps, defaultSwarmBudgetTokens: s.orchestration.defaultSwarmBudgetTokens ?? null },
   };
 }
 
@@ -140,6 +140,9 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
     else if (op.maxSubAgentDepth !== undefined && strict) throw new Error('maxSubAgentDepth must be between 0 and 3');
     if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 32) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
     else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 32');
+    if (op.defaultSwarmBudgetTokens === null) next.orchestration.defaultSwarmBudgetTokens = null;
+    else if (typeof op.defaultSwarmBudgetTokens === 'number' && Number.isFinite(op.defaultSwarmBudgetTokens) && op.defaultSwarmBudgetTokens >= 100 && op.defaultSwarmBudgetTokens <= 10_000_000) next.orchestration.defaultSwarmBudgetTokens = Math.round(op.defaultSwarmBudgetTokens);
+    else if (op.defaultSwarmBudgetTokens !== undefined && strict) throw new Error('defaultSwarmBudgetTokens must be null or between 100 and 10000000');
   }
   return next;
 }

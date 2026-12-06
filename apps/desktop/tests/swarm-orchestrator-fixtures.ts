@@ -41,6 +41,7 @@ export function createSwarmTestHarness(opts?: {
   workspaceId?: string;
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  getDefaultSwarmBudgetTokens?: () => number | null;
   resolveAdapter?: SwarmOrchestratorDeps['resolveAdapter'] | null;
   executeTool?: SwarmToolExecutor;
   tools?: import('../../../packages/shared-types/src/index.ts').NormalizedToolDefinition[];
@@ -63,6 +64,7 @@ export function createSwarmTestHarness(opts?: {
     workspaceId: opts?.workspaceId,
     defaultProvider: opts?.defaultProvider,
     defaultModelId: opts?.defaultModelId,
+    getDefaultSwarmBudgetTokens: opts?.getDefaultSwarmBudgetTokens,
     swarmRepo,
     tasksRepo,
     provRepo,

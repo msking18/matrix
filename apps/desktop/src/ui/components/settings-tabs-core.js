@@ -73,6 +73,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
     field('Sub-Agent Model (Default Child)', mkModelSelect(availableModels, orch.subAgent, (v) => v && setField(['orchestration', 'subAgent'], { ...(draft.orchestration?.subAgent || {}), ...v }))),
     field('Sub-Agent Default Thinking', mkSel(THINKING_OPTS, orch.subAgent?.thinkingLevel || 'auto', (v) => setField(['orchestration', 'subAgent', 'thinkingLevel'], v))),
     field('Max Sub-Agent Steps (1–20)', mkIn('number', orch.maxSubAgentSteps ?? 6, { min: '1', max: '20' }, (v) => setField(['orchestration', 'maxSubAgentSteps'], Math.max(1, Math.min(20, Number(v) || 6))))),
+    field('Default Swarm Budget (Tokens)', mkIn('number', orch.defaultSwarmBudgetTokens ?? '', { min: '100', max: '10000000', placeholder: 'Unlimited (unset)' }, (v) => setField(['orchestration', 'defaultSwarmBudgetTokens'], v === '' || Number(v) <= 0 ? null : Math.max(100, Math.min(10000000, Math.round(Number(v))))))),
   );
   const ovGrid = el('div', 'form-grid');
   for (const [role, lbl] of [['planner', 'Planner Override'], ['coder', 'Coder Override'], ['reviewer', 'Reviewer Override']]) {
