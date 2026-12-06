@@ -97,15 +97,12 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
 
   const rolesCard = el('div', 'card view-stack', null, null, { minHeight: '0' });
   rolesCard.append(el('h3', 'card-title', 'Default Role Routing'));
+  const rolesGrid = el('div', 'form-grid');
   for (const role of ['planner', 'coder', 'reviewer']) {
-    const cur = draft.defaultRoles?.[role] || { provider: 'gemini', modelId: 'gemini-2.5-pro' };
-    const row = el('div', 'form-grid');
-    row.append(
-      field(`${role} provider`, mkSel(PROVIDERS.map((p) => [p, p]), cur.provider, (v) => setField(['defaultRoles', role, 'provider'], v))),
-      field(`${role} model ID`, mkIn('text', cur.modelId, { mono: true }, (v) => setField(['defaultRoles', role, 'modelId'], v))),
-    );
-    rolesCard.append(row);
+    const cur = draft.defaultRoles?.[role] || { provider: 'gemini', modelId: 'gemini-2.5-flash' };
+    rolesGrid.append(field(`${role[0].toUpperCase()}${role.slice(1)} Default Model`, mkModelSelect(availableModels, cur, (v) => v && setField(['defaultRoles', role], v))));
   }
+  rolesCard.append(rolesGrid);
 
   const genCard = el('div', 'card view-stack', null, null, { minHeight: '0' });
   genCard.append(el('h3', 'card-title', 'Inference & Local Runtime Endpoints'));

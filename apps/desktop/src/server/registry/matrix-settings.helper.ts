@@ -46,7 +46,7 @@ export type MatrixSettingsPatch = Partial<Omit<MatrixSettings, 'defaultRoles' | 
 };
 
 export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
-  defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-pro' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
+  defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
   defaultTemperature: 0.2, maxOutputTokens: 8192, autoFallbackEnabled: true,
   localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:8080', vllm: 'http://127.0.0.1:8000' },
   sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 25,
@@ -60,7 +60,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
   modelThinkingDefaults: {}, customPricingCatalog: {},
-  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-pro', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6, defaultSwarmBudgetTokens: null },
+  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6, defaultSwarmBudgetTokens: null },
 };
 
 const ROLES = ['planner', 'coder', 'reviewer'] as const;
