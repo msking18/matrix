@@ -45,12 +45,22 @@ export type MatrixSettingsPatch = Partial<Omit<MatrixSettings, 'defaultRoles' | 
   };
 };
 
+export const DEFAULT_APPROVED_SHELL_PREFIXES: readonly string[] = [
+  'git status', 'git diff', 'git log', 'git show', 'git branch', 'git rev-parse', 'git remote -v', 'git tag', 'git ls-files',
+  'gh run list', 'gh run view', 'gh pr list', 'gh pr view', 'gh pr diff', 'gh issue list', 'gh issue view',
+  'node --version', 'node --test', 'node --check', 'npm --version', 'npm test', 'npm run',
+  'pnpm --version', 'pnpm test', 'pnpm run', 'yarn --version', 'yarn test',
+  'tsc', 'eslint', 'prettier --check', 'vitest', 'jest',
+  'python --version', 'pytest', 'ruff check', 'cargo check', 'cargo test', 'go version', 'go test',
+  'ls', 'dir', 'pwd', 'which', 'where', 'echo', 'cat', 'head', 'tail', 'wc', 'find', 'rg', 'grep', 'tree',
+];
+
 export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
   defaultTemperature: 0.2, maxOutputTokens: 8192, autoFallbackEnabled: true,
   localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:8080', vllm: 'http://127.0.0.1:8000' },
   sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 25,
-  approvedShellPrefixes: ['git status', 'git diff', 'git log', 'node --version', 'npm test', 'npm run check:modularity', 'ls', 'dir', 'pwd'],
+  approvedShellPrefixes: [...DEFAULT_APPROVED_SHELL_PREFIXES],
   preTurnCheckpointsEnabled: true, worktreeAutoCleanup: false, zeroRetentionMode: false,
   confidenceGateEnabled: true, confidenceThresholdPct: 95, threeStrikeEnabled: true, planRigidityEnabled: true,
   maxVramThresholdPct: 85, vramOverflowAction: 'CLOUD_FLASH', minGpuResidencyPct: 80,

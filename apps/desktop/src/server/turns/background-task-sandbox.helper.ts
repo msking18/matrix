@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { classifyShellCommand } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
+import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
 
 export const MAX_PERSISTED_TASKS = 60;
@@ -15,11 +16,7 @@ export const MAX_LIVE_TAIL_CHARS = 16_000;
 export const MAX_RETURN_CHARS = 32_768;
 export const DEFAULT_SHELL_TIMEOUT_MS = 30_000;
 
-export const DEFAULT_BACKGROUND_SAFE_PREFIXES = [
-  'git status', 'git diff', 'git log', 'git branch',
-  'node', 'npm test', 'npm run', 'npx', 'pnpm', 'yarn',
-  'ls', 'dir', 'pwd', 'echo', 'cat', 'type', 'rg', 'grep', 'find', 'tsc',
-] as const;
+export const DEFAULT_BACKGROUND_SAFE_PREFIXES = DEFAULT_APPROVED_SHELL_PREFIXES;
 
 export const DEFAULT_TASK_DLP = new DlpSecretFirewall();
 

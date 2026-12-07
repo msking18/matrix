@@ -9,12 +9,13 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { NormalizedToolCall } from '../../../../../packages/shared-types/src/index.ts';
 import { classifyShellCommand } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall, isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
+import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { ImpromptuStore } from '../registry/impromptu-store.ts';
 import type { ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
 import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 import type { SandboxExecResult } from './turn-execution-service.ts';
 
-const DEFAULT_SAFE_PREFIXES = ['git status', 'git diff', 'git log', 'node --version', 'npm test', 'ls', 'dir', 'pwd'] as const;
+const DEFAULT_SAFE_PREFIXES = DEFAULT_APPROVED_SHELL_PREFIXES;
 const FALLBACK_DLP = new DlpSecretFirewall();
 
 /** Resolves the Matrix-managed root directory for Impromptu temp chat folders. */

@@ -8,6 +8,7 @@ import type { ApiKeysRepository, DagRepository, PersistedNodeTurn, ProvenanceRep
 import { evaluateConfidenceGate } from '../../../../../packages/matrix-core/src/index.ts';
 import { classifyShellCommand, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
+import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { MatrixSettings } from '../registry/global-settings-store.ts';
 import { rollbackCheckpointArtifacts } from './turn-revert-service.ts';
 
@@ -37,7 +38,7 @@ type ServiceDeps = {
   getSettings?: () => Partial<MatrixSettings>; isTemporaryNode?: (nodeId: string) => boolean; seedDemo?: boolean;
 };
 
-const DEFAULT_SAFE_PREFIXES = ['git status', 'git diff', 'git log', 'node --version', 'npm test', 'npm run check:modularity', 'ls', 'dir', 'pwd'] as const;
+const DEFAULT_SAFE_PREFIXES = DEFAULT_APPROVED_SHELL_PREFIXES;
 const LOCAL_PROVIDERS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
 const FALLBACK_DLP = new DlpSecretFirewall();
 const mapTurn = (t: PersistedNodeTurn): NodeTurnEntry => ({

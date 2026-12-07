@@ -141,7 +141,7 @@ export function renderHarnessTab(host, draft, setField) {
 
   const shellCard = el('div', 'card view-stack', null, null, { minHeight: '0' });
   shellCard.append(el('h3', 'card-title', 'Auto-Approved Shell Command Prefixes (Tier-4 AST)'));
-  const ta = el('textarea', 'textarea mono', null, { rows: 4, value: (draft.approvedShellPrefixes || []).join('\n'), placeholder: 'One command prefix per line (e.g. git status)' });
+  const ta = el('textarea', 'textarea mono', null, { rows: 10, value: (draft.approvedShellPrefixes || []).join('\n'), placeholder: 'One command prefix per line (e.g. git status)' });
   ta.addEventListener('input', () => setField(['approvedShellPrefixes'], ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)));
   shellCard.append(field('Allowed Prefixes (one per line)', ta, 'Commands outside this list require explicit elevation; destructive commands are always blocked.'));
   host.replaceChildren(gatesCard, shellCard);
