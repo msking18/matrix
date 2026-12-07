@@ -11,7 +11,7 @@ import type { HardwareDashboardPayload } from '../../ipc/ipc-contracts.ts';
 import type { RepositoryProvenanceTreemap } from '../../features/provenance/provenance-treemap.vm.ts';
 import { createBootstrapDagController } from './bootstrap-dag.helper.ts';
 import { openGlobalRegistry } from './bootstrap-helpers.ts';
-import { liveProxy, syncPooledWorkspace, toWorkspaceRunnerView } from './bootstrap-pool.helper.ts';
+import { liveProxy, syncPooledWorkspace, toWorkspaceRunnerView, wireAutomationRunner } from './bootstrap-pool.helper.ts';
 import {
   createFinOpsSummaryHandler, createHardwareSampler, createProvenanceHandlers,
   createUnloadLocalModelHandler, type ProvenanceBlamePayload,
@@ -118,7 +118,10 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     }
     return pool.getDefault() ?? unboundRuntime;
   };
-  const syncOpenedWorkspace = (rt: WorkspaceRuntime) => syncPooledWorkspace(rt, globalRegistry, options);
+    const syncOpenedWorkspace = (rt: WorkspaceRuntime) => {
+      wireAutomationRunner(rt, globalRegistry, () => turnRunner);
+      return syncPooledWorkspace(rt, globalRegistry, options);
+    };
 
   try {
     if (initialDir) {

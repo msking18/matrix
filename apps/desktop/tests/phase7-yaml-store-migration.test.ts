@@ -19,7 +19,7 @@ test('YAML serializer round-trips multi-step workflows and migrates legacy autom
   const tpl = STARTER_WORKFLOW_TEMPLATES[0];
   const parsed = parseWorkflowYaml(serializeWorkflowYaml(tpl));
   assert.equal(parsed.id, tpl.id);
-  assert.equal(parsed.steps.length, 2);
+  assert.equal(parsed.steps.length, tpl.steps.length);
   assert.equal(parsed.steps[0].command, tpl.steps[0].command);
 
   // Legacy automations.json migration

@@ -6,7 +6,7 @@ import { existsSync, statSync } from 'node:fs';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { backfillNonFreeCloudUsage } from '../registry/pricing-recompute.helper.ts';
-import type { ActiveWorkspaceRunnerView } from '../turns/agent-turn-runner.ts';
+import type { ActiveWorkspaceRunnerView, AgentTurnRunner } from '../turns/agent-turn-runner.ts';
 import type { WorkspaceRuntime } from './workspace-runtime.ts';
 
 /** Creates a dynamic property-forwarding proxy around a live target resolver. */
@@ -78,4 +78,29 @@ export async function syncPooledWorkspace(
     }
     backfillNonFreeCloudUsage(rt, globalRegistry);
   }
+}
+
+/** Wires `AutomationsService` agent/subagent steps to the live streaming `AgentTurnRunner`. */
+export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: GlobalRegistryService, getRunner: () => AgentTurnRunner): void {
+  rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId }) => {
+    const runner = getRunner();
+    const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
+    const targetNodeId = nodeId && rt.dagRepo.getNode(nodeId)
+      ? nodeId
+      : rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'Automation Run' }, rt.turnsRepo).node.id;
+    const started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt, role, provider, modelId, skipConfidenceGate: true });
+    return new Promise((resolveRun) => {
+      let text = '', costUsd = 0, totalTokens = 0;
+      const handle = runner.subscribe(started.runId, (ev) => {
+        if (ev.eventType === 'assistant_delta' && typeof ev.payload?.text === 'string') text += ev.payload.text;
+        if (ev.eventType === 'turn_completed') {
+          costUsd = Number(ev.payload?.costUsd ?? 0); totalTokens = Number(ev.payload?.totalTokens ?? 0);
+          resolveRun({ output: text.trim() || String(ev.payload?.content ?? ''), costUsd, totalTokens, status: 'COMPLETED' });
+        } else if (ev.eventType === 'turn_error' || ev.eventType === 'turn_aborted') {
+          resolveRun({ output: String(ev.payload?.error ?? text ?? 'Turn failed'), costUsd, totalTokens, status: 'FAILED' });
+        }
+      });
+      if (!handle) resolveRun({ output: 'Started turn', costUsd: 0, totalTokens: 0, status: 'COMPLETED' });
+    });
+  });
 }

@@ -19,8 +19,9 @@ export const STARTER_WORKFLOW_TEMPLATES: readonly WorkflowDefinition[] = [
     createdAt: NOW,
     updatedAt: NOW,
     steps: [
-      { id: 'diff', kind: 'shell', command: 'git status --short && git diff --stat', when: 'always' },
-      { id: 'commit', kind: 'agent', role: 'coder', when: 'on_non_empty', prompt: 'Review these changes, draft a conventional commit message, and commit:\n{{steps.diff.output}}' },
+      { id: 'status', kind: 'shell', command: 'git status --short', when: 'always' },
+      { id: 'diff', kind: 'shell', command: 'git diff --stat', when: 'always' },
+      { id: 'commit', kind: 'agent', role: 'coder', when: 'on_non_empty', prompt: 'Review these changes, draft a conventional commit message, and commit:\n{{steps.status.output}}\n{{steps.diff.output}}' },
     ],
   },
   {

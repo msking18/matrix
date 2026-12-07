@@ -2,7 +2,7 @@
  * @fileoverview Workspace automations & macros service backed by YAML workflows
  * (`WorkflowsYamlStore`) and 3-primitive `WorkflowRunner` with real FinOps metrics.
  */
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import type { AgentRole, ProviderId, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
 import type { DagRepository, UsageLedgerRepository, WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
@@ -64,11 +64,17 @@ function toRecord(wf: WorkflowDefinition, counts: Map<string, { count: number; l
 }
 
 /** Manages YAML-backed workspace macros and automations with real execution & FinOps tracking. */
+export type StreamingAgentExecutor = (params: {
+  workspaceId?: string; nodeId?: string | null; prompt: string;
+  role: AgentRole; provider?: ProviderId; modelId?: string;
+}) => Promise<{ output: string; costUsd: number; totalTokens: number; status?: 'COMPLETED' | 'FAILED' }>;
+
 export class AutomationsService {
   private readonly deps: AutomationsServiceDeps;
   private readonly yamlStore: WorkflowsYamlStore;
   private readonly runCounts = new Map<string, { count: number; last: string | null }>();
   private workspaceDir: string;
+  private streamingExecutor?: StreamingAgentExecutor;
 
   constructor(deps: AutomationsServiceDeps) {
     this.deps = deps;
@@ -80,6 +86,10 @@ export class AutomationsService {
     }
   }
 
+  setAgentTurnExecutor(fn: StreamingAgentExecutor): void {
+    this.streamingExecutor = fn;
+  }
+
   setWorkspaceDir(dir: string): void {
     this.workspaceDir = resolve(dir);
     this.yamlStore.setWorkspaceDir(this.workspaceDir);
@@ -89,10 +99,7 @@ export class AutomationsService {
   listWorkflows(includeGlobal = true): WorkflowDefinition[] { return this.yamlStore.listWorkflows(includeGlobal); }
   saveWorkflow(wf: WorkflowDefinition): WorkflowDefinition { return this.yamlStore.saveWorkflow(wf); }
   deleteWorkflow(id: string): boolean { return this.yamlStore.deleteWorkflow(id); }
-
-  listAutomations(): AutomationRecord[] {
-    return this.yamlStore.listWorkflows(true).map((wf) => toRecord(wf, this.runCounts));
-  }
+  listAutomations(): AutomationRecord[] { return this.yamlStore.listWorkflows(true).map((wf) => toRecord(wf, this.runCounts)); }
 
   createAutomation(input: CreateAutomationInput): AutomationRecord {
     const title = input.title?.trim() ?? '', commandOrPrompt = input.commandOrPrompt?.trim() ?? '';
@@ -126,14 +133,12 @@ export class AutomationsService {
     if (input.title?.trim()) wf.name = input.title.trim();
     if (input.kind === 'MACRO' || input.kind === 'SUB_AGENT') wf.kind = input.kind === 'MACRO' ? 'macro' : 'automation';
     if (input.description?.trim()) wf.description = input.description.trim();
-    if (wf.steps[0]) {
-      if (input.commandOrPrompt?.trim()) {
-        if (wf.steps[0].kind === 'shell') wf.steps[0].command = input.commandOrPrompt.trim();
-        else wf.steps[0].prompt = input.commandOrPrompt.trim();
-      }
-      if (input.role) wf.steps[0].role = input.role;
-      if (input.provider) wf.steps[0].provider = input.provider;
-      if (input.modelId?.trim()) wf.steps[0].modelId = input.modelId.trim();
+    const s0 = wf.steps[0];
+    if (s0) {
+      if (input.commandOrPrompt?.trim()) { if (s0.kind === 'shell') s0.command = input.commandOrPrompt.trim(); else s0.prompt = input.commandOrPrompt.trim(); }
+      if (input.role) s0.role = input.role;
+      if (input.provider) s0.provider = input.provider;
+      if (input.modelId?.trim()) s0.modelId = input.modelId.trim();
     }
     wf.updatedAt = new Date().toISOString();
     this.yamlStore.saveWorkflow(wf);
@@ -148,16 +153,15 @@ export class AutomationsService {
     const wf = this.yamlStore.getWorkflow(workflowId);
     if (!wf) throw new Error(`Unknown workflow "${workflowId}".`);
     const dlp = this.deps.dlpFirewall ?? ({ scrub: (s: string) => ({ sanitizedText: s }) } as DlpSecretFirewall);
-    const runner = new WorkflowRunner({
-      dlpFirewall: dlp,
-      mcpRegistry: this.deps.mcpRegistry,
-      tasksRepo: this.deps.tasksRepo,
-      projectId: this.deps.projectId,
+    const runner = new WorkflowRunner({ dlpFirewall: dlp, mcpRegistry: this.deps.mcpRegistry, tasksRepo: this.deps.tasksRepo, projectId: this.deps.projectId,
       execShell: async (command) => {
         const res = this.deps.turnService.execSandboxCommand({ command });
         return { decision: res.decision === 'BLOCK' ? 'BLOCK' : 'ALLOW', output: res.output };
       },
       runAgentStep: async ({ prompt, role, provider, modelId }) => {
+        if (this.streamingExecutor) {
+          return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider, modelId });
+        }
         if (wf.steps.length === 1 && wf.steps[0]?.kind === 'subagent' && !opts.nodeId?.startsWith('cron')) {
           const cmdRes = this.deps.turnService.execSandboxCommand({ command: prompt });
           return { output: cmdRes.output, costUsd: 0, totalTokens: 0, status: cmdRes.decision === 'BLOCK' ? 'FAILED' : 'COMPLETED' };
@@ -185,12 +189,6 @@ export class AutomationsService {
     const svc = this.deps.turnService as TurnServiceWithAppend;
     const entry: NodeTurnEntry = { turnId: runId, role: record.kind === 'MACRO' ? 'system' : 'assistant', content: reportSummary, provider: record.provider, modelId: record.modelId, costUsd: res.costUsd, tokens: res.totalTokens, timestamp: now, status: res.status };
     const transcript = typeof svc.appendExternalEntry === 'function' ? svc.appendExternalEntry(input.parentNodeId, entry) : (typeof svc.pushEntry === 'function' ? svc.pushEntry(input.parentNodeId, entry) : [entry]);
-    return {
-      automation: record, runId,
-      ...(record.kind === 'SUB_AGENT' ? { subAgentNodeId: `subagent-${Date.now().toString(36)}` } : {}),
-      status: res.status, reportSummary,
-      commandOutput: res.stepResults.map((s) => s.output).join('\n'), transcript,
-      costUsd: res.costUsd, totalTokens: res.totalTokens, durationMs: res.durationMs, generatedTaskIds: res.generatedTaskIds,
-    };
+    return { automation: record, runId, ...(record.kind === 'SUB_AGENT' ? { subAgentNodeId: `subagent-${Date.now().toString(36)}` } : {}), status: res.status, reportSummary, commandOutput: res.stepResults.map((s) => s.output).join('\n'), transcript, costUsd: res.costUsd, totalTokens: res.totalTokens, durationMs: res.durationMs, generatedTaskIds: res.generatedTaskIds };
   }
 }
