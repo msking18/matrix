@@ -150,7 +150,7 @@ export class AutomationsService {
     const runner = new WorkflowRunner({ dlpFirewall: dlp, mcpRegistry: this.deps.mcpRegistry, tasksRepo: this.deps.tasksRepo, projectId: this.deps.projectId,
       execShell: async (command) => {
         const res = this.deps.turnService.execSandboxCommand({ command });
-        return { decision: res.decision === 'BLOCK' ? 'BLOCK' : 'ALLOW', output: res.output };
+        return { decision: res.decision === 'BLOCK' || res.decision === 'ASK' ? 'BLOCK' : 'ALLOW', output: res.output };
       },
       runAgentStep: async ({ prompt, role, provider, modelId }) => {
         const prov = provider ?? wf.steps.find((s) => s.provider)?.provider;

@@ -28,6 +28,26 @@ export function syncAutomationModelSelect(sel, map, prov, preferred) {
   sel.value = preferred && ids.includes(preferred) ? preferred : ids[0];
 }
 
+/** Shows a live "working now" status card in `outBox` with elapsed timer; returns a cleanup fn. */
+export function startMacroRunningStatus(outBox, title) {
+  const started = Date.now();
+  const card = el('div', 'card', null, null, {
+    padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px',
+    background: 'rgba(245, 158, 11, 0.08)', borderColor: 'rgba(245, 158, 11, 0.38)',
+  });
+  const top = el('div', '', null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
+  const timer = el('span', 'mono muted', '0.0s', null, { fontSize: '11px' });
+  top.append(el('strong', '', `⏳ Working on "${title}"…`, null, { fontSize: '12.5px', color: 'var(--accent-primary-bright)' }), timer);
+  card.append(top, el('div', 'muted', 'Executing macro / agent steps in the background. Output will appear here when complete.', null, { fontSize: '11.5px' }));
+  outBox.replaceChildren(card);
+  outBox.style.display = 'flex';
+  const id = window.setInterval(() => {
+    if (!card.isConnected) { window.clearInterval(id); return; }
+    timer.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
+  }, 200);
+  return () => window.clearInterval(id);
+}
+
 /** Renders Starter Templates, Cron Schedules, and Runs Inbox into `host`. */
 export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
   host.replaceChildren(el('div', 'muted', 'Loading Templates, Schedules & Inbox...'));

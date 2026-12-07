@@ -4,7 +4,7 @@
  */
 import { addOpts, mk, PROVIDERS } from './dag-workbench-drawer.js';
 import { renderSafeMarkdown } from './markdown-renderer.js';
-import { loadAutomationModels, renderAutomationsInboxPane, syncAutomationModelSelect } from './automations-inbox-tab.js';
+import { loadAutomationModels, renderAutomationsInboxPane, startMacroRunningStatus, syncAutomationModelSelect } from './automations-inbox-tab.js';
 
 const KIND_BADGE = { SUB_AGENT: ['badge badge-openrouter', 'SUB-AGENT'], MACRO: ['badge badge-openai', 'MACRO'] };
 const col = (gap = 8) => ({ display: 'flex', flexDirection: 'column', gap: `${gap}px` });
@@ -112,21 +112,29 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
       runBtn.onclick = () => void runAction(ctx, runBtn, async () => {
         const parentNodeId = targetSel.value || targetNodeId || ctx?.state?.selectedNodeId;
         if (!parentNodeId) { ctx?.showToast?.('Create or select a conversation node first.', 'error'); return; }
-        const res = await ctx.invokeIpc('automation:invoke', { automationId: a.id, parentNodeId });
-        const parts = [];
-        if (res?.reportSummary) {
-          const md = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
-          md.append(renderSafeMarkdown(res.reportSummary));
-          parts.push(md);
+        runBtn.textContent = 'Running…';
+        const stopStatus = startMacroRunningStatus(outBox, a.title);
+        try {
+          const res = await ctx.invokeIpc('automation:invoke', { automationId: a.id, parentNodeId });
+          stopStatus();
+          const parts = [];
+          if (res?.reportSummary) {
+            const md = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
+            md.append(renderSafeMarkdown(res.reportSummary));
+            parts.push(md);
+          }
+          if (res?.commandOutput) parts.push(mk('pre', 'wb-terminal-out', res.commandOutput, { maxHeight: '130px' }));
+          if (!parts.length) parts.push(mk('pre', 'wb-terminal-out', `Run ${res?.runId || ''} (${res?.status || 'COMPLETED'})`, { maxHeight: '130px' }));
+          outBox.replaceChildren(...parts);
+          outBox.style.display = 'flex';
+          ctx?.showToast?.(`Automation "${a.title}" ${res?.status === 'BLOCKED' ? 'blocked' : 'completed'}`, res?.status === 'BLOCKED' ? 'error' : 'info');
+          ctx?.refreshTopTelemetry?.();
+          await reload();
+          await onMutated?.();
+        } finally {
+          stopStatus();
+          if (runBtn.isConnected) runBtn.textContent = '▶ Run';
         }
-        if (res?.commandOutput) parts.push(mk('pre', 'wb-terminal-out', res.commandOutput, { maxHeight: '130px' }));
-        if (!parts.length) parts.push(mk('pre', 'wb-terminal-out', `Run ${res?.runId || ''} (${res?.status || 'COMPLETED'})`, { maxHeight: '130px' }));
-        outBox.replaceChildren(...parts);
-        outBox.style.display = 'flex';
-        ctx?.showToast?.(`Automation "${a.title}" ${res?.status === 'BLOCKED' ? 'blocked' : 'completed'}`, res?.status === 'BLOCKED' ? 'error' : 'info');
-        ctx?.refreshTopTelemetry?.();
-        await reload();
-        await onMutated?.();
       });
       const editBtn = mk('button', 'btn btn-sm', 'Edit', null, { type: 'button', onclick: () => setEditMode(a) });
       const delBtn = mk('button', 'btn btn-sm btn-danger', 'Delete', null, { type: 'button' });
@@ -162,17 +170,9 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
     const [title, commandOrPrompt] = [titleIn.value.trim(), cmdIn.value.trim()];
     if (!title || !commandOrPrompt) { ctx?.showToast?.('Title and Command or Prompt are required.', 'error'); return; }
     void runAction(ctx, submitBtn, async () => {
-      const payload = {
-        title, kind: kindSel.value, description: descIn.value.trim() || undefined,
-        commandOrPrompt, provider: provSel.value, modelId: modelSel.value || undefined,
-      };
-      if (editingId) {
-        await ctx.invokeIpc('automation:update', { id: editingId, ...payload });
-        ctx?.showToast?.(`Updated "${title}"`);
-      } else {
-        await ctx.invokeIpc('automation:create', payload);
-        ctx?.showToast?.(`Created "${title}"`);
-      }
+      const payload = { title, kind: kindSel.value, description: descIn.value.trim() || undefined, commandOrPrompt, provider: provSel.value, modelId: modelSel.value || undefined };
+      await ctx.invokeIpc(editingId ? 'automation:update' : 'automation:create', editingId ? { id: editingId, ...payload } : payload);
+      ctx?.showToast?.(`${editingId ? 'Updated' : 'Created'} "${title}"`);
       setEditMode(null);
       await reload();
       await onMutated?.();
