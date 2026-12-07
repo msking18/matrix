@@ -46,20 +46,13 @@ type TurnServiceWithAppend = TurnExecutionService & {
 };
 
 function toRecord(wf: WorkflowDefinition, counts: Map<string, { count: number; last: string | null }>): AutomationRecord {
-  const s0 = wf.steps[0];
+  const s0 = wf.steps[0], ag = wf.steps.find((s) => s.kind === 'agent' || s.kind === 'subagent');
   const st = counts.get(wf.id);
   return {
-    id: wf.id,
-    title: wf.name,
-    kind: wf.kind === 'macro' ? 'MACRO' : 'SUB_AGENT',
-    description: wf.description,
-    commandOrPrompt: s0?.command ?? s0?.prompt ?? '',
-    role: s0?.role ?? 'coder',
-    provider: s0?.provider ?? 'anthropic',
-    modelId: s0?.modelId ?? 'claude-sonnet-4-5',
-    runCount: st?.count ?? 0,
-    lastRunAt: st?.last ?? null,
-    createdAt: wf.createdAt,
+    id: wf.id, title: wf.name, kind: wf.kind === 'macro' ? 'MACRO' : 'SUB_AGENT', description: wf.description,
+    commandOrPrompt: s0?.command ?? s0?.prompt ?? '', role: ag?.role ?? s0?.role ?? 'coder',
+    provider: ag?.provider ?? s0?.provider ?? 'anthropic', modelId: ag?.modelId ?? s0?.modelId ?? 'claude-sonnet-4-5',
+    runCount: st?.count ?? 0, lastRunAt: st?.last ?? null, createdAt: wf.createdAt,
   };
 }
 
@@ -134,11 +127,12 @@ export class AutomationsService {
     if (input.kind === 'MACRO' || input.kind === 'SUB_AGENT') wf.kind = input.kind === 'MACRO' ? 'macro' : 'automation';
     if (input.description?.trim()) wf.description = input.description.trim();
     const s0 = wf.steps[0];
-    if (s0) {
-      if (input.commandOrPrompt?.trim()) { if (s0.kind === 'shell') s0.command = input.commandOrPrompt.trim(); else s0.prompt = input.commandOrPrompt.trim(); }
-      if (input.role) s0.role = input.role;
-      if (input.provider) s0.provider = input.provider;
-      if (input.modelId?.trim()) s0.modelId = input.modelId.trim();
+    if (s0 && input.commandOrPrompt?.trim()) { if (s0.kind === 'shell') s0.command = input.commandOrPrompt.trim(); else s0.prompt = input.commandOrPrompt.trim(); }
+    const agSteps = wf.steps.filter((s) => s.kind === 'agent' || s.kind === 'subagent');
+    for (const t of agSteps.length > 0 ? agSteps : (s0 ? [s0] : [])) {
+      if (input.role) t.role = input.role;
+      if (input.provider) t.provider = input.provider;
+      if (input.modelId?.trim()) t.modelId = input.modelId.trim();
     }
     wf.updatedAt = new Date().toISOString();
     this.yamlStore.saveWorkflow(wf);
@@ -159,14 +153,14 @@ export class AutomationsService {
         return { decision: res.decision === 'BLOCK' ? 'BLOCK' : 'ALLOW', output: res.output };
       },
       runAgentStep: async ({ prompt, role, provider, modelId }) => {
-        if (this.streamingExecutor) {
-          return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider, modelId });
-        }
+        const prov = provider ?? wf.steps.find((s) => s.provider)?.provider;
+        const mod = modelId ?? wf.steps.find((s) => s.modelId)?.modelId;
+        if (this.streamingExecutor) return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider: prov, modelId: mod });
         if (wf.steps.length === 1 && wf.steps[0]?.kind === 'subagent' && !opts.nodeId?.startsWith('cron')) {
           const cmdRes = this.deps.turnService.execSandboxCommand({ command: prompt });
           return { output: cmdRes.output, costUsd: 0, totalTokens: 0, status: cmdRes.decision === 'BLOCK' ? 'FAILED' : 'COMPLETED' };
         }
-        const turnRes = await this.deps.turnService.dispatchTurn({ nodeId: opts.nodeId || 'automation-runner', prompt, role, provider, modelId });
+        const turnRes = await this.deps.turnService.dispatchTurn({ nodeId: opts.nodeId || 'automation-runner', prompt, role, provider: prov, modelId: mod });
         return { output: turnRes.assistantMessage, costUsd: turnRes.costUsd ?? 0, totalTokens: turnRes.totalTokens ?? 0, status: turnRes.status === 'SUCCESS' ? 'COMPLETED' : 'FAILED' };
       },
     });

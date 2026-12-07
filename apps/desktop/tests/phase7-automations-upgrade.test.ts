@@ -35,6 +35,28 @@ test('Upgraded AutomationsService persists YAML workflows and reports real 0/0 c
     assert.equal(dispatched.costUsd, 0);
     assert.equal(dispatched.totalTokens, 0);
     assert.ok(plane.cronScheduler);
+
+    rt.automations.saveWorkflow({
+      id: 'tpl-multi', name: 'Multi Macro', kind: 'macro', scope: 'workspace',
+      description: 'Shell + agent', isolation: 'shared', maxBudgetUsd: 0.25, maxSteps: 3,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      steps: [
+        { id: 's1', kind: 'shell', command: 'node --version', when: 'always' },
+        { id: 'a1', kind: 'agent', role: 'coder', prompt: 'Summarize {{steps.s1.output}}', when: 'on_non_empty' },
+      ],
+    });
+    const updated = rt.automations.updateAutomation({ id: 'tpl-multi', provider: 'groq', modelId: 'openai/gpt-oss-20b' });
+    assert.equal(updated.provider, 'groq');
+    assert.equal(updated.modelId, 'openai/gpt-oss-20b');
+
+    let seen: { provider?: string; modelId?: string } = {};
+    rt.automations.setAgentTurnExecutor(async (p) => {
+      seen = { provider: p.provider, modelId: p.modelId };
+      return { output: 'ok', costUsd: 0, totalTokens: 10, status: 'COMPLETED' };
+    });
+    await rt.automations.invokeAutomation({ automationId: 'tpl-multi', parentNodeId: 'n-test' });
+    assert.equal(seen.provider, 'groq');
+    assert.equal(seen.modelId, 'openai/gpt-oss-20b');
   } finally {
     plane.close();
     rmSync(dir, { recursive: true, force: true });
