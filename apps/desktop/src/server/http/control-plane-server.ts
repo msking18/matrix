@@ -90,11 +90,13 @@ export class ControlPlaneServer {
     const info = server.address() as AddressInfo;
     this.address = { host: this.host, port: info.port, url: `http://${this.host}:${info.port}` };
     this.plane?.mcpOAuth?.setRedirectBaseUrl(this.address.url);
+    this.plane?.cronScheduler?.start();
     return this.address;
   }
 
   /** Stops the HTTP server and closes owned SQLite/Vault resources. */
   async stop(): Promise<void> {
+    this.plane?.cronScheduler?.stop();
     if (this.ownsPlane && this.plane) this.plane.turnRunner?.abortAll();
     if (this.server) {
       const srv = this.server; this.server = null; this.address = null;

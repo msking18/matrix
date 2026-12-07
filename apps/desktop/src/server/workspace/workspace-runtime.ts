@@ -90,7 +90,7 @@ export class WorkspaceRuntime {
   get dagActions(): DagActionsController { return this.req(this._dagActions); }
   get projectGraph(): ProjectGraphService { return this.req(this._projectGraph); }
   get turnService(): TurnExecutionService { return this.req(this._turnService); }
-  get automations(): AutomationsService { return this.req(this._automations); }
+  get automations(): AutomationsService { if (!this._automations) throw new Error('AutomationsService unavailable'); return this._automations; }
   get swarmRepo(): SwarmRepository { return this.req(this._swarm).swarmRepo; }
   get swarmArtifactStore(): SwarmArtifactStore { return this.req(this._swarm).swarmArtifactStore; }
   get swarmMailbox(): SwarmIpcMailbox { return this.req(this._swarm).swarmMailbox; }
@@ -141,15 +141,16 @@ export class WorkspaceRuntime {
     }
     this.workspaceSettingsStore.setWorkspaceDir('');
     this.workspaceService = new WorkspaceService(null, this.options.getGlobalSettings, () => null);
-    this.mcpRegistry = new McpRegistryService('', {
-      mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, globalPool: this.options.globalMcpPool,
-      globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth,
-    });
+    this.mcpRegistry = new McpRegistryService('', { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth });
     this.skillsManager = new SkillsManagerService('', { skillsGlobalDir: this.options.skillsGlobalDir });
     this.rulesManager = new RulesManagerService('', { rulesGlobalDir: this.options.rulesGlobalDir });
     this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, pluginManager: this.options.pluginManager });
     this.subagentManager.setWorkspaceDir('');
     this.backgroundTaskManager.setStorePath('');
+    this._automations = new AutomationsService({
+      workspaceDir: '', projectId: 'global', dagRepo: null as never, usageRepo: null as never, turnService: {} as never, mcpRegistry: this.mcpRegistry, dlpFirewall: this.dlpFirewall,
+      execShell: async (command) => { const r = await this.backgroundTaskManager.runShellCommand({ command, cwd: process.cwd(), approvedPrefixes: this.options.getGlobalSettings?.()?.approvedShellPrefixes }); return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: [r.stdout, r.stderr, r.blockedReason].filter(Boolean).join('\n') }; },
+    });
   }
 
   private open(targetDir: string, forcedDbPath?: string): void {

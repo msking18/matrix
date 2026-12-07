@@ -53,12 +53,16 @@ export function createAutomationsV2IpcHandlers(deps: {
       if (!wf?.name?.trim()) throw new Error('Workflow name is required.');
       if (!Array.isArray(wf.steps) || wf.steps.length === 0) throw new Error('Workflow must contain at least one step.');
       const rt = deps.getRuntime(req.workspaceId);
+      const scope = wf.scope || (rt.hasWorkspace ? 'workspace' : 'global');
+      if (scope === 'workspace' && !rt.hasWorkspace) {
+        throw new Error('Open a project workspace to save workspace-scoped workflows, or switch scope to "global".');
+      }
       const now = new Date().toISOString();
       const saved = rt.automations.saveWorkflow({
         ...wf,
         id: wf.id?.trim() || `wf-${Date.now().toString(36)}`,
         name: wf.name.trim(),
-        scope: wf.scope || (rt.hasWorkspace ? 'workspace' : 'global'),
+        scope,
         createdAt: wf.createdAt || now,
         updatedAt: now,
       });

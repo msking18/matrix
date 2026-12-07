@@ -38,6 +38,7 @@ type AutomationsServiceDeps = {
   usageRepo: UsageLedgerRepository; turnService: TurnExecutionService;
   tasksRepo?: WorkspaceTasksRepository; mcpRegistry?: McpRegistryService; dlpFirewall?: DlpSecretFirewall;
   isTemporaryNode?: (nodeId: string) => boolean; seedDemo?: boolean;
+  execShell?: (command: string) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string }>;
 };
 
 type TurnServiceWithAppend = TurnExecutionService & {
@@ -71,7 +72,7 @@ export class AutomationsService {
 
   constructor(deps: AutomationsServiceDeps) {
     this.deps = deps;
-    this.workspaceDir = resolve(deps.workspaceDir);
+    this.workspaceDir = deps.workspaceDir ? resolve(deps.workspaceDir) : '';
     this.yamlStore = new WorkflowsYamlStore({ workspaceDir: this.workspaceDir });
     this.yamlStore.migrateLegacyJsonIfPresent();
     if (deps.seedDemo && this.yamlStore.listWorkflows(false).length === 0) {
@@ -84,7 +85,7 @@ export class AutomationsService {
   }
 
   setWorkspaceDir(dir: string): void {
-    this.workspaceDir = resolve(dir);
+    this.workspaceDir = dir ? resolve(dir) : '';
     this.yamlStore.setWorkspaceDir(this.workspaceDir);
     this.yamlStore.migrateLegacyJsonIfPresent();
   }
@@ -150,6 +151,7 @@ export class AutomationsService {
     const dlp = this.deps.dlpFirewall ?? ({ scrub: (s: string) => ({ sanitizedText: s }) } as DlpSecretFirewall);
     const runner = new WorkflowRunner({ dlpFirewall: dlp, mcpRegistry: this.deps.mcpRegistry, tasksRepo: this.deps.tasksRepo, projectId: this.deps.projectId,
       execShell: async (command) => {
+        if (this.deps.execShell) return this.deps.execShell(command);
         const res = this.deps.turnService.execSandboxCommand({ command });
         return { decision: res.decision === 'BLOCK' || res.decision === 'ASK' ? 'BLOCK' : 'ALLOW', output: res.output };
       },

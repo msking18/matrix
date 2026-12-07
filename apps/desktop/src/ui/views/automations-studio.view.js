@@ -27,7 +27,7 @@ export async function mountAutomationsStudioView(container, ctx) {
   container.replaceChildren(root);
 
   const state = {
-    tab: 'builder', workflows: [], schedules: [], mcpServers: [], modelsByProv: new Map(),
+    tab: 'builder', hasWorkspace: Boolean(ctx?.state?.workspaceDir), workflows: [], schedules: [], mcpServers: [], modelsByProv: new Map(),
     draft: blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'),
     scheduleDraft: { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' },
     selectedKey: '__trigger__', showYaml: false,
@@ -85,6 +85,7 @@ export async function mountAutomationsStudioView(container, ctx) {
   const paintAll = () => { paintRail(); paintCanvas(); paintInspector(); };
 
   const reloadData = async (preserveId) => {
+    state.hasWorkspace = Boolean(ctx?.state?.workspaceDir);
     const [wfRes, scRes, models, catRes] = await Promise.all([
       ctx.invokeIpc('automations:listWorkflows', { includeGlobal: true }).catch(() => ({ workflows: [] })),
       ctx.invokeIpc('automations:listSchedules', ctx?.state?.workspaceId ? { workspaceId: ctx.state.workspaceId } : undefined).catch(() => ({ schedules: [] })),
@@ -109,7 +110,7 @@ export async function mountAutomationsStudioView(container, ctx) {
       if (state.scheduleDraft.enabled) {
         await ctx.invokeIpc('automations:upsertSchedule', {
           id: state.scheduleDraft.id,
-          workspaceId: ctx?.state?.workspaceId,
+          workspaceId: saved.scope === 'global' ? 'global' : ctx?.state?.workspaceId,
           workflowId: saved.id,
           name: `${saved.name} Schedule`,
           cronExpr: state.scheduleDraft.cronExpr || '0 9 * * 1-5',

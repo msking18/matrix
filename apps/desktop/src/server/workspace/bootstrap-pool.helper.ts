@@ -85,9 +85,9 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
   rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId }) => {
     const runner = getRunner();
     const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
-    const targetNodeId = nodeId && rt.dagRepo.getNode(nodeId)
+    const targetNodeId = nodeId && rt.hasWorkspace && rt.dagRepo.getNode(nodeId)
       ? nodeId
-      : rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'Automation Run' }, rt.turnsRepo).node.id;
+      : (rt.hasWorkspace ? rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'Automation Run' }, rt.turnsRepo).node.id : 'global-automation');
     const started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt, role, provider, modelId, skipConfidenceGate: true });
     return new Promise((resolveRun) => {
       let text = '', costUsd = 0, totalTokens = 0;

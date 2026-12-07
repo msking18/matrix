@@ -43,8 +43,16 @@ function renderTriggerInspector(host, state, cb) {
   const kindSel = addOpts(mk('select', 'select'), [['macro', 'macro (quick /macro:<id>)'], ['automation', 'automation (background/scheduled)']]);
   kindSel.value = wf.kind || 'macro';
   kindSel.addEventListener('change', () => { wf.kind = kindSel.value; cb.onCanvasSync(); });
-  const scopeSel = addOpts(mk('select', 'select'), [['workspace', 'workspace (.matrix/)'], ['global', 'global (~/.matrix/)']]);
-  scopeSel.value = wf.scope || 'workspace';
+  const scopeOpts = state.hasWorkspace
+    ? [['workspace', 'workspace (.matrix/)'], ['global', 'global (~/.matrix/)']]
+    : [['global', 'global (~/.matrix/)'], ['workspace', 'workspace (open a project first)']];
+  const scopeSel = addOpts(mk('select', 'select'), scopeOpts);
+  if (!state.hasWorkspace) {
+    if (wf.scope === 'workspace') wf.scope = 'global';
+    const wsOpt = Array.from(scopeSel.options).find((o) => o.value === 'workspace');
+    if (wsOpt) wsOpt.disabled = true;
+  }
+  scopeSel.value = wf.scope || (state.hasWorkspace ? 'workspace' : 'global');
   scopeSel.addEventListener('change', () => { wf.scope = scopeSel.value; cb.onCanvasSync(); });
   const isoSel = addOpts(mk('select', 'select'), [['shared', 'shared'], ['read-only', 'read-only'], ['worktree', 'worktree']]);
   isoSel.value = wf.isolation || 'shared';
@@ -65,7 +73,7 @@ function renderTriggerInspector(host, state, cb) {
     const cronIn = mk('input', 'input mono', null, null, { value: sched.cronExpr || '0 9 * * 1-5', placeholder: 'e.g. 0 9 * * 1-5' });
     preSel.addEventListener('change', () => { if (preSel.value !== 'custom') { sched.cronExpr = preSel.value; cronIn.value = preSel.value; cb.onCanvasSync(); } });
     cronIn.addEventListener('input', () => { sched.cronExpr = cronIn.value; cb.onCanvasSync(); });
-    const missSel = addOpts(mk('select', 'select'), [['skip', 'skip missed runs'], ['run_once', 'run_once on startup']]);
+    const missSel = addOpts(mk('select', 'select'), [['skip', 'skip missed runs'], ['catch_up_once', 'catch_up_once on startup']]);
     missSel.value = sched.missedRunPolicy || 'skip';
     missSel.addEventListener('change', () => { sched.missedRunPolicy = missSel.value; });
     schedBox.append(lbl('Schedule Preset', preSel), lbl('Cron Expression', cronIn), lbl('Missed-Run Policy', missSel));

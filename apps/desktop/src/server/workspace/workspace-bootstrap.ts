@@ -106,7 +106,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
     const id = workspaceId?.trim() || workspaceScope.getStore()?.trim();
-    if (id) {
+    if (id && id !== 'global') {
       const hit = pool.get(id);
       if (hit) { pool.touch(id); return hit; }
       if (globalRegistry.getWorkspaceById(id)) {
@@ -139,6 +139,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       getWorkspaceById: (wsId?: string) => toWorkspaceRunnerView(resolveRuntime(wsId), globalRegistry, wsId),
       getAllWorkspaces: () => pool.listOpen().map((w) => toWorkspaceRunnerView(pool.get(w.workspaceId)!, globalRegistry, w.workspaceId)).filter((v): v is NonNullable<typeof v> => Boolean(v)),
     });
+    wireAutomationRunner(unboundRuntime, globalRegistry, () => turnRunner);
 
     const rebindWorkspace = async (nextDir: string, forcedDbPath?: string): Promise<void> => {
       const targetDir = resolve(nextDir);
