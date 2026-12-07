@@ -136,9 +136,16 @@ export async function mountAutomationsStudioView(container, ctx) {
       if (!saved) return;
       const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
       stopStatus();
-      const md = mk('div', 'mem-md-body', null, { maxHeight: '220px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.7)', border: '1px solid rgba(247, 244, 239, 0.1)' });
-      md.append(renderSafeMarkdown(res?.summary || `Status: ${res?.status || 'COMPLETED'}`));
-      state.runHost.replaceChildren(md, mk('div', 'mono muted', `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0}`, { fontSize: '11px' }));
+      const outWrap = mk('div', 'view-stack', null, { maxHeight: '360px', overflowY: 'auto', gap: '8px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid rgba(247, 244, 239, 0.1)' });
+      const stepsOut = Array.isArray(res?.stepResults) && res.stepResults.length ? res.stepResults : null;
+      if (stepsOut) {
+        for (const s of stepsOut) {
+          const blk = mk('div', 'mem-md-body', null, { paddingBottom: '8px', borderBottom: '1px solid rgba(247, 244, 239, 0.08)' });
+          blk.append(mk('div', 'mono muted', `[${s.stepId}:${s.status}] · $${Number(s.costUsd ?? 0).toFixed(4)} · ${s.tokens ?? 0} tok`, { fontSize: '10.5px', marginBottom: '4px', color: 'var(--accent-primary-bright)' }), renderSafeMarkdown(s.output || '(no output)'));
+          outWrap.appendChild(blk);
+        }
+      } else outWrap.appendChild(renderSafeMarkdown(res?.summary || `Status: ${res?.status || 'COMPLETED'}`));
+      state.runHost.replaceChildren(outWrap, mk('div', 'mono muted', `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0} · ${res?.durationMs ?? 0}ms`, { fontSize: '11px' }));
       state.runHost.style.display = 'flex';
       ctx?.refreshTopTelemetry?.();
     } catch (err) {
