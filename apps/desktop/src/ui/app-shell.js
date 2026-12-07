@@ -8,6 +8,7 @@ import { mountNodeHarnessView } from './views/node-harness.view.js';
 import { mountSwarmControlView } from './views/swarm-control.view.js';
 import { applyAppearanceSettings, mountSettingsView } from './views/settings.view.js';
 import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
+import { mountAutomationsStudioView } from './views/automations-studio.view.js';
 import { mountLlmSwitcher, openCommandPalette } from './components/llm-switcher.js';
 import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
 import { mountSidebarBackgroundTasks, renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
@@ -19,7 +20,7 @@ import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
 
-const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
+const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms'];
 const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
 
@@ -61,9 +62,9 @@ export function createAppController() {
     const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'impromptu';
     const conv = isImp ? state.impromptuConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
     setText('crumb-workspace', state.workspaceName || parts[parts.length - 1] || 'No Project');
-    const isWsSet = state.activeView === 'workspace-settings', isSwarms = state.activeView === 'swarms';
-    setText('crumb-node', isWsSet ? 'Workspace Settings' : isSwarms ? 'Swarm Mission Control' : state.activeView === 'settings' ? 'Settings' : isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Workspace Graph'));
-    setText('crumb-phase', (state.activeView === 'settings' || isWsSet) ? 'CONFIG' : isSwarms ? 'SWARM' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
+    const isWsSet = state.activeView === 'workspace-settings', isSwarms = state.activeView === 'swarms', isAuto = state.activeView === 'automations';
+    setText('crumb-node', isWsSet ? 'Workspace Settings' : isSwarms ? 'Swarm Mission Control' : isAuto ? 'Automation Studio' : state.activeView === 'settings' ? 'Settings' : isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Workspace Graph'));
+    setText('crumb-phase', (state.activeView === 'settings' || isWsSet) ? 'CONFIG' : isSwarms ? 'SWARM' : isAuto ? 'STUDIO' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
   }
 
   const renderSidebarConversations = () => renderConversationsList(els['sidebar-conversations'], { state, ctx, openNodeHarness, loadHealth, switchView });
@@ -162,7 +163,7 @@ export function createAppController() {
   for (const [id, fn] of [
     ['refresh-telemetry-btn', refreshTopTelemetry], ['workspace-switcher-btn', () => openWorkspaceSwitcherModal(ctx)], ['workspace-settings-btn', () => switchView('workspace-settings')],
     ['new-conversation-btn', createNewConversation], ['settings-btn', openSettingsDrawer],
-    ['automations-rail-btn', () => ctx.openAutomationsModal()], ['new-quick-chat-btn', createQuickChat], ['cmdk-btn', () => openCommandPalette(ctx)],
+    ['automations-rail-btn', () => switchView('automations')], ['new-quick-chat-btn', createQuickChat], ['cmdk-btn', () => openCommandPalette(ctx)],
     ['sidebar-collapse-btn', () => els['sidebar-collapse-btn'].setAttribute('aria-expanded', String(!els['sidebar-rail']?.classList.toggle('is-collapsed')))],
   ]) els[id]?.addEventListener('click', () => { void fn(); });
   window.addEventListener('keydown', (ev) => {

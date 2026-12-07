@@ -40,6 +40,31 @@ export function createAutomationsV2IpcHandlers(deps: {
       return { workflow };
     },
 
+    'automations:listWorkflows': async (req) => ({
+      workflows: deps.getRuntime(req?.workspaceId).automations.listWorkflows(req?.includeGlobal ?? true),
+    }),
+
+    'automations:getWorkflow': async (req) => ({
+      workflow: deps.getRuntime(req.workspaceId).automations.getWorkflow(req.workflowId),
+    }),
+
+    'automations:saveWorkflow': async (req) => {
+      const wf = req.workflow;
+      if (!wf?.name?.trim()) throw new Error('Workflow name is required.');
+      if (!Array.isArray(wf.steps) || wf.steps.length === 0) throw new Error('Workflow must contain at least one step.');
+      const rt = deps.getRuntime(req.workspaceId);
+      const now = new Date().toISOString();
+      const saved = rt.automations.saveWorkflow({
+        ...wf,
+        id: wf.id?.trim() || `wf-${Date.now().toString(36)}`,
+        name: wf.name.trim(),
+        scope: wf.scope || (rt.hasWorkspace ? 'workspace' : 'global'),
+        createdAt: wf.createdAt || now,
+        updatedAt: now,
+      });
+      return { workflow: saved };
+    },
+
     'automations:listSchedules': async (req) => ({
       schedules: deps.globalRegistry.automationInbox.listSchedules(req?.workspaceId),
     }),

@@ -13,6 +13,9 @@ import type { WorkflowRunResult } from '../server/automations/workflow-runner.ts
 export interface AutomationsV2IpcChannelMap {
   'automations:listTemplates': { req: undefined; res: { templates: WorkflowDefinition[] } };
   'automations:installTemplate': { req: { templateId: string; workspaceId?: string }; res: { workflow: WorkflowDefinition } };
+  'automations:listWorkflows': { req: { workspaceId?: string; includeGlobal?: boolean } | undefined; res: { workflows: WorkflowDefinition[] } };
+  'automations:getWorkflow': { req: { workflowId: string; workspaceId?: string }; res: { workflow: WorkflowDefinition | null } };
+  'automations:saveWorkflow': { req: { workflow: WorkflowDefinition; workspaceId?: string }; res: { workflow: WorkflowDefinition } };
   'automations:listSchedules': { req: { workspaceId?: string } | undefined; res: { schedules: AutomationScheduleRecord[] } };
   'automations:upsertSchedule': {
     req: {

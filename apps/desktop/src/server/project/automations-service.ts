@@ -90,6 +90,7 @@ export class AutomationsService {
   }
 
   listWorkflows(includeGlobal = true): WorkflowDefinition[] { return this.yamlStore.listWorkflows(includeGlobal); }
+  getWorkflow(id: string): WorkflowDefinition | null { return this.yamlStore.getWorkflow(id); }
   saveWorkflow(wf: WorkflowDefinition): WorkflowDefinition { return this.yamlStore.saveWorkflow(wf); }
   deleteWorkflow(id: string): boolean { return this.yamlStore.deleteWorkflow(id); }
   listAutomations(): AutomationRecord[] { return this.yamlStore.listWorkflows(true).map((wf) => toRecord(wf, this.runCounts)); }
