@@ -127,6 +127,23 @@ test('Global workflows and global cron schedules save and run without an open pr
     const runs = await plane.cronScheduler.tickOnce(new Date(Date.now() + 90_000));
     assert.equal(runs.length, 1);
     assert.equal(runs[0].status, 'COMPLETED');
+
+    // Also verify global agent step does not fail with "No active workspace available for project turn."
+    const agId = `test-global-ag-${Date.now().toString(36)}`;
+    try {
+      await plane.router.handle('automations:saveWorkflow', {
+        workflow: {
+          id: agId, name: 'Global Agent Test', kind: 'automation', scope: 'global',
+          description: 'Runs agent globally', isolation: 'shared', maxBudgetUsd: 0.1, maxSteps: 1,
+          createdAt: '', updatedAt: '',
+          steps: [{ id: 'ag-1', kind: 'agent', role: 'coder', provider: 'gemini', modelId: 'gemini-2.5-flash', prompt: 'hi', when: 'always' }],
+        },
+      } as never);
+      const agRes = await plane.router.handle('automations:runWorkflow', { workflowId: agId } as never);
+      assert.ok(!agRes.summary.includes('No active workspace available for project turn'));
+    } finally {
+      await plane.router.handle('automation:delete', { automationId: agId } as never).catch(() => {});
+    }
   } finally {
     await plane.router.handle('automation:delete', { automationId: wfId } as never).catch(() => {});
     plane.close();

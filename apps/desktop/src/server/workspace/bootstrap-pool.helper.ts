@@ -99,7 +99,13 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
     const effectivePrompt = isolation === 'read-only'
       ? `[ISOLATION: READ-ONLY — Inspect and analyze only; do not edit files or run state-mutating shell commands.]\n\n${prompt}`
       : prompt;
-    const started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
+    const started = rt.hasWorkspace
+      ? await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true })
+      : await runner.startTurn({
+          mode: 'impromptu',
+          conversationId: globalRegistry.impromptu.create({ title: 'Global Automation Run', provider, modelId }).id,
+          prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true,
+        });
     return new Promise((resolveRun) => {
       let text = '', costUsd = 0, totalTokens = 0;
       const handle = runner.subscribe(started.runId, (ev) => {
