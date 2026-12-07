@@ -102,7 +102,7 @@ export function renderStudioInspector(host, state, cb) {
   host.append(mk('strong', null, `Step #${idx + 1} · ${step.kind.toUpperCase()}`, { fontSize: '12.5px' }), lbl('Step ID', idIn), lbl('Run Condition (when)', whenSel));
 
   if (step.kind === 'shell') {
-    const cmdIn = mk('textarea', 'textarea mono', null, { rows: 4, value: step.command || '', placeholder: 'e.g. git status --short' });
+    const cmdIn = mk('textarea', 'textarea mono', null, null, { rows: 4, value: step.command || '', placeholder: 'e.g. git status --short' });
     cmdIn.addEventListener('input', () => { step.command = cmdIn.value; cb.onCanvasSync(); });
     host.append(lbl('Shell Command (0 tokens · no model)', cmdIn), chk('Run in background (daemon)', step.background, (v) => { step.background = v; cb.onCanvasSync(); }));
     return;
@@ -129,7 +129,7 @@ export function renderStudioInspector(host, state, cb) {
     toolIn.addEventListener('input', () => { step.toolName = toolIn.value.trim(); cb.onCanvasSync(); });
 
     const errEl = mk('div', 'muted', '', { fontSize: '11px', color: '#f87171', display: 'none' });
-    const argsIn = mk('textarea', 'textarea mono', null, { rows: 4, value: JSON.stringify(step.args || {}, null, 2) });
+    const argsIn = mk('textarea', 'textarea mono', null, null, { rows: 4, value: JSON.stringify(step.args || {}, null, 2) });
     argsIn.addEventListener('input', () => {
       try { step.args = JSON.parse(argsIn.value || '{}'); errEl.style.display = 'none'; }
       catch (e) { errEl.textContent = e instanceof Error ? e.message : 'Invalid JSON'; errEl.style.display = 'block'; }
@@ -153,7 +153,7 @@ export function renderStudioInspector(host, state, cb) {
   provSel.addEventListener('change', () => { step.provider = provSel.value; syncAutomationModelSelect(modelSel, state.modelsByProv, provSel.value); step.modelId = modelSel.value; cb.onCanvasSync(); });
   modelSel.addEventListener('change', () => { step.modelId = modelSel.value; cb.onCanvasSync(); });
 
-  const promptIn = mk('textarea', 'textarea', null, { rows: 5, value: step.prompt || '', placeholder: 'Instructions for the agent...' });
+  const promptIn = mk('textarea', 'textarea', null, null, { rows: 5, value: step.prompt || '', placeholder: 'Instructions for the agent...' });
   promptIn.addEventListener('input', () => { step.prompt = promptIn.value; cb.onCanvasSync(); });
   const chips = mk('div', 'auto-var-chips');
   for (const token of ['{{input}}', ...state.draft.steps.slice(0, idx).map((s) => `{{steps.${s.id}.output}}`)]) {

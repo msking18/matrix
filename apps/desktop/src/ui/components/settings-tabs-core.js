@@ -143,7 +143,15 @@ export function renderHarnessTab(host, draft, setField) {
   shellCard.append(el('h3', 'card-title', 'Auto-Approved Shell Command Prefixes (Tier-4 AST)'));
   const ta = el('textarea', 'textarea mono', null, { rows: 10, value: (draft.approvedShellPrefixes || []).join('\n'), placeholder: 'One command prefix per line (e.g. git status)' });
   ta.addEventListener('input', () => setField(['approvedShellPrefixes'], ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)));
-  shellCard.append(field('Allowed Prefixes (one per line)', ta, 'Commands outside this list require explicit elevation; destructive commands are always blocked.'));
+  const recPrefixes = ['git status', 'git diff', 'git log', 'git show', 'git branch', 'git rev-parse', 'git remote -v', 'git tag', 'git ls-files', 'gh run list', 'gh run view', 'gh pr list', 'gh pr view', 'gh pr diff', 'gh issue list', 'gh issue view', 'node --version', 'node --test', 'node --check', 'npm --version', 'npm test', 'npm run', 'pnpm --version', 'pnpm test', 'pnpm run', 'yarn --version', 'yarn test', 'tsc', 'eslint', 'prettier --check', 'vitest', 'jest', 'python --version', 'pytest', 'ruff check', 'cargo check', 'cargo test', 'go version', 'go test', 'ls', 'dir', 'pwd', 'which', 'where', 'echo', 'cat', 'head', 'tail', 'wc', 'find', 'rg', 'grep', 'tree'];
+  const mergeBtn = el('button', 'btn btn-sm', '+ Merge Recommended Prefixes', { type: 'button' }, { alignSelf: 'flex-start' });
+  mergeBtn.addEventListener('click', () => {
+    const cur = ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const merged = [...cur, ...recPrefixes.filter((p) => !cur.includes(p))];
+    ta.value = merged.join('\n');
+    setField(['approvedShellPrefixes'], merged);
+  });
+  shellCard.append(field('Allowed Prefixes (one per line)', ta, 'Commands outside this list require explicit elevation; destructive commands are always blocked.'), mergeBtn);
   host.replaceChildren(gatesCard, shellCard);
 }
 
