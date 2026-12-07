@@ -31,7 +31,7 @@ export async function mountAutomationsStudioView(container, ctx) {
     draft: blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'),
     scheduleDraft: { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' },
     selectedKey: '__trigger__', showYaml: false,
-    runHost: mk('div', 'view-stack', null, { display: 'none', gap: '6px', marginTop: '14px' }),
+    runHost: mk('div', 'view-stack', null, { display: 'none', gap: '6px', width: '100%', maxWidth: '860px', margin: '16px auto 0' }),
   };
 
   const syncScheduleDraft = (wfId) => {
@@ -41,10 +41,10 @@ export async function mountAutomationsStudioView(container, ctx) {
       : { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' };
   };
 
-  const loadWorkflowIntoDraft = (wf) => {
+  const loadWorkflowIntoDraft = (wf, keepRunHost = false) => {
     state.draft = cloneWf(wf);
     state.selectedKey = '__trigger__';
-    state.runHost.style.display = 'none';
+    if (!keepRunHost) state.runHost.style.display = 'none';
     syncScheduleDraft(wf.id);
   };
 
@@ -84,7 +84,7 @@ export async function mountAutomationsStudioView(container, ctx) {
 
   const paintAll = () => { paintRail(); paintCanvas(); paintInspector(); };
 
-  const reloadData = async (preserveId) => {
+  const reloadData = async (preserveId, keepRunHost = false) => {
     state.hasWorkspace = Boolean(ctx?.state?.workspaceDir);
     const [wfRes, scRes, models, catRes] = await Promise.all([
       ctx.invokeIpc('automations:listWorkflows', { includeGlobal: true }).catch(() => ({ workflows: [] })),
@@ -98,11 +98,11 @@ export async function mountAutomationsStudioView(container, ctx) {
     state.mcpServers = catRes?.mcpServers || [];
     const targetId = preserveId ?? state.draft.id;
     const found = targetId ? state.workflows.find((w) => w.id === targetId) : state.workflows[0];
-    if (found) loadWorkflowIntoDraft(found);
+    if (found) loadWorkflowIntoDraft(found, keepRunHost);
     paintAll();
   };
 
-  const saveCurrent = async () => {
+  const saveCurrent = async (keepRunHost = false) => {
     const res = await ctx.invokeIpc('automations:saveWorkflow', { workflow: state.draft, workspaceId: ctx?.state?.workspaceId });
     const saved = res?.workflow;
     if (saved) {
@@ -123,7 +123,7 @@ export async function mountAutomationsStudioView(container, ctx) {
         await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: state.scheduleDraft.id });
       }
       ctx?.showToast?.(`Saved "${saved.name}"`);
-      await reloadData(saved.id);
+      await reloadData(saved.id, keepRunHost);
     }
     return saved;
   };
@@ -131,12 +131,13 @@ export async function mountAutomationsStudioView(container, ctx) {
   const runCurrent = async (btn) => {
     btn.disabled = true; btn.textContent = 'Running…';
     const stopStatus = startMacroRunningStatus(state.runHost, state.draft.name || 'Workflow');
+    state.runHost.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     try {
-      const saved = await saveCurrent();
+      const saved = await saveCurrent(true);
       if (!saved) return;
       const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
       stopStatus();
-      const outWrap = mk('div', 'view-stack', null, { maxHeight: '360px', overflowY: 'auto', gap: '8px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid rgba(247, 244, 239, 0.1)' });
+      const outWrap = mk('div', 'view-stack', null, { maxHeight: '480px', overflowY: 'auto', gap: '8px', padding: '12px 14px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid rgba(247, 244, 239, 0.1)' });
       const stepsOut = Array.isArray(res?.stepResults) && res.stepResults.length ? res.stepResults : null;
       if (stepsOut) {
         for (const s of stepsOut) {

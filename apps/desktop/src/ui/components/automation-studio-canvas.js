@@ -111,6 +111,6 @@ export function renderStudioCanvas(host, state, cb) {
     mk('button', 'btn btn-sm', '+ Agent Step', null, { type: 'button', onclick: addStep('agent') }),
     mk('button', 'btn btn-sm', '+ MCP Tool Step', null, { type: 'button', onclick: addStep('mcp') }),
   );
-  pipe.append(addBar, state.runHost);
-  host.replaceChildren(pipe);
+  pipe.append(addBar);
+  host.replaceChildren(pipe, state.runHost);
 }
