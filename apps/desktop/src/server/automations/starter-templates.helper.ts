@@ -19,8 +19,8 @@ export const STARTER_WORKFLOW_TEMPLATES: readonly WorkflowDefinition[] = [
     createdAt: NOW,
     updatedAt: NOW,
     steps: [
-      { id: 'diff', kind: 'shell', command: 'git status --short', when: 'always' },
-      { id: 'commit', kind: 'agent', role: 'coder', when: 'on_non_empty', prompt: 'Review these changes and write a concise commit message:\n{{steps.diff.output}}' },
+      { id: 'diff', kind: 'shell', command: 'git status --short && git diff --stat', when: 'always' },
+      { id: 'commit', kind: 'agent', role: 'coder', when: 'on_non_empty', prompt: 'Review these changes, draft a conventional commit message, and commit:\n{{steps.diff.output}}' },
     ],
   },
   {
@@ -52,8 +52,8 @@ export const STARTER_WORKFLOW_TEMPLATES: readonly WorkflowDefinition[] = [
     createdAt: NOW,
     updatedAt: NOW,
     steps: [
-      { id: 'gh', kind: 'shell', command: 'gh run list --limit 5', when: 'always' },
-      { id: 'diag', kind: 'agent', role: 'reviewer', when: 'on_non_empty', prompt: 'Diagnose the failed CI run ({{input}}):\n{{steps.gh.output}}', createReviewTasks: true },
+      { id: 'gh', kind: 'shell', command: 'gh run list --status failure --limit 3', when: 'always' },
+      { id: 'diag', kind: 'agent', role: 'reviewer', when: 'on_non_empty', prompt: 'Diagnose the failed CI run ({{input}}) and suggest a fix:\n{{steps.gh.output}}', createReviewTasks: true },
     ],
   },
   {
@@ -68,7 +68,7 @@ export const STARTER_WORKFLOW_TEMPLATES: readonly WorkflowDefinition[] = [
     createdAt: NOW,
     updatedAt: NOW,
     steps: [
-      { id: 'prs', kind: 'shell', command: 'gh pr list --limit 10', when: 'always' },
+      { id: 'prs', kind: 'shell', command: 'gh pr list --limit 10 --json number,title,author,updatedAt,reviewDecision', when: 'always' },
       { id: 'triage', kind: 'subagent', role: 'reviewer', when: 'on_non_empty', prompt: 'Summarize open PRs and list actionable review tasks:\n{{steps.prs.output}}', createReviewTasks: true },
     ],
   },

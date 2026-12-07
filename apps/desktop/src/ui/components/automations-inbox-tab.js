@@ -5,6 +5,29 @@ const el = (tag, cls, text, props, css) => {
   return n;
 };
 
+const DEFAULT_MODELS = { anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4', ollama: 'qwen2.5-coder:14b' };
+
+export async function loadAutomationModels(ctx) {
+  const map = new Map();
+  try {
+    const res = await ctx?.invokeIpc?.('vault:listAvailableModels');
+    for (const m of res?.models || []) {
+      if (!map.has(m.provider)) map.set(m.provider, []);
+      if (!map.get(m.provider).includes(m.modelId)) map.get(m.provider).push(m.modelId);
+    }
+  } catch { /* fallback to defaults */ }
+  return map;
+}
+
+export function syncAutomationModelSelect(sel, map, prov, preferred) {
+  const list = map.get(prov) || [];
+  const ids = list.length ? [...list] : [DEFAULT_MODELS[prov] || 'default'];
+  if (preferred && !ids.includes(preferred)) ids.unshift(preferred);
+  sel.replaceChildren();
+  for (const id of ids) sel.append(Object.assign(document.createElement('option'), { value: id, textContent: id }));
+  sel.value = preferred && ids.includes(preferred) ? preferred : ids[0];
+}
+
 /** Renders Starter Templates, Cron Schedules, and Runs Inbox into `host`. */
 export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
   host.replaceChildren(el('div', 'muted', 'Loading Templates, Schedules & Inbox...'));

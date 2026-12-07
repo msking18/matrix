@@ -20,7 +20,7 @@ test('YAML serializer round-trips multi-step workflows and migrates legacy autom
   const parsed = parseWorkflowYaml(serializeWorkflowYaml(tpl));
   assert.equal(parsed.id, tpl.id);
   assert.equal(parsed.steps.length, 2);
-  assert.equal(parsed.steps[0].command, 'git status --short');
+  assert.equal(parsed.steps[0].command, tpl.steps[0].command);
 
   // Legacy automations.json migration
   writeFileSync(

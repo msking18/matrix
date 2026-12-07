@@ -4,9 +4,8 @@
  */
 import { addOpts, mk, PROVIDERS } from './dag-workbench-drawer.js';
 import { renderSafeMarkdown } from './markdown-renderer.js';
-import { renderAutomationsInboxPane } from './automations-inbox-tab.js';
+import { loadAutomationModels, renderAutomationsInboxPane, syncAutomationModelSelect } from './automations-inbox-tab.js';
 
-const DEFAULT_MODELS = { anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4', ollama: 'qwen2.5-coder:14b' };
 const KIND_BADGE = { SUB_AGENT: ['badge badge-openrouter', 'SUB-AGENT'], MACRO: ['badge badge-openai', 'MACRO'] };
 const col = (gap = 8) => ({ display: 'flex', flexDirection: 'column', gap: `${gap}px` });
 const row = (gap = 6, extra) => ({ display: 'flex', alignItems: 'center', gap: `${gap}px`, flexWrap: 'wrap', ...extra });
@@ -71,13 +70,16 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   const kindSel = addOpts(mk('select', 'select', null, { flex: '1 1 160px' }), [['SUB_AGENT', 'SUB_AGENT · Sub-Agent Task'], ['MACRO', 'MACRO · Shell / Daemon Macro']]);
   const provSel = addOpts(mk('select', 'select', null, { flex: '1 1 120px' }), PROVIDERS.map((p) => [p, p]));
   provSel.value = 'anthropic';
-  const modelIn = mk('input', 'input mono', null, { flex: '1 1 160px' }, { value: DEFAULT_MODELS.anthropic, placeholder: 'Model ID' });
-  provSel.addEventListener('change', () => { if (!editingId || !modelIn.value.trim()) modelIn.value = DEFAULT_MODELS[provSel.value] || ''; });
+  const modelSel = mk('select', 'select mono', null, { flex: '1 1 160px' });
+  let modelsByProv = new Map();
+  const syncModels = (prov, pref) => syncAutomationModelSelect(modelSel, modelsByProv, prov, pref);
+  syncModels(provSel.value);
+  provSel.addEventListener('change', () => syncModels(provSel.value));
   const descIn = mk('input', 'input', null, null, { placeholder: 'Description (optional)' });
   const cmdIn = mk('input', 'input mono', null, null, { required: true, placeholder: 'Shell command or sub-agent task prompt' });
   const submitBtn = mk('button', 'btn btn-sm btn-primary', '+ Create Automation', null, { type: 'submit' });
   const gridRow = mk('div', null, null, row(6));
-  gridRow.append(kindSel, provSel, modelIn);
+  gridRow.append(kindSel, provSel, modelSel);
   form.append(formHead, titleIn, gridRow, descIn, cmdIn, submitBtn);
 
   const setEditMode = (auto) => {
@@ -88,7 +90,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
     titleIn.value = auto?.title || '';
     kindSel.value = auto?.kind === 'MACRO' ? 'MACRO' : 'SUB_AGENT';
     provSel.value = PROVIDERS.includes(auto?.provider) ? auto.provider : 'anthropic';
-    modelIn.value = auto?.modelId || DEFAULT_MODELS[provSel.value] || '';
+    syncModels(provSel.value, auto?.modelId);
     descIn.value = auto?.description || '';
     cmdIn.value = auto?.commandOrPrompt || '';
     titleIn.focus();
@@ -141,7 +143,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
         top,
         mk('div', 'secondary', a.description || 'Workspace automation', { fontSize: '11.5px' }),
         mk('div', 'mono', `$ ${a.commandOrPrompt}`, { fontSize: '11px', color: 'var(--text-primary)', wordBreak: 'break-word' }),
-        mk('div', 'mono muted', `${a.provider || 'anthropic'}/${a.modelId || '-'}`, { fontSize: '10.5px' }),
+        mk('div', 'mono muted', a.kind === 'MACRO' ? 'shell macro' : `${a.provider || 'anthropic'}/${a.modelId || '-'}`, { fontSize: '10.5px' }),
         btns,
       );
       listBox.appendChild(card);
@@ -162,7 +164,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
     void runAction(ctx, submitBtn, async () => {
       const payload = {
         title, kind: kindSel.value, description: descIn.value.trim() || undefined,
-        commandOrPrompt, provider: provSel.value, modelId: modelIn.value.trim() || undefined,
+        commandOrPrompt, provider: provSel.value, modelId: modelSel.value || undefined,
       };
       if (editingId) {
         await ctx.invokeIpc('automation:update', { id: editingId, ...payload });
@@ -180,6 +182,8 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   body.append(targetRow, listBox, outBox, form, inboxPane);
 
   void (async () => {
+    modelsByProv = await loadAutomationModels(ctx);
+    syncModels(provSel.value, modelSel.value);
     try {
       const g = await ctx?.invokeIpc?.('dag:getWorkspaceGraph', {});
       const convNodes = (g?.nodes || []).filter((n) => n.type !== 'MemoryADRNode' && n.type !== 'CommitProvenanceNode');
