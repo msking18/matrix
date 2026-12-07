@@ -141,6 +141,9 @@ test('Global workflows and global cron schedules save and run without an open pr
       } as never);
       const agRes = await plane.router.handle('automations:runWorkflow', { workflowId: agId } as never);
       assert.ok(!agRes.summary.includes('No active workspace available for project turn'));
+
+      plane.globalRegistry.settings.updateGlobalSettings({ globalAutomationNoWorkspaceMode: 'require_workspace' });
+      await assert.rejects(() => plane.router.handle('automations:runWorkflow', { workflowId: agId } as never), /require_workspace/);
     } finally {
       await plane.router.handle('automation:delete', { automationId: agId } as never).catch(() => {});
     }

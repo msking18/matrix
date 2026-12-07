@@ -30,7 +30,7 @@ export interface MatrixSettings {
   localProxyPort: number; localProxyEnabled: boolean; daemonProxyEnabled: boolean; defaultStartView: 'launchpad' | 'dag';
   uiDensity: 'cozy' | 'compact'; glassIntensity: 'high' | 'reduced' | 'solid'; fontSizePx: number;
   composerSendKey: 'ctrl-enter' | 'enter'; defaultProjectsDir: string; agMemoryAutoHydrate: boolean;
-  importedGraphMode: ImportedGraphMode;
+  importedGraphMode: ImportedGraphMode; globalAutomationNoWorkspaceMode: 'impromptu' | 'require_workspace';
   shortcuts: Record<string, string>; modelThinkingDefaults: Record<string, ThinkingLevel>;
   customPricingCatalog?: Record<string, ModelPricing>; orchestration: OrchestrationSettings;
 }
@@ -67,7 +67,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   telemetryPollIntervalMs: 10000, dailyBudgetUsd: 10, monthlyBudgetUsd: 100, budgetWarningPct: 80,
   localProxyPort: 11435, localProxyEnabled: true, daemonProxyEnabled: false, defaultStartView: 'launchpad',
   uiDensity: 'cozy', glassIntensity: 'high', fontSizePx: 13, composerSendKey: 'ctrl-enter',
-  defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable',
+  defaultProjectsDir: '', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'impromptu',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
   modelThinkingDefaults: {}, customPricingCatalog: {},
   orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6, defaultSwarmBudgetTokens: null },
@@ -86,7 +86,7 @@ const ENUM_SETS: ReadonlyArray<[keyof MatrixSettings, ReadonlyArray<string>]> = 
   ['sandboxMode', ['TIER1_KERNEL', 'TIER2_CONTAINER']], ['vramOverflowAction', ['QUEUE', 'UNLOAD_IDLE', 'CLOUD_FLASH']],
   ['defaultStartView', ['launchpad', 'dag']], ['uiDensity', ['cozy', 'compact']],
   ['glassIntensity', ['high', 'reduced', 'solid']], ['composerSendKey', ['ctrl-enter', 'enter']],
-  ['importedGraphMode', ['read-only', 'forkable']],
+  ['importedGraphMode', ['read-only', 'forkable']], ['globalAutomationNoWorkspaceMode', ['impromptu', 'require_workspace']],
 ];
 
 /** Deep-clones a `MatrixSettings` object. */

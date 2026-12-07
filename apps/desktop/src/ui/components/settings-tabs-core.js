@@ -128,6 +128,7 @@ export function renderHarnessTab(host, draft, setField) {
     field('Sandbox Isolation Tier', mkSel([['TIER1_KERNEL', 'TIER1_KERNEL (OS Sandbox)'], ['TIER2_CONTAINER', 'TIER2_CONTAINER (Container)']], draft.sandboxMode || 'TIER1_KERNEL', (v) => setField(['sandboxMode'], v))),
     field('Step 0 Confidence Threshold (%)', mkIn('number', draft.confidenceThresholdPct ?? 95, { min: '50', max: '100' }, (v) => setField(['confidenceThresholdPct'], v))),
     field('Max Autonomous Tool Steps', mkIn('number', draft.maxAgentSteps ?? 25, { min: '1', max: '100' }, (v) => setField(['maxAgentSteps'], v))),
+    field('Global Automation (No Open Workspace)', mkSel([['impromptu', 'Run via Impromptu Conversation (Recommended)'], ['require_workspace', 'Require Open Project Workspace']], draft.globalAutomationNoWorkspaceMode || 'impromptu', (v) => setField(['globalAutomationNoWorkspaceMode'], v))),
   );
   gatesCard.append(
     grid,
