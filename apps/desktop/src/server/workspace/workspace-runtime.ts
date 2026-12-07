@@ -148,7 +148,7 @@ export class WorkspaceRuntime {
     this.subagentManager.setWorkspaceDir('');
     this.backgroundTaskManager.setStorePath('');
     this._automations = new AutomationsService({
-      workspaceDir: '', projectId: 'global', dagRepo: null as never, usageRepo: null as never, turnService: {} as never, mcpRegistry: this.mcpRegistry, dlpFirewall: this.dlpFirewall,
+      workspaceDir: '', projectId: 'global', dagRepo: null as never, usageRepo: null as never, turnService: {} as never, mcpRegistry: this.mcpRegistry, dlpFirewall: this.dlpFirewall, backgroundTaskManager: this.backgroundTaskManager, eventBus: this.options.eventBus,
       execShell: async (command) => { const r = await this.backgroundTaskManager.runShellCommand({ command, cwd: process.cwd(), approvedPrefixes: this.options.getGlobalSettings?.()?.approvedShellPrefixes }); return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: [r.stdout, r.stderr, r.blockedReason].filter(Boolean).join('\n') }; },
     });
   }
@@ -180,7 +180,7 @@ export class WorkspaceRuntime {
       const workspaceService = new WorkspaceService(targetDir, this.options.getGlobalSettings, getWsSettings), projectGraph = new ProjectGraphService(targetDir, { seedDemo: this.seedDemo });
       const turnService = new TurnExecutionService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, provRepo, keysRepo, turnsRepo, getSettings: () => workspaceService.getSettings(), isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const mcpRegistry = new McpRegistryService(targetDir, { mcpGlobalPath: this.options.mcpGlobalPath, globalVault: gv, workspaceId: this.options.workspaceId, globalPool: this.options.globalMcpPool, globalHttpPool: this.options.globalMcpHttpPool, diagnostics: this.options.mcpDiagnostics, oauthService: this.options.mcpOAuth });
-      const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, tasksRepo, mcpRegistry, dlpFirewall, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
+      const automations = new AutomationsService({ workspaceDir: targetDir, projectId, dagRepo, usageRepo, turnService, tasksRepo, mcpRegistry, dlpFirewall, backgroundTaskManager: this.backgroundTaskManager, eventBus: this.options.eventBus, isTemporaryNode: (id: string) => projectGraph.isTemporaryNode(id), seedDemo: this.seedDemo });
       const skillsManager = new SkillsManagerService(targetDir, { skillsGlobalDir: this.options.skillsGlobalDir }), rulesManager = new RulesManagerService(targetDir, { rulesGlobalDir: this.options.rulesGlobalDir });
       const scanner = new CustomizationsScanner(targetDir, { mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getWorkspaceSettings: getWsSettings, pluginManager: this.options.pluginManager });
       this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;

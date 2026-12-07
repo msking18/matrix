@@ -51,6 +51,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   const targetSel = mk('select', 'select select-inline', null, { maxWidth: '280px' });
   const targetRow = mk('div', null, null, row(8, { justifyContent: 'space-between' }));
   targetRow.append(mk('span', 'muted', 'Run target conversation node:', { fontSize: '11.5px' }), targetSel);
+  const inputIn = mk('input', 'input mono', null, null, { placeholder: 'Optional {{input}} parameter for workflow steps' });
 
   const listBox = mk('div', null, null, { ...col(8), maxHeight: '320px', overflowY: 'auto' });
   const outBox = mk('div', 'view-stack', null, { display: 'none', gap: '6px', minHeight: '0' });
@@ -76,7 +77,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
         runBtn.textContent = 'Running…';
         const stopStatus = startMacroRunningStatus(outBox, a.title);
         try {
-          const res = await ctx.invokeIpc('automation:invoke', { automationId: a.id, parentNodeId });
+          const res = await ctx.invokeIpc('automation:invoke', { automationId: a.id, parentNodeId, input: inputIn.value.trim() || undefined });
           stopStatus();
           const parts = [];
           if (res?.reportSummary) {
@@ -112,7 +113,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
     paintList(list);
   };
 
-  body.append(targetRow, listBox, outBox);
+  body.append(targetRow, inputIn, listBox, outBox);
   void (async () => {
     try {
       const g = await ctx?.invokeIpc?.('dag:getWorkspaceGraph', {});

@@ -7,6 +7,7 @@ import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-b
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { backfillNonFreeCloudUsage } from '../registry/pricing-recompute.helper.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunner } from '../turns/agent-turn-runner.ts';
+import type { ChatWorktreeService } from './chat-worktree-service.ts';
 import type { WorkspaceRuntime } from './workspace-runtime.ts';
 
 /** Creates a dynamic property-forwarding proxy around a live target resolver. */
@@ -81,14 +82,24 @@ export async function syncPooledWorkspace(
 }
 
 /** Wires `AutomationsService` agent/subagent steps to the live streaming `AgentTurnRunner`. */
-export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: GlobalRegistryService, getRunner: () => AgentTurnRunner): void {
-  rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId }) => {
+export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: GlobalRegistryService, getRunner: () => AgentTurnRunner, worktreeService?: ChatWorktreeService): void {
+  rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId, isolation }) => {
     const runner = getRunner();
     const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
     const targetNodeId = nodeId && rt.hasWorkspace && rt.dagRepo.getNode(nodeId)
       ? nodeId
-      : (rt.hasWorkspace ? rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'Automation Run' }, rt.turnsRepo).node.id : 'global-automation');
-    const started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt, role, provider, modelId, skipConfidenceGate: true });
+      : (rt.hasWorkspace ? rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: isolation === 'worktree' ? 'Automation Run (worktree)' : 'Automation Run' }, rt.turnsRepo).node.id : 'global-automation');
+    if (isolation === 'worktree' && rt.hasWorkspace && worktreeService) {
+      try {
+        const wt = await worktreeService.createForNode({ workspaceDir: rt.workspaceDir, nodeId: targetNodeId });
+        const existing = rt.dagRepo.getNode(targetNodeId);
+        if (existing) rt.dagRepo.upsertNode({ ...existing, isolatedWorkspacePath: wt.worktreePath, vcsBranchOrChangeId: wt.branch });
+      } catch { /* non-git workspace falls back to shared */ }
+    }
+    const effectivePrompt = isolation === 'read-only'
+      ? `[ISOLATION: READ-ONLY — Inspect and analyze only; do not edit files or run state-mutating shell commands.]\n\n${prompt}`
+      : prompt;
+    const started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
     return new Promise((resolveRun) => {
       let text = '', costUsd = 0, totalTokens = 0;
       const handle = runner.subscribe(started.runId, (ev) => {

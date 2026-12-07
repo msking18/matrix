@@ -38,14 +38,23 @@ export function startMacroRunningStatus(outBox, title) {
   const top = el('div', '', null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
   const timer = el('span', 'mono muted', '0.0s', null, { fontSize: '11px' });
   top.append(el('strong', '', `⏳ Working on "${title}"…`, null, { fontSize: '12.5px', color: 'var(--accent-primary-bright)' }), timer);
-  card.append(top, el('div', 'muted', 'Executing macro / agent steps in the background. Output will appear here when complete.', null, { fontSize: '11.5px' }));
+  const sub = el('div', 'muted', 'Executing macro / agent steps in the background. Output will appear here when complete.', null, { fontSize: '11.5px' });
+  card.append(top, sub);
   outBox.replaceChildren(card);
   outBox.style.display = 'flex';
+  const onStep = (ev) => {
+    const p = ev?.detail?.payload;
+    if (!card.isConnected || !p?.stepId) return;
+    sub.textContent = ev.detail.topic === 'automation.step.started'
+      ? `Step ${p.index}/${p.total} · Running #${p.stepId} (${p.kind})…`
+      : `Step ${p.index}/${p.total} · #${p.stepId} ${p.status || 'DONE'}`;
+  };
+  window.addEventListener('matrix:automation-event', onStep);
   const id = window.setInterval(() => {
-    if (!card.isConnected) { window.clearInterval(id); return; }
+    if (!card.isConnected) { window.clearInterval(id); window.removeEventListener('matrix:automation-event', onStep); return; }
     timer.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
   }, 200);
-  return () => window.clearInterval(id);
+  return () => { window.clearInterval(id); window.removeEventListener('matrix:automation-event', onStep); };
 }
 
 /** Renders Starter Templates, Cron Schedules, and Runs Inbox into `host`. */
@@ -84,11 +93,17 @@ export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
   schedCard.append(el('strong', '', `Cron Schedules (${schedules.length})`));
   if (!schedules.length) schedCard.append(el('div', 'muted', 'No cron schedules configured.', null, { fontSize: '11.5px' }));
   for (const s of schedules) {
-    const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center' });
-    row.append(el('span', 'mono', `${s.name} [${s.cronExpr}] -> ${s.workflowId} (${s.missedRunPolicy})`, null, { fontSize: '11.5px' }));
+    const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' });
+    const meta = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
+    const nextTxt = s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—';
+    const lastTxt = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'never';
+    meta.append(
+      el('span', 'mono', `${s.name} [${s.cronExpr}] -> ${s.workflowId} (${s.missedRunPolicy})`, null, { fontSize: '11.5px' }),
+      el('span', 'mono muted', `Next: ${nextTxt} · Last: ${lastTxt}`, null, { fontSize: '10.5px' }),
+    );
     const delBtn = el('button', 'btn btn-sm btn-danger', 'Delete', { type: 'button' });
     delBtn.addEventListener('click', async () => { await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: s.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
-    row.append(delBtn);
+    row.append(meta, delBtn);
     schedCard.append(row);
   }
 
@@ -97,14 +112,18 @@ export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
   inboxCard.append(el('strong', '', `Automation Runs Inbox (${runs.length})`));
   if (!runs.length) inboxCard.append(el('div', 'muted', 'No background automation runs yet.', null, { fontSize: '11.5px' }));
   for (const r of runs) {
-    const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' });
-    row.append(el('span', 'mono', `${r.workflowName} · ${r.status} · $${Number(r.costUsd).toFixed(4)} · ${r.generatedTaskIds.length} task(s)`, null, { fontSize: '11.5px', opacity: r.readAt ? '0.6' : '1' }));
+    const det = el('details', '', null, null, { border: '1px solid rgba(247, 244, 239, 0.08)', borderRadius: '6px', padding: '6px 8px', opacity: r.readAt ? '0.65' : '1' });
+    const sum = el('summary', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', cursor: 'pointer' });
+    sum.append(el('span', 'mono', `${r.workflowName} · ${r.status} · $${Number(r.costUsd).toFixed(4)} · ${r.generatedTaskIds.length} task(s)`, null, { fontSize: '11.5px' }));
     if (!r.readAt) {
       const readBtn = el('button', 'btn btn-sm', 'Mark Read', { type: 'button' });
-      readBtn.addEventListener('click', async () => { await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
-      row.append(readBtn);
+      readBtn.addEventListener('click', async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
+      sum.append(readBtn);
     }
-    inboxCard.append(row);
+    const body = el('pre', 'wb-terminal-out', r.summary || '(no summary)', null, { marginTop: '6px', maxHeight: '220px', whiteSpace: 'pre-wrap' });
+    const stats = el('div', 'mono muted', `Tokens: ${r.totalTokens ?? 0} · Duration: ${r.durationMs ?? 0}ms · ${r.completedAt ? new Date(r.completedAt).toLocaleString() : ''}`, null, { fontSize: '10.5px', marginTop: '4px' });
+    det.append(sum, body, stats);
+    inboxCard.append(det);
   }
 
   root.append(tplCard, schedCard, inboxCard);

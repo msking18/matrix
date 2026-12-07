@@ -59,10 +59,12 @@ function renderTriggerInspector(host, state, cb) {
   isoSel.addEventListener('change', () => { wf.isolation = isoSel.value; cb.onCanvasSync(); });
   const descIn = mk('input', 'input', null, null, { value: wf.description || '', placeholder: 'What does this automation do?' });
   descIn.addEventListener('input', () => { wf.description = descIn.value; });
+  const inPrompt = mk('input', 'input', null, null, { value: wf.inputPrompt || '', placeholder: 'Optional prompt label for {{input}}' });
+  inPrompt.addEventListener('input', () => { wf.inputPrompt = inPrompt.value; });
   const budgetIn = mk('input', 'input mono', null, null, { type: 'number', step: '0.05', min: '0', value: String(wf.maxBudgetUsd ?? 0.25) });
   budgetIn.addEventListener('input', () => { wf.maxBudgetUsd = Math.max(0, Number(budgetIn.value) || 0); });
 
-  host.append(mk('strong', null, '⚡ Trigger & Workflow Settings', { fontSize: '12.5px' }), lbl('Name', nameIn), lbl('Kind', kindSel), lbl('Scope', scopeSel), lbl('Isolation', isoSel), lbl('Description', descIn), lbl('Max Budget (USD, 0 = uncapped)', budgetIn));
+  host.append(mk('strong', null, '⚡ Trigger & Workflow Settings', { fontSize: '12.5px' }), lbl('Name', nameIn), lbl('Kind', kindSel), lbl('Scope', scopeSel), lbl('Isolation', isoSel), lbl('Description', descIn), lbl('Input Prompt ({{input}})', inPrompt), lbl('Max Budget (USD, 0 = uncapped)', budgetIn));
 
   // Coupled Cron Schedule section
   const schedBox = mk('div', 'card', null, { padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(245, 158, 11, 0.06)' });
@@ -71,12 +73,19 @@ function renderTriggerInspector(host, state, cb) {
     const preSel = addOpts(mk('select', 'select'), CRON_PRESETS);
     preSel.value = CRON_PRESETS.some(([k]) => k === sched.cronExpr) ? sched.cronExpr : 'custom';
     const cronIn = mk('input', 'input mono', null, null, { value: sched.cronExpr || '0 9 * * 1-5', placeholder: 'e.g. 0 9 * * 1-5' });
-    preSel.addEventListener('change', () => { if (preSel.value !== 'custom') { sched.cronExpr = preSel.value; cronIn.value = preSel.value; cb.onCanvasSync(); } });
-    cronIn.addEventListener('input', () => { sched.cronExpr = cronIn.value; cb.onCanvasSync(); });
+    const cronHint = mk('div', 'mono', '', { fontSize: '10.5px' });
+    const syncCronHint = () => {
+      const ok = /^[\d*/,-]+(\s+[\d*/,-]+){4}$/.test((cronIn.value || '').trim());
+      cronHint.textContent = ok ? '✓ Valid 5-field cron (min hr dom mon dow)' : '✗ Expected 5 space-separated fields: min hr dom mon dow';
+      cronHint.style.color = ok ? '#4ade80' : '#f87171';
+    };
+    syncCronHint();
+    preSel.addEventListener('change', () => { if (preSel.value !== 'custom') { sched.cronExpr = preSel.value; cronIn.value = preSel.value; syncCronHint(); cb.onCanvasSync(); } });
+    cronIn.addEventListener('input', () => { sched.cronExpr = cronIn.value; syncCronHint(); cb.onCanvasSync(); });
     const missSel = addOpts(mk('select', 'select'), [['skip', 'skip missed runs'], ['catch_up_once', 'catch_up_once on startup']]);
     missSel.value = sched.missedRunPolicy || 'skip';
     missSel.addEventListener('change', () => { sched.missedRunPolicy = missSel.value; });
-    schedBox.append(lbl('Schedule Preset', preSel), lbl('Cron Expression', cronIn), lbl('Missed-Run Policy', missSel));
+    schedBox.append(lbl('Schedule Preset', preSel), lbl('Cron Expression', cronIn), cronHint, lbl('Missed-Run Policy', missSel));
   }
   host.appendChild(schedBox);
 }

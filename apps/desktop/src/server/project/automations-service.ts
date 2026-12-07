@@ -11,6 +11,8 @@ import { WorkflowRunner, type WorkflowRunResult } from '../automations/workflow-
 import { STARTER_WORKFLOW_TEMPLATES } from '../automations/starter-templates.helper.ts';
 import { WorkflowsYamlStore } from '../automations/workflows-yaml-store.ts';
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import type { BackgroundTaskManager } from '../turns/background-task-manager.ts';
 import type { NodeTurnEntry, TurnExecutionService } from '../turns/turn-execution-service.ts';
 
 export type AutomationKind = 'SUB_AGENT' | 'MACRO';
@@ -37,6 +39,7 @@ type AutomationsServiceDeps = {
   workspaceDir: string; projectId: string; dagRepo: DagRepository;
   usageRepo: UsageLedgerRepository; turnService: TurnExecutionService;
   tasksRepo?: WorkspaceTasksRepository; mcpRegistry?: McpRegistryService; dlpFirewall?: DlpSecretFirewall;
+  backgroundTaskManager?: BackgroundTaskManager; eventBus?: DaemonEventBus;
   isTemporaryNode?: (nodeId: string) => boolean; seedDemo?: boolean;
   execShell?: (command: string) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string }>;
 };
@@ -60,7 +63,7 @@ function toRecord(wf: WorkflowDefinition, counts: Map<string, { count: number; l
 /** Manages YAML-backed workspace macros and automations with real execution & FinOps tracking. */
 export type StreamingAgentExecutor = (params: {
   workspaceId?: string; nodeId?: string | null; prompt: string;
-  role: AgentRole; provider?: ProviderId; modelId?: string;
+  role: AgentRole; provider?: ProviderId; modelId?: string; isolation?: WorkflowDefinition['isolation'];
 }) => Promise<{ output: string; costUsd: number; totalTokens: number; status?: 'COMPLETED' | 'FAILED' }>;
 
 export class AutomationsService {
@@ -150,15 +153,21 @@ export class AutomationsService {
     if (!wf) throw new Error(`Unknown workflow "${workflowId}".`);
     const dlp = this.deps.dlpFirewall ?? ({ scrub: (s: string) => ({ sanitizedText: s }) } as DlpSecretFirewall);
     const runner = new WorkflowRunner({ dlpFirewall: dlp, mcpRegistry: this.deps.mcpRegistry, tasksRepo: this.deps.tasksRepo, projectId: this.deps.projectId,
-      execShell: async (command) => {
+      execShell: async (command, shellOpts) => {
+        if (shellOpts?.background && this.deps.backgroundTaskManager) {
+          const r = this.deps.backgroundTaskManager.startBackgroundCommand({ command, cwd: this.workspaceDir || process.cwd(), nodeId: opts.nodeId ?? undefined, dlpFirewall: dlp });
+          return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: r.ok ? `Started background task ${r.taskId}: ${command}` : (r.blockedReason || 'Blocked') };
+        }
         if (this.deps.execShell) return this.deps.execShell(command);
         const res = this.deps.turnService.execSandboxCommand({ command });
         return { decision: res.decision === 'BLOCK' || res.decision === 'ASK' ? 'BLOCK' : 'ALLOW', output: res.output };
       },
-      runAgentStep: async ({ prompt, role, provider, modelId }) => {
-        const prov = provider ?? wf.steps.find((s) => s.provider)?.provider;
-        const mod = modelId ?? wf.steps.find((s) => s.modelId)?.modelId;
-        if (this.streamingExecutor) return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider: prov, modelId: mod });
+      onStepEvent: (ev) => {
+        this.deps.eventBus?.publish({ topic: `automation.step.${ev.type}`, source: 'workflow-runner', workspaceId: this.deps.projectId, payload: ev });
+      },
+      runAgentStep: async ({ prompt, role, provider, modelId, isolation }) => {
+        const prov = provider ?? wf.steps.find((s) => s.provider)?.provider, mod = modelId ?? wf.steps.find((s) => s.modelId)?.modelId;
+        if (this.streamingExecutor) return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider: prov, modelId: mod, isolation });
         if (wf.steps.length === 1 && wf.steps[0]?.kind === 'subagent' && !opts.nodeId?.startsWith('cron')) {
           const cmdRes = this.deps.turnService.execSandboxCommand({ command: prompt });
           return { output: cmdRes.output, costUsd: 0, totalTokens: 0, status: cmdRes.decision === 'BLOCK' ? 'FAILED' : 'COMPLETED' };

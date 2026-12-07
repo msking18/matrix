@@ -101,7 +101,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalVault: globalRegistry.vault,
-    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager, eventBus,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {
@@ -119,7 +119,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     return pool.getDefault() ?? unboundRuntime;
   };
     const syncOpenedWorkspace = (rt: WorkspaceRuntime) => {
-      wireAutomationRunner(rt, globalRegistry, () => turnRunner);
+      wireAutomationRunner(rt, globalRegistry, () => turnRunner, worktreeService);
       return syncPooledWorkspace(rt, globalRegistry, options);
     };
 
@@ -139,7 +139,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       getWorkspaceById: (wsId?: string) => toWorkspaceRunnerView(resolveRuntime(wsId), globalRegistry, wsId),
       getAllWorkspaces: () => pool.listOpen().map((w) => toWorkspaceRunnerView(pool.get(w.workspaceId)!, globalRegistry, w.workspaceId)).filter((v): v is NonNullable<typeof v> => Boolean(v)),
     });
-    wireAutomationRunner(unboundRuntime, globalRegistry, () => turnRunner);
+    wireAutomationRunner(unboundRuntime, globalRegistry, () => turnRunner, worktreeService);
 
     const rebindWorkspace = async (nextDir: string, forcedDbPath?: string): Promise<void> => {
       const targetDir = resolve(nextDir);

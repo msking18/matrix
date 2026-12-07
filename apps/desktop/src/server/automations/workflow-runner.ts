@@ -42,6 +42,7 @@ export interface WorkflowRunnerDeps {
   tasksRepo?: WorkspaceTasksRepository;
   projectId?: string;
   runAgentStep?: AgentStepExecutor;
+  onStepEvent?: (ev: { type: 'started' | 'completed'; workflowId: string; stepId: string; kind: string; index: number; total: number; status?: string }) => void;
 }
 
 function extractReviewTaskTitles(output: string): string[] {
@@ -78,11 +79,13 @@ export class WorkflowRunner {
     let finalStatus: WorkflowRunResult['status'] = 'COMPLETED';
 
     const steps = wf.steps.slice(0, Math.max(1, wf.maxSteps));
-    for (const step of steps) {
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
       if (!shouldRunStep(step.when, prevFailed, prevOutput)) {
         stepResults.push({ stepId: step.id, kind: step.kind, status: 'SKIPPED', output: '', costUsd: 0, tokens: 0 });
         continue;
       }
+      this.deps.onStepEvent?.({ type: 'started', workflowId: wf.id, stepId: step.id, kind: step.kind, index: i + 1, total: steps.length });
 
       let status: StepExecResult['status'] = 'COMPLETED';
       let rawOutput = '';
@@ -132,6 +135,7 @@ export class WorkflowRunner {
       prevOutput = cleanOutput;
       prevFailed = status !== 'COMPLETED';
       stepResults.push({ stepId: step.id, kind: step.kind, status, output: cleanOutput, costUsd: stepCost, tokens: stepTokens });
+      this.deps.onStepEvent?.({ type: 'completed', workflowId: wf.id, stepId: step.id, kind: step.kind, index: i + 1, total: steps.length, status });
 
       if (step.createReviewTasks && status === 'COMPLETED' && this.deps.tasksRepo && this.deps.projectId) {
         const titles = extractReviewTaskTitles(cleanOutput);

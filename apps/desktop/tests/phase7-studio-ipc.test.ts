@@ -66,9 +66,29 @@ test('Automation Studio IPC saves 3-step (shell+mcp+agent) workflow and coupled 
 
     const delRes = await plane.router.handle('automations:deleteSchedule', { scheduleId: schedRes.schedule.id } as never);
     assert.equal(delRes.deleted, true);
+
+    // Verify background: true shell step + live automation.step.* events on eventBus
+    const events: string[] = [];
+    const unsub = plane.eventBus.subscribe(['automation.step.*'], (ev) => {
+      events.push(ev.topic);
+    });
+    const bgWf = await plane.router.handle('automations:saveWorkflow', {
+      workflow: {
+        id: 'bg-test', name: 'Background Shell Test', kind: 'macro', scope: 'workspace',
+        description: 'Background shell test', isolation: 'shared', maxBudgetUsd: 0, maxSteps: 1,
+        createdAt: '', updatedAt: '',
+        steps: [{ id: 'bg-1', kind: 'shell', command: 'node --version', background: true, when: 'always' }],
+      },
+    } as never);
+    const runRes = await plane.router.handle('automations:runWorkflow', { workflowId: bgWf.workflow.id } as never);
+    await new Promise((r) => setTimeout(r, 80));
+    unsub();
+    assert.equal(runRes.status, 'COMPLETED');
+    assert.match(runRes.stepResults[0]?.output ?? '', /^Started background task task-/);
+    assert.deepEqual(events, ['automation.step.started', 'automation.step.completed']);
   } finally {
     plane.close();
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* Windows lock cleanup */ }
   }
 });
 

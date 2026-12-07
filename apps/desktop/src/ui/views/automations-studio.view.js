@@ -82,7 +82,8 @@ export async function mountAutomationsStudioView(container, ctx) {
     onRerender: () => { paintCanvas(); paintInspector(); },
   });
 
-  const paintAll = () => { paintRail(); paintCanvas(); paintInspector(); };
+  const runInputIn = mk('input', 'input mono', null, { width: '175px', padding: '4px 8px', fontSize: '11.5px' }, { placeholder: 'Optional {{input}}...' });
+  const paintAll = () => { runInputIn.placeholder = state.draft.inputPrompt || 'Optional {{input}}...'; paintRail(); paintCanvas(); paintInspector(); };
 
   const reloadData = async (preserveId, keepRunHost = false) => {
     state.hasWorkspace = Boolean(ctx?.state?.workspaceDir);
@@ -135,7 +136,7 @@ export async function mountAutomationsStudioView(container, ctx) {
     try {
       const saved = await saveCurrent(true);
       if (!saved) return;
-      const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
+      const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, input: runInputIn.value.trim() || undefined, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
       stopStatus();
       const outWrap = mk('div', 'view-stack', null, { maxHeight: '480px', overflowY: 'auto', gap: '8px', padding: '12px 14px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid rgba(247, 244, 239, 0.1)' });
       const stepsOut = Array.isArray(res?.stepResults) && res.stepResults.length ? res.stepResults : null;
@@ -181,16 +182,14 @@ export async function mountAutomationsStudioView(container, ctx) {
       if (!state.draft.id) return;
       await ctx.invokeIpc('automation:delete', { automationId: state.draft.id });
       if (state.scheduleDraft.id) await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: state.scheduleDraft.id });
-      ctx?.showToast?.(`Deleted "${state.draft.name}"`);
-      state.draft = blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global');
-      await reloadData();
+      ctx?.showToast?.(`Deleted "${state.draft.name}"`); state.draft = blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'); await reloadData();
     },
   });
 
   const leftBar = mk('div', 'auto-studio-tabs');
   leftBar.append(mk('strong', null, 'Automation Studio ⚡', { fontSize: '14px', marginRight: '8px' }), tabBuilder, tabInbox);
   const rightBar = mk('div', 'auto-studio-actions');
-  rightBar.append(yamlBtn, saveBtn, testBtn, delBtn);
+  rightBar.append(runInputIn, yamlBtn, saveBtn, testBtn, delBtn);
   bar.append(leftBar, rightBar);
 
   await reloadData();
