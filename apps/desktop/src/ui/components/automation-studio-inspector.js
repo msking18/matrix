@@ -110,18 +110,19 @@ export function renderStudioInspector(host, state, cb) {
 
   if (step.kind === 'mcp') {
     const servers = state.mcpServers || [];
-    const srvOpts = servers.map((s) => [s.id, `${s.name || s.id} (${s.id})`]);
-    if (step.serverId && !servers.some((s) => s.id === step.serverId)) srvOpts.unshift([step.serverId, step.serverId]);
+    const srvOpts = servers.map((s) => [s.serverId, `${s.serverId}${s.scope ? ` (${s.scope})` : ''}`]);
+    if (step.serverId && !servers.some((s) => s.serverId === step.serverId)) srvOpts.unshift([step.serverId, step.serverId]);
     if (!srvOpts.length) srvOpts.push(['', '(no MCP servers registered)']);
     const srvSel = addOpts(mk('select', 'select mono'), srvOpts);
     srvSel.value = step.serverId || srvOpts[0][0];
-    if (!step.serverId && srvSel.value) step.serverId = srvSel.value;
+    if (!step.serverId && srvSel.value) { step.serverId = srvSel.value; cb.onCanvasSync(); }
 
     const toolIn = mk('input', 'input mono', null, null, { value: step.toolName || '', placeholder: 'MCP tool name' });
     const toolList = mk('datalist', null, null, null, { id: 'studio-mcp-tools' });
     const syncTools = () => {
-      const srv = servers.find((s) => s.id === step.serverId);
-      toolList.replaceChildren(...(srv?.tools || []).map((t) => Object.assign(document.createElement('option'), { value: t.name })));
+      const srv = servers.find((s) => s.serverId === step.serverId);
+      const tools = [...(srv?.pinnedTools || []), ...(srv?.manualTools || [])];
+      toolList.replaceChildren(...tools.map((t) => Object.assign(document.createElement('option'), { value: t.name })));
     };
     syncTools();
     toolIn.setAttribute('list', 'studio-mcp-tools');
