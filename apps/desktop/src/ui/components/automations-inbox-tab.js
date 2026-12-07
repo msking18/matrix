@@ -120,7 +120,7 @@ export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
       readBtn.addEventListener('click', async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
       sum.append(readBtn);
     }
-    const body = el('pre', 'wb-terminal-out', r.summary || '(no summary)', null, { marginTop: '6px', maxHeight: '220px', whiteSpace: 'pre-wrap' });
+    const body = el('pre', 'wb-terminal-out', r.summary || '(no summary)', null, { marginTop: '6px', maxHeight: '420px', whiteSpace: 'pre-wrap' });
     const stats = el('div', 'mono muted', `Tokens: ${r.totalTokens ?? 0} · Duration: ${r.durationMs ?? 0}ms · ${r.completedAt ? new Date(r.completedAt).toLocaleString() : ''}`, null, { fontSize: '10.5px', marginTop: '4px' });
     det.append(sum, body, stats);
     inboxCard.append(det);

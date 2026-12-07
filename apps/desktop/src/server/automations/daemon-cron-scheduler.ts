@@ -65,13 +65,16 @@ export class DaemonCronScheduler {
 
         try {
           const res = await this.executeSchedule(sched);
+          const fullSummary = res.stepResults?.length
+            ? res.stepResults.map((r) => `[${r.stepId}:${r.status}] ${r.output}`).join('\n\n')
+            : res.summary;
           const run = this.store.recordRun({
             scheduleId: sched.id,
             workspaceId: sched.workspaceId,
             workflowId: sched.workflowId,
             workflowName: sched.name,
             status: res.status,
-            summary: res.summary,
+            summary: fullSummary,
             generatedTaskIds: res.generatedTaskIds,
             costUsd: res.costUsd,
             totalTokens: res.totalTokens,
