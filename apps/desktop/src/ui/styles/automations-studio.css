@@ -173,3 +173,16 @@
   border: 1px solid rgba(245, 158, 11, 0.3);
   cursor: pointer;
 }
+
+.auto-tool-wrap { position: relative; }
+.auto-tool-drop {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 3px;
+  max-height: 170px; overflow-y: auto; border-radius: 8px;
+  background: #171513; border: 1px solid rgba(245, 158, 11, 0.38);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.auto-tool-opt {
+  display: block; width: 100%; text-align: left; padding: 5px 9px; border: 0;
+  background: transparent; color: var(--text-primary); font-size: 11.5px; cursor: pointer;
+}
+.auto-tool-opt:hover { background: rgba(245, 158, 11, 0.16); }

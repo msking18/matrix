@@ -117,17 +117,29 @@ export function renderStudioInspector(host, state, cb) {
     srvSel.value = step.serverId || srvOpts[0][0];
     if (!step.serverId && srvSel.value) { step.serverId = srvSel.value; cb.onCanvasSync(); }
 
-    const toolIn = mk('input', 'input mono', null, null, { value: step.toolName || '', placeholder: 'MCP tool name' });
-    const toolList = mk('datalist', null, null, null, { id: 'studio-mcp-tools' });
-    const syncTools = () => {
+    const toolWrap = mk('div', 'auto-tool-wrap');
+    const toolIn = mk('input', 'input mono', null, null, { value: step.toolName || '', placeholder: 'Filter or type MCP tool name' });
+    const toolDrop = mk('div', 'auto-tool-drop', null, { display: 'none' });
+    const getTools = () => {
       const srv = servers.find((s) => s.serverId === step.serverId);
-      const tools = [...(srv?.pinnedTools || []), ...(srv?.manualTools || [])];
-      toolList.replaceChildren(...tools.map((t) => Object.assign(document.createElement('option'), { value: t.name })));
+      return [...new Set([...(srv?.pinnedTools || []), ...(srv?.manualTools || [])].map((t) => t.name).filter(Boolean))];
     };
-    syncTools();
-    toolIn.setAttribute('list', 'studio-mcp-tools');
-    srvSel.addEventListener('change', () => { step.serverId = srvSel.value; syncTools(); cb.onCanvasSync(); });
-    toolIn.addEventListener('input', () => { step.toolName = toolIn.value.trim(); cb.onCanvasSync(); });
+    const paintDrop = (filter = '') => {
+      const q = filter.trim().toLowerCase();
+      const hits = getTools().filter((n) => !q || n.toLowerCase().includes(q));
+      if (!hits.length) { toolDrop.style.display = 'none'; return; }
+      toolDrop.replaceChildren(...hits.map((name) => {
+        const b = mk('button', 'auto-tool-opt mono', name, null, { type: 'button' });
+        b.onmousedown = (ev) => { ev.preventDefault(); toolIn.value = name; step.toolName = name; toolDrop.style.display = 'none'; cb.onCanvasSync(); };
+        return b;
+      }));
+      toolDrop.style.display = 'block';
+    };
+    toolIn.addEventListener('focus', () => paintDrop(''));
+    toolIn.addEventListener('blur', () => { toolDrop.style.display = 'none'; });
+    srvSel.addEventListener('change', () => { step.serverId = srvSel.value; cb.onCanvasSync(); });
+    toolIn.addEventListener('input', () => { step.toolName = toolIn.value.trim(); paintDrop(toolIn.value); cb.onCanvasSync(); });
+    toolWrap.append(toolIn, toolDrop);
 
     const errEl = mk('div', 'muted', '', { fontSize: '11px', color: '#f87171', display: 'none' });
     const argsIn = mk('textarea', 'textarea mono', null, null, { rows: 4, value: JSON.stringify(step.args || {}, null, 2) });
@@ -135,7 +147,7 @@ export function renderStudioInspector(host, state, cb) {
       try { step.args = JSON.parse(argsIn.value || '{}'); errEl.style.display = 'none'; }
       catch (e) { errEl.textContent = e instanceof Error ? e.message : 'Invalid JSON'; errEl.style.display = 'block'; }
     });
-    host.append(lbl('MCP Server', srvSel), lbl('Tool Name', toolIn), toolList, lbl('Arguments (JSON)', argsIn), errEl);
+    host.append(lbl('MCP Server', srvSel), lbl('Tool Name', toolWrap), lbl('Arguments (JSON)', argsIn), errEl);
     return;
   }
 
