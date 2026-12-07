@@ -118,7 +118,7 @@ export class AutomationInboxStore {
 
   listSchedules(workspaceId?: string): AutomationScheduleRecord[] {
     const rows = workspaceId
-      ? (this.#db.prepare('SELECT * FROM automation_schedules WHERE workspace_id = ? ORDER BY created_at DESC').all(workspaceId) as Array<Record<string, unknown>>)
+      ? (this.#db.prepare("SELECT * FROM automation_schedules WHERE workspace_id = ? OR workspace_id = 'global' ORDER BY created_at DESC").all(workspaceId) as Array<Record<string, unknown>>)
       : (this.#db.prepare('SELECT * FROM automation_schedules ORDER BY created_at DESC').all() as Array<Record<string, unknown>>);
     return rows.map(mapSchedule);
   }
