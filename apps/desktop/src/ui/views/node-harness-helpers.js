@@ -68,3 +68,23 @@ export function subscribeHarnessTaskUpdates({ mode, workspaceId, nodeId, convers
     }
   };
 }
+
+/** Resolves initial thinking level prioritizing thread-persisted value, then shell state, then model default. */
+export function resolveInitialThreadThinking(ctx, mode, node, conv, provider, modelId, fallbackResolve) {
+  const threadThink = mode === 'project' ? node?.data?.thinkingLevel : conv?.thinkingLevel;
+  if (threadThink && threadThink !== 'auto') return threadThink;
+  if (ctx?.state?.thinkingLevel && ctx.state.thinkingLevel !== 'auto') return ctx.state.thinkingLevel;
+  return fallbackResolve(ctx, provider, modelId).thinkingLevel;
+}
+
+/** Persists per-thread thinking level or orchestrate toggle back to SQLite. */
+export function persistThreadPrefs(ctx, mode, node, conv, patch) {
+  if (!patch || typeof patch !== 'object') return;
+  if (mode === 'project' && node?.id) {
+    node.data = { ...(node.data || {}), ...patch };
+    void ctx?.invokeIpc?.('conversation:updateNode', { nodeId: node.id, ...patch })?.catch(() => {});
+  } else if (mode === 'impromptu' && conv?.id) {
+    Object.assign(conv, patch);
+    void ctx?.invokeIpc?.('impromptu:update', { conversationId: conv.id, ...patch })?.catch(() => {});
+  }
+}

@@ -5,7 +5,7 @@
 
 import type {
   AgentRole, ConversationEdgeRecord, ConversationEdgeType, ConversationNodeRecord,
-  ConversationNodeStatus, ConversationNodeType, ConversationSource, ProviderId,
+  ConversationNodeStatus, ConversationNodeType, ConversationSource, ProviderId, ThinkingLevel,
 } from '../../../shared-types/src/index.ts';
 import type { MatrixDatabase } from '../connection.ts';
 
@@ -44,6 +44,8 @@ function mapNodeRow(row: SqlRow): ConversationNodeRecord {
     source: (row.source as ConversationSource | null) ?? 'matrix',
     externalId: (row.external_id as string | null) ?? null,
     readOnly: Boolean(row.read_only),
+    activeThinkingLevel: (row.active_thinking_level as ThinkingLevel | null) ?? 'auto',
+    orchestrateEnabled: Boolean(row.orchestrate_enabled),
   };
 }
 
@@ -85,8 +87,8 @@ export class DagRepository {
         active_provider, active_model_id, active_api_key_id,
         isolated_workspace_path, vcs_branch_or_change_id, checkpoint_tree_hash,
         cognitive_handoff_md, memory_node_ids_json, status, created_at,
-        source, external_id, read_only
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        source, external_id, read_only, active_thinking_level, orchestrate_enabled
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       node.id, node.projectId, node.parentNodeId ?? null,
       node.nodeType, node.title, node.role,
@@ -94,7 +96,8 @@ export class DagRepository {
       node.isolatedWorkspacePath ?? null, node.vcsBranchOrChangeId ?? null,
       node.checkpointTreeHash ?? null, node.cognitiveHandoffMd ?? null,
       JSON.stringify(node.memoryNodeIds), node.status, node.createdAt,
-      node.source ?? 'matrix', node.externalId ?? null, node.readOnly ? 1 : 0
+      node.source ?? 'matrix', node.externalId ?? null, node.readOnly ? 1 : 0,
+      node.activeThinkingLevel ?? 'auto', node.orchestrateEnabled ? 1 : 0
     );
   }
 

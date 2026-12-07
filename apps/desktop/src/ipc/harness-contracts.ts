@@ -41,7 +41,8 @@ export interface ImpromptuConversationView {
   id: string; title: string; provider: ProviderId; modelId: string; totalCostUsd: number; totalTokens: number;
   totalInputTokens?: number; totalOutputTokens?: number; totalInputCostUsd?: number; totalOutputCostUsd?: number;
   archivedAt: string | null; workingDir?: string | null; defaultTempDir?: string; approvedCapabilities?: string[];
-  promotedWorkspaceDir: string | null; promotedNodeId: string | null; createdAt: string; updatedAt: string;
+  promotedWorkspaceDir: string | null; promotedNodeId: string | null;
+  thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; createdAt: string; updatedAt: string;
 }
 
 /** Request payload for promoting an impromptu chat into a workspace project. */
@@ -84,7 +85,7 @@ export interface PersistedTurnView {
 /** Request payload for initiating a streaming turn (`orchestrator:startTurn`). */
 export interface StartTurnInput {
   mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
-  prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; confidencePct?: number;
+  prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrate?: boolean; confidencePct?: number;
   skillNames?: string[]; filePaths?: string[]; folderPaths?: string[]; mcpServerIds?: string[]; attachments?: HarnessAttachmentInput[];
 }
 

@@ -126,7 +126,7 @@ function createAssistantTurn(opts, trailOpts) {
     else if (t === 'tool_result') { getStep(p.callId, tName).finish(p.ok !== false, p.output, p.editedFile); const pf = p.callId ? pendingFiles.get(p.callId) : lastPendingFile; if (p.callId) pendingFiles.delete(p.callId); if (pf === lastPendingFile) lastPendingFile = null; const fp = p.ok !== false ? (p.editedFile || pf?.filePath) : null; if (fp) trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName }); }
     else if (t === 'status') {
       applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts);
-    } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') { trailOpts.onStepEvent?.({ kind: 'browser_idle' });
+    } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') { if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser_idle' });
       finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, error: p.error, errorDetail: p.errorDetail });
     }
     return done;

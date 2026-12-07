@@ -74,7 +74,7 @@ export class WorkspaceService {
       workspaceFolders: scanWorkspaceFolders(this.activeWorkspaceDir, MAX_CONTEXT_FILES, folderCfg),
       settings: this.getSettings(), detectedStack: detectDirectoryStack(this.activeWorkspaceDir),
     };
-    this.contextCache = { dir: this.activeWorkspaceDir, expiresAt: now + 3000, payload };
+    this.contextCache = { dir: this.activeWorkspaceDir, expiresAt: now + 30_000, payload };
     return payload;
   }
 

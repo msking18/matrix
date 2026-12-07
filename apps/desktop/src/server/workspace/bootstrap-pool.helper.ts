@@ -77,7 +77,7 @@ export async function syncPooledWorkspace(
     } catch (err) {
       console.warn('[workspace-bootstrap] Non-fatal project memory init warning:', err instanceof Error ? err.message : String(err));
     }
-    backfillNonFreeCloudUsage(rt, globalRegistry);
+    void Promise.resolve().then(() => backfillNonFreeCloudUsage(rt, globalRegistry)).catch(() => undefined);
   }
 }
 
@@ -86,9 +86,21 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
   rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId, isolation }) => {
     const runner = getRunner();
     const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
-    const targetNodeId = nodeId && rt.hasWorkspace && rt.dagRepo.getNode(nodeId)
-      ? nodeId
-      : (rt.hasWorkspace ? rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: isolation === 'worktree' ? 'Automation Run (worktree)' : 'Automation Run' }, rt.turnsRepo).node.id : 'global-automation');
+    let createdNodeId: string | null = null;
+    let createdImpromptuId: string | null = null;
+    const cleanup = () => {
+      if (createdNodeId) { try { rt.dagLifecycle.deleteNode(createdNodeId, true); } catch { /* ignore */ } createdNodeId = null; }
+      if (createdImpromptuId) { try { globalRegistry.impromptu.delete(createdImpromptuId); } catch { /* ignore */ } createdImpromptuId = null; }
+    };
+    let targetNodeId = 'global-automation';
+    if (rt.hasWorkspace) {
+      if (nodeId && rt.dagRepo.getNode(nodeId)) {
+        targetNodeId = nodeId;
+      } else {
+        targetNodeId = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: isolation === 'worktree' ? 'Automation Run (worktree)' : 'Automation Run' }, rt.turnsRepo).node.id;
+        createdNodeId = targetNodeId;
+      }
+    }
     if (isolation === 'worktree' && rt.hasWorkspace && worktreeService) {
       try {
         const wt = await worktreeService.createForNode({ workspaceDir: rt.workspaceDir, nodeId: targetNodeId });
@@ -100,29 +112,32 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
       ? `[ISOLATION: READ-ONLY — Inspect and analyze only; do not edit files or run state-mutating shell commands.]\n\n${prompt}`
       : prompt;
     let started;
-    if (rt.hasWorkspace) {
-      started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
-    } else {
-      const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'impromptu';
-      if (noWsMode === 'require_workspace') throw new Error('No active project workspace is open (Settings: require_workspace).');
-      started = await runner.startTurn({
-        mode: 'impromptu',
-        conversationId: globalRegistry.impromptu.create({ title: 'Global Automation Run', provider, modelId }).id,
-        prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true,
-      });
+    try {
+      if (rt.hasWorkspace) {
+        started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
+      } else {
+        const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'impromptu';
+        if (noWsMode === 'require_workspace') throw new Error('No active project workspace is open (Settings: require_workspace).');
+        createdImpromptuId = globalRegistry.impromptu.create({ title: 'Global Automation Run', provider, modelId }).id;
+        started = await runner.startTurn({ mode: 'impromptu', conversationId: createdImpromptuId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
+      }
+    } catch (err) {
+      cleanup();
+      throw err;
     }
     return new Promise((resolveRun) => {
       let text = '', costUsd = 0, totalTokens = 0;
+      const finish = (res: { output: string; costUsd: number; totalTokens: number; status: 'COMPLETED' | 'FAILED' }) => { cleanup(); resolveRun(res); };
       const handle = runner.subscribe(started.runId, (ev) => {
         if (ev.eventType === 'assistant_delta' && typeof ev.payload?.text === 'string') text += ev.payload.text;
         if (ev.eventType === 'turn_completed') {
           costUsd = Number(ev.payload?.costUsd ?? 0); totalTokens = Number(ev.payload?.totalTokens ?? 0);
-          resolveRun({ output: text.trim() || String(ev.payload?.content ?? ''), costUsd, totalTokens, status: 'COMPLETED' });
+          finish({ output: text.trim() || String(ev.payload?.content ?? ''), costUsd, totalTokens, status: 'COMPLETED' });
         } else if (ev.eventType === 'turn_error' || ev.eventType === 'turn_aborted') {
-          resolveRun({ output: String(ev.payload?.error ?? text ?? 'Turn failed'), costUsd, totalTokens, status: 'FAILED' });
+          finish({ output: String(ev.payload?.error ?? text ?? 'Turn failed'), costUsd, totalTokens, status: 'FAILED' });
         }
       });
-      if (!handle) resolveRun({ output: 'Started turn', costUsd: 0, totalTokens: 0, status: 'COMPLETED' });
+      if (!handle) finish({ output: 'Started turn', costUsd: 0, totalTokens: 0, status: 'COMPLETED' });
     });
   });
 }

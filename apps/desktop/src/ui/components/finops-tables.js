@@ -74,7 +74,7 @@ export function buildProviderUsageCard(providerBreakdown, providerBadgeMap) {
         fmtInOutCell(outTotal(r), r.reasoningTokens, 'rsn', r.outputCostUsd, leg),
         Number(r.totalTokens || 0).toLocaleString(),
         fmtUsd(r.dailySpendUsd),
-        fmtUsd(r.monthlySpendUsd ?? r.totalSpendUsd),
+        fmtUsd(r.totalSpendUsd),
       ];
     }),
   );
@@ -156,4 +156,21 @@ export function buildImpromptuUsageCard(impromptuBreakdown, totals, providerBadg
       ];
     }),
   );
+}
+
+/** Exports the active FinOps dashboard payload as a CSV download. */
+export function exportFinOpsCsv(finops, timeframe) {
+  if (!finops) return;
+  const t = finops.totals || {};
+  const lines = ['Section,Name,MetricA,MetricB,MetricC', `Totals,${timeframe},${Number(t.dailySpendUsd || 0)},${Number(t.monthlySpendUsd || 0)},${Number(t.deadEndWasteUsd || 0)}`];
+  for (const c of finops.keyQuotas || finops.keyCards || []) { const k = c.key || c; lines.push(`KeyQuota,${k.label || k.id},${k.provider},${Number(c.dailySpendUsd || 0)},${Number(c.monthlySpendUsd || 0)}`); }
+  for (const r of finops.roiLeaderboard || finops.efficiencyScatter || []) lines.push(`ROI,${r.modelId},${r.survivingLines}/${r.totalGeneratedLines ?? r.totalLines ?? 0},${Number(r.survivalRate || 0)},${Number(r.totalSpendUsd ?? r.costUsd ?? 0)}`);
+  for (const c of finops.spendByConversation || []) lines.push(`Conversation,${c.title || c.conversationNodeId},${Number(c.spendUsd || 0)},${Number(c.totalTokens || 0)},${Number(c.deadEndUsd || 0)}`);
+  for (const p of finops.providerBreakdown || []) lines.push(`Provider,${p.provider},${Number(p.turns || 0)},${Number(p.totalTokens || 0)},${Number(p.totalSpendUsd || 0)}`);
+  for (const m of finops.modelBreakdown || []) lines.push(`Model,${m.modelId},${m.provider},${Number(m.totalTokens || 0)},${Number(m.totalSpendUsd || 0)}`);
+  for (const pr of finops.projectBreakdown || []) lines.push(`Project,${pr.projectName || pr.projectId},${Number(pr.turns || 0)},${Number(pr.totalTokens || 0)},${Number(pr.totalSpendUsd || 0)}`);
+  for (const im of finops.impromptuBreakdown || []) lines.push(`Impromptu,${im.conversationTitle || im.conversationId},${im.modelId},${Number(im.totalTokens || 0)},${Number(im.totalSpendUsd || 0)}`);
+  const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `matrix-finops-${new Date().toISOString().slice(0, 10)}.csv` });
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }

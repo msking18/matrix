@@ -115,8 +115,8 @@ export function buildSpendVelocityChart(series, timeframe) {
     kids.push(Object.assign(svgEl('text', { x: W - mR + 8, y: (y + 3.5).toFixed(1), fill: '#38BDF8', opacity: '0.85', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': 'start' }), { textContent: fmtTokTick(maxTok * ratio) }));
   }
 
-  const barW = Math.max(8, Math.min(28, (pW / Math.max(1, pts.length)) * 0.42));
-  const xPad = Math.max(barW / 2 + 10, 22);
+  const barW = Math.max(2, Math.min(28, (pW / Math.max(1, pts.length)) * 0.55));
+  const xPad = Math.max(barW / 2 + 12, 24);
   const spanW = Math.max(1, pW - xPad * 2);
   const coords = pts.map((p, i) => {
     const x = pts.length === 1 ? mL + pW / 2 : mL + xPad + (i / (pts.length - 1)) * spanW;
@@ -145,12 +145,24 @@ export function buildSpendVelocityChart(series, timeframe) {
     );
   }
 
-  const labelStep = Math.max(1, Math.ceil(coords.length / 7));
+  const maxLblLen = Math.max(5, ...coords.map((c) => String(c.p.label || '').length));
+  const estLabelW = Math.max(46, maxLblLen * 6.4), minGap = estLabelW + 14;
+  const labelStep = Math.max(1, Math.ceil((coords.length * minGap) / Math.max(1, spanW)));
+  const tickSet = new Set();
+  let lastTickX = -Infinity;
+  for (let i = 0; i < coords.length; i += labelStep) { tickSet.add(i); lastTickX = coords[i].x; }
+  if (coords.length > 1 && !tickSet.has(coords.length - 1)) {
+    const lastIdx = coords.length - 1;
+    if (coords[lastIdx].x - lastTickX >= minGap) tickSet.add(lastIdx);
+    else if (tickSet.size > 1) { tickSet.delete([...tickSet].pop()); tickSet.add(lastIdx); }
+  }
   coords.forEach((c, i) => {
     const tip = Object.assign(svgEl('title'), { textContent: `${c.p.label}: ${fmtUsd(Number(c.p.spendUsd || 0))} · ${c.tok.toLocaleString()} tok` });
     kids.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: '3.6', fill: '#F59E0B', stroke: '#140D02', 'stroke-width': '1.2' }, [tip]));
-    if (i % labelStep === 0 || i === coords.length - 1) {
-      kids.push(Object.assign(svgEl('text', { x: c.x.toFixed(1), y: H - 10, fill: '#B5ADA2', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': 'middle' }), { textContent: c.p.label }));
+    if (tickSet.has(i)) {
+      const anchor = i === 0 && c.x - estLabelW / 2 < mL ? 'start' : i === coords.length - 1 && c.x + estLabelW / 2 > W - mR ? 'end' : 'middle';
+      const lx = anchor === 'start' ? Math.max(mL, c.x - 4) : anchor === 'end' ? Math.min(W - mR, c.x + 4) : c.x;
+      kids.push(Object.assign(svgEl('text', { x: lx.toFixed(1), y: H - 10, fill: '#B5ADA2', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': anchor }), { textContent: c.p.label }));
     }
   });
 

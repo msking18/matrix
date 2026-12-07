@@ -28,15 +28,17 @@ export async function handleV1GlobalRoute(
   if (path === '/api/v1/finops' && method === 'GET') {
     const wsId = url.searchParams.get('workspaceId') ?? undefined;
     if (!requireScope(res, principal, 'finops:read', wsId)) return true;
-    const timeframe = (url.searchParams.get('timeframe') ?? 'all') as 'daily' | 'monthly' | 'all';
-    const summary = await plane.router.handle('finops:getSummary', { timeframe, workspaceId: wsId });
+    const rawTf = url.searchParams.get('timeframe') ?? 'all';
+    const timeframe = rawTf === 'daily' ? 'today' : rawTf === 'monthly' ? '30d' : rawTf;
+    const nowIso = new Date().toISOString();
+    const summary = await plane.router.handle('dashboard:getFinOpsSummary', { dateDay: nowIso.slice(0, 10), dateMonth: nowIso.slice(0, 7), timeframe: timeframe as never, workspaceId: wsId });
     sendJson(res, 200, { ok: true, summary });
     return true;
   }
 
   if (path === '/api/v1/hardware' && method === 'GET') {
     if (!requireScope(res, principal, 'workspaces:read')) return true;
-    const telemetry = await plane.router.handle('hardware:getTelemetry', undefined);
+    const telemetry = await plane.router.handle('dashboard:getHardwareTelemetry', undefined);
     sendJson(res, 200, { ok: true, telemetry });
     return true;
   }

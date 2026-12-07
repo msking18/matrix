@@ -37,7 +37,7 @@ export async function createHardwareSampler(options: {
       if (typeof mod.createLiveOllamaPsProbe === 'function') localRuntimeProbe = (mod.createLiveOllamaPsProbe as () => LocalRuntimeProbe)();
     } catch { /* Optional live-probes fallback to OS CPU/RAM polling. */ }
   }
-  const poller = new HardwarePoller({ gpuProbe, localRuntimeProbe });
+  const poller = new HardwarePoller({ gpuProbe, localRuntimeProbe, cacheTtlMs: 2500 });
   return async () => buildHardwareDashboardViewModel(await poller.sampleOnce(), poller.getLatestLocalModels());
 }
 
@@ -46,32 +46,49 @@ export function createFinOpsSummaryHandler(
   runtimeOrGetter: RuntimeResolver,
   globalRegistry: GlobalRegistryService,
   getOpenRuntimes?: () => WorkspaceRuntime[],
-): (params: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all'; workspaceId?: string }) => Promise<FinOpsDashboardPayload> {
+): (params: { dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all'; workspaceId?: string; tzOffsetMinutes?: number }) => Promise<FinOpsDashboardPayload> {
   const getRuntime = toResolver(runtimeOrGetter);
-  return async ({ dateDay, dateMonth, timeframe, scope, workspaceId }) => {
+  return async ({ dateDay, dateMonth, timeframe, scope, workspaceId, tzOffsetMinutes }) => {
     const runtime = getRuntime(workspaceId);
-    const activeUsageRows = runtime.hasWorkspace ? runtime.usageRepo.listUsageByProject(runtime.projectId) : [];
+    const effectiveScope: 'workspace' | 'all' = !runtime.hasWorkspace || scope === 'all' ? 'all' : 'workspace';
+    const tfDays = timeframe === 'live' || timeframe === 'today' ? 2 : timeframe === '7d' ? 9 : timeframe === '30d' ? 32 : 0;
+    const sinceIso = tfDays > 0 ? new Date(Date.now() - tfDays * 86_400_000).toISOString() : undefined;
+    const activeUsageRows = runtime.hasWorkspace ? runtime.usageRepo.listUsageByProject(runtime.projectId, sinceIso) : [];
     const nodeTitlesById = runtime.hasWorkspace
       ? Object.fromEntries(runtime.dagRepo.getWorkspaceGraph(runtime.projectId, true).nodes.map((n) => [n.id, n.title]))
       : {};
-    const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace).map((r) => ({
-      projectId: r.projectId, workspaceDir: r.workspaceDir, usageRows: r.usageRepo.listUsageByProject(r.projectId),
-    }));
-    const projectUsageGroups = collectRegisteredProjectUsage(
-      runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows } : null,
-      globalRegistry.listWorkspaces(true).active,
-      openWsList,
-    );
-    const effectiveScope: 'workspace' | 'all' = !runtime.hasWorkspace || scope === 'all' ? 'all' : 'workspace';
-    const usageRows = effectiveScope === 'all' ? projectUsageGroups.flatMap((g) => g.usageRows) : activeUsageRows;
+    let projectUsageGroups;
+    let usageRows = activeUsageRows;
+    let impromptuUsageRows: ReturnType<typeof globalRegistry.impromptu.listUsage> = [];
+    if (effectiveScope === 'all') {
+      const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace && r.projectId !== runtime.projectId).map((r) => ({
+        projectId: r.projectId, workspaceDir: r.workspaceDir, usageRows: r.usageRepo.listUsageByProject(r.projectId, sinceIso),
+      }));
+      projectUsageGroups = collectRegisteredProjectUsage(
+        runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows } : null,
+        globalRegistry.listWorkspaces(true).active,
+        openWsList,
+      );
+      usageRows = projectUsageGroups.flatMap((g) => g.usageRows);
+      impromptuUsageRows = globalRegistry.impromptu.listUsage(sinceIso);
+    }
+    const weekCutoff = Date.now() - 7 * 86_400_000;
+    const rollingTotals = new Map<string, number>();
+    for (const r of [...usageRows, ...impromptuUsageRows]) {
+      if (r.apiKeyId && Date.parse(r.timestamp) >= weekCutoff) {
+        rollingTotals.set(r.apiKeyId, (rollingTotals.get(r.apiKeyId) ?? 0) + Math.max(0, r.costUsd));
+      }
+    }
+    const rolling7DayDailyAvgByKey = Object.fromEntries([...rollingTotals.entries()].map(([k, v]) => [k, v / 7]));
     const summary = buildFinOpsDashboardViewModel({
       keys: globalRegistry.vault.keysRepo.listKeys(),
       usageRows,
       provenanceSpans: runtime.hasWorkspace ? runtime.provRepo.listProjectSpans(runtime.projectId) : [],
-      dateDay, dateMonth, timeframe,
-      impromptuUsageRows: globalRegistry.impromptu.listUsage(),
-      projectUsageGroups,
+      dateDay, dateMonth, timeframe, tzOffsetMinutes,
+      impromptuUsageRows,
+      ...(projectUsageGroups ? { projectUsageGroups } : {}),
       nodeTitlesById,
+      rolling7DayDailyAvgByKey,
       customPricingCatalog: globalRegistry.settings.getGlobalSettings().customPricingCatalog,
     });
     return { ...summary, scope: effectiveScope };

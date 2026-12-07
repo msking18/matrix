@@ -148,7 +148,10 @@ export async function executeMatrixMcpTool(
   }
   if (name === 'matrix_get_finops') {
     check('finops:read', wsId);
-    return plane.router.handle('finops:getSummary', { timeframe: (args.timeframe as 'daily' | 'monthly' | 'all') ?? 'all', workspaceId: wsId });
+    const rawTf = String(args.timeframe ?? 'all');
+    const timeframe = rawTf === 'daily' ? 'today' : rawTf === 'monthly' ? '30d' : rawTf;
+    const nowIso = new Date().toISOString();
+    return plane.router.handle('dashboard:getFinOpsSummary', { dateDay: nowIso.slice(0, 10), dateMonth: nowIso.slice(0, 7), timeframe: timeframe as never, workspaceId: wsId });
   }
   throw new Error(`Unknown Matrix MCP tool "${name}"`);
 }

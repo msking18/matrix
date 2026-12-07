@@ -183,11 +183,16 @@ export class UsageLedgerRepository {
     }));
   }
 
-  /** Lists all recorded usage ledger entries for a project in chronological order. */
-  listUsageByProject(projectId: string): UsageLedgerRecord[] {
-    const rows = this.#db.raw
-      .prepare('SELECT * FROM usage_ledger WHERE project_id = ? ORDER BY timestamp ASC, id ASC')
-      .all(projectId) as SqlRow[];
+  /** Lists usage ledger entries for a project in chronological order, optionally filtered from `sinceIso`. */
+  listUsageByProject(projectId: string, sinceIso?: string): UsageLedgerRecord[] {
+    const q = sinceIso?.trim();
+    const rows = (q
+      ? this.#db.raw
+          .prepare('SELECT * FROM usage_ledger WHERE project_id = ? AND timestamp >= ? ORDER BY timestamp ASC, id ASC')
+          .all(projectId, q)
+      : this.#db.raw
+          .prepare('SELECT * FROM usage_ledger WHERE project_id = ? ORDER BY timestamp ASC, id ASC')
+          .all(projectId)) as SqlRow[];
     return rows.map(mapUsageRow);
   }
 }

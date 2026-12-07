@@ -1,6 +1,6 @@
 /** @fileoverview Perspective 3: FinOps Quota Center, Code Survival ROI & Live Hardware Governor. */
 import { buildSpendSparkline, buildSpendVelocityChart } from '../components/finops-charts.js';
-import { buildTableCard, fmtInOutCell, buildProviderUsageCard, buildModelUsageCard, buildProjectUsageCard, buildImpromptuUsageCard } from '../components/finops-tables.js';
+import { buildTableCard, exportFinOpsCsv, fmtInOutCell, buildProviderUsageCard, buildModelUsageCard, buildProjectUsageCard, buildImpromptuUsageCard } from '../components/finops-tables.js';
 import { openEditKeyPolicyModal } from '../components/vault-key-edit-modal.js';
 import { openEditModelRateModal } from '../components/finops-rate-modal.js';
 
@@ -10,7 +10,7 @@ const PROVIDER_BADGE = {
   groq: 'badge-groq', deepseek: 'badge-deepseek', xai: 'badge-xai', mistral: 'badge-mistral', together: 'badge-together', cerebras: 'badge-cerebras',
   ollama: 'badge-local', 'lm-studio': 'badge-local', 'llama-cpp': 'badge-local', vllm: 'badge-local',
 };
-const TIMEFRAMES = [['live', 'Live (1s)'], ['today', 'Today'], ['7d', '7D'], ['30d', '30D'], ['all', 'All-Time']];
+const TIMEFRAMES = [['live', '24h Live'], ['today', 'Today'], ['7d', '7D'], ['30d', '30D'], ['all', 'All-Time']];
 
 const el = (tag, cls, text, styles, props) => { const n = Object.assign(document.createElement(tag), props || {}); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); if (styles) Object.assign(n.style, styles); return n; };
 const svgEl = (tag, attrs, kids = []) => { const n = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v)); for (const c of kids) n.appendChild(c); return n; };
@@ -22,22 +22,6 @@ function makeMeter(pct, withTicks = false) {
   wrap.appendChild(el('div', `meter-fill${clamped >= 100 ? ' is-danger' : clamped >= 80 ? ' is-warn' : ''}`, null, { width: `${clamped}%` }));
   if (withTicks) wrap.append(el('div', 'meter-tick-80', null, null, { title: '80% Soft Throttle' }), el('div', 'meter-tick-95', null, null, { title: '95% Hard Governor' }));
   return wrap;
-}
-
-function exportFinOpsCsv(finops, timeframe) {
-  if (!finops) return;
-  const t = finops.totals || {};
-  const lines = ['Section,Name,MetricA,MetricB,MetricC', `Totals,${timeframe},${Number(t.dailySpendUsd || 0)},${Number(t.monthlySpendUsd || 0)},${Number(t.deadEndWasteUsd || 0)}`];
-  for (const c of finops.keyQuotas || finops.keyCards || []) { const k = c.key || c; lines.push(`KeyQuota,${k.label || k.id},${k.provider},${Number(c.dailySpendUsd || 0)},${Number(c.monthlySpendUsd || 0)}`); }
-  for (const r of finops.roiLeaderboard || finops.efficiencyScatter || []) lines.push(`ROI,${r.modelId},${r.survivingLines}/${r.totalGeneratedLines ?? r.totalLines ?? 0},${Number(r.survivalRate || 0)},${Number(r.totalSpendUsd ?? r.costUsd ?? 0)}`);
-  for (const c of finops.spendByConversation || []) lines.push(`Conversation,${c.title || c.conversationNodeId},${Number(c.spendUsd || 0)},${Number(c.totalTokens || 0)},${Number(c.deadEndUsd || 0)}`);
-  for (const p of finops.providerBreakdown || []) lines.push(`Provider,${p.provider},${Number(p.turns || 0)},${Number(p.totalTokens || 0)},${Number(p.totalSpendUsd || 0)}`);
-  for (const m of finops.modelBreakdown || []) lines.push(`Model,${m.modelId},${m.provider},${Number(m.totalTokens || 0)},${Number(m.totalSpendUsd || 0)}`);
-  for (const pr of finops.projectBreakdown || []) lines.push(`Project,${pr.projectName || pr.projectId},${Number(pr.turns || 0)},${Number(pr.totalTokens || 0)},${Number(pr.totalSpendUsd || 0)}`);
-  for (const im of finops.impromptuBreakdown || []) lines.push(`Impromptu,${im.conversationTitle || im.conversationId},${im.modelId},${Number(im.totalTokens || 0)},${Number(im.totalSpendUsd || 0)}`);
-  const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
-  const a = el('a', null, null, null, { href: url, download: `matrix-finops-${new Date().toISOString().slice(0, 10)}.csv` });
-  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
 
 function buildKpiGrid(finops, activeTf) {
@@ -90,7 +74,7 @@ function buildHardwareGrid(hw, onUnload) {
 function buildQuotaCard(item, onEdit) {
   const [k, q] = [item.key || item, item.quota || {}];
   const maxPct = Number(q.maxUtilizationPct || 0) * 100;
-  const [card, head, left, right] = [el('div', 'card'), el('div', 'card-header'), el('div', 'topbar-left'), el('div', 'topbar-right', null, { gap: '6px' })];
+  const [card, head, left, right] = [el('div', 'card'), el('div', 'card-header'), el('div', 'wb-chip-row', null, { alignItems: 'center' }), el('div', 'wb-chip-row', null, { gap: '6px', alignItems: 'center' })];
   left.append(el('span', `badge ${PROVIDER_BADGE[k.provider] || ''} mono`, k.provider), el('strong', null, k.label), el('span', 'mono muted', k.keyHint));
   if (k.isFreeTier) left.append(el('span', 'badge badge-openai mono', 'FREE TIER'));
   const statusBadge = q.hardLimitReached || maxPct >= 100 ? el('span', 'badge badge-danger', 'HARD STOP >=100%') : q.softAlertTriggered || maxPct >= 80 ? el('span', 'badge badge-gold', `WARN ${Math.round(maxPct)}%`) : el('span', 'badge badge-openai', k.status || 'ACTIVE');
@@ -115,29 +99,34 @@ function buildQuotaCard(item, onEdit) {
  */
 export async function mountFinOpsHardwareView(container, ctx) {
   const hasWs = Boolean(ctx?.state?.workspaceDir);
-  let activeTf = 'live', activeScope = hasWs ? (ctx?.state?.finopsScope === 'all' ? 'all' : 'workspace') : 'all', pollTimer = null, inFlight = false;
-  const [stack, header, titleLeft, iconBox, titleWrap, titleRow, actions, scopeBar, tfBar, body] = [el('div', 'view-stack'), el('div', 'view-header'), el('div', 'topbar-left', null, { gap: '12px' }), el('div', 'finops-header-icon'), el('div'), el('div', 'topbar-left', null, { gap: '8px' }), el('div', 'topbar-right', null, { flexWrap: 'wrap' }), el('div', 'protocol-pills'), el('div', 'protocol-pills'), el('div', 'view-stack')];
+  let activeTf = 'live', activeScope = hasWs ? (ctx?.state?.finopsScope === 'all' ? 'all' : 'workspace') : 'all';
+  let pollTimer = null, hwTimer = null, hwInFlight = false, finopsSeq = 0, finopsAbort = null, lastFinopsSig = '', lastHwSig = '';
+  const finopsCache = new Map();
+  const [stack, header, titleLeft, iconBox, titleWrap, titleRow, actions, scopeBar, tfBar, body] = [el('div', 'view-stack'), el('div', 'view-header'), el('div', 'wb-chip-row', null, { gap: '12px', alignItems: 'center' }), el('div', 'finops-header-icon'), el('div'), el('div', 'wb-chip-row', null, { gap: '8px', alignItems: 'center' }), el('div', 'wb-chip-row', null, { gap: '8px', alignItems: 'center' }), el('div', 'protocol-pills'), el('div', 'protocol-pills'), el('div', 'view-stack')];
   iconBox.appendChild(svgEl('svg', { width: '18', height: '18', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' }, [svgEl('path', { d: 'M3 3v18h18' }), svgEl('path', { d: 'M7 15l4-4 4 3 5-7' })]));
-  const [tfBadge, scopeBadge] = [el('span', 'badge badge-gemini mono', activeTf.toUpperCase()), el('span', 'badge badge-openai mono', activeScope === 'all' ? 'ALL PROJECTS' : 'THIS WORKSPACE')];
+  const [tfBadge, scopeBadge] = [el('span', 'badge badge-gemini mono', '24H LIVE'), el('span', 'badge badge-openai mono', activeScope === 'all' ? 'ALL PROJECTS' : 'THIS WORKSPACE')];
   titleRow.append(el('h2', 'view-title', 'FinOps Quota Center & Hardware Telemetry'), el('span', 'badge badge-gold mono', 'CTRL+3'), tfBadge, scopeBadge);
   titleWrap.append(titleRow, el('div', 'muted', 'Real-time LLM unit economics, survival yield, VRAM allocation & governor enforcement.', { fontSize: '11.5px' }));
   titleLeft.append(iconBox, titleWrap);
   const [csvBtn, govBtn, refreshBtn] = [el('button', 'btn btn-sm', 'Export CSV', null, { type: 'button' }), el('button', 'btn btn-sm', '⚙ Governor Rules', null, { type: 'button' }), el('button', 'btn btn-sm btn-primary', 'Refresh Telemetry', null, { type: 'button' })];
+  const [kpisSlot, chartSlot, hwSlot, restSlot] = [el('div'), el('div'), el('div'), el('div', 'view-stack')];
+  body.append(kpisSlot, chartSlot, hwSlot, restSlot);
+
   if (hasWs) {
     for (const [id, label] of [['workspace', 'This Workspace'], ['all', 'All Projects']]) {
       const p = el('button', `protocol-pill${id === activeScope ? ' is-active' : ''}`, label, null, { type: 'button' });
-      p.addEventListener('click', () => { activeScope = id; if (ctx?.state) ctx.state.finopsScope = id; scopeBadge.textContent = id === 'all' ? 'ALL PROJECTS' : 'THIS WORKSPACE'; for (const b of scopeBar.children) b.classList.toggle('is-active', b === p); void render(); });
+      p.addEventListener('click', () => { activeScope = id; if (ctx?.state) ctx.state.finopsScope = id; scopeBadge.textContent = id === 'all' ? 'ALL PROJECTS' : 'THIS WORKSPACE'; for (const b of scopeBar.children) b.classList.toggle('is-active', b === p); void fetchFinOps(false, true); });
       scopeBar.appendChild(p);
     }
   }
   const syncPoll = () => {
     if (pollTimer) clearInterval(pollTimer);
     const ms = activeTf === 'live' ? 1500 : Math.max(2000, Number(ctx?.state?.settings?.telemetryPollIntervalMs ?? 10000));
-    pollTimer = setInterval(() => { if (!container.isConnected) { clearInterval(pollTimer); pollTimer = null; return; } void render(true); }, ms);
+    pollTimer = setInterval(() => { if (!container.isConnected) { clearInterval(pollTimer); pollTimer = null; return; } void fetchFinOps(true); }, ms);
   };
   for (const [id, label] of TIMEFRAMES) {
     const p = el('button', `protocol-pill${id === activeTf ? ' is-active' : ''}`, label, null, { type: 'button' });
-    p.addEventListener('click', () => { activeTf = id; tfBadge.textContent = activeTf.toUpperCase(); for (const b of tfBar.children) b.classList.toggle('is-active', b === p); syncPoll(); void render(); });
+    p.addEventListener('click', () => { activeTf = id; tfBadge.textContent = label.toUpperCase(); for (const b of tfBar.children) b.classList.toggle('is-active', b === p); syncPoll(); void fetchFinOps(false, true); });
     tfBar.appendChild(p);
   }
   csvBtn.addEventListener('click', () => exportFinOpsCsv(ctx?.state?.finops, activeTf));
@@ -146,52 +135,65 @@ export async function mountFinOpsHardwareView(container, ctx) {
 
   const handleUnload = async (modelId, btn) => {
     btn.disabled = true;
-    try { const res = await ctx.invokeIpc('hardware:unloadLocalModel', { modelId }); ctx.showToast?.(res?.unloaded ? `Unloaded ${modelId} from VRAM` : `Unload requested for ${modelId}`); await render(); await ctx.refreshTopTelemetry?.(); }
+    try { const res = await ctx.invokeIpc('hardware:unloadLocalModel', { modelId }); ctx.showToast?.(res?.unloaded ? `Unloaded ${modelId} from VRAM` : `Unload requested for ${modelId}`); await fetchHw(); await ctx.refreshTopTelemetry?.(); }
     catch (err) { ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); if (btn.isConnected) btn.disabled = false; }
   };
-  const paint = (finops, hw) => {
-    tfBadge.textContent = String(finops?.timeframe || activeTf).toUpperCase();
-    const nodes = [];
-    if (finops) {
-      nodes.push(buildKpiGrid(finops, activeTf));
-      nodes.push(buildSpendVelocityChart(finops.spendSeries, finops.timeframe || activeTf));
-      if (hw) nodes.push(buildHardwareGrid(hw, handleUnload));
-      const [cards, t, quotaGrid] = [finops.keyQuotas || finops.keyCards || [], finops.totals || {}, el('div', 'grid-2')];
-      for (const item of cards) quotaGrid.appendChild(buildQuotaCard(item, (k) => openEditKeyPolicyModal(ctx, k, render)));
-      const impromptuUsd = Number(t.impromptuSpendUsd || 0);
-      const unkeyedUsd = Math.max(0, Number(t.monthlySpendUsd || t.dailySpendUsd || 0) - impromptuUsd - cards.reduce((a, c) => a + Number(c.monthlySpendUsd || 0), 0));
-      if (impromptuUsd > 0 || Number(t.impromptuTokens || 0) > 0 || unkeyedUsd > 0.00005) {
-        const [uc, uh] = [el('div', 'card'), el('div', 'card-header')];
-        uh.append(el('span', 'badge badge-local', 'Impromptu & Unkeyed Spend'), el('span', 'mono', fmtUsd(impromptuUsd + unkeyedUsd)));
-        const desc = [impromptuUsd > 0 || Number(t.impromptuTokens || 0) > 0 ? `Global impromptu chats: ${fmtUsd(impromptuUsd)} (${Number(t.impromptuTokens || 0).toLocaleString()} tok)` : '', unkeyedUsd > 0.00005 ? `Unkeyed / local turns: ${fmtUsd(unkeyedUsd)}` : ''].filter(Boolean).join(' · ');
-        uc.append(uh, el('div', 'muted mono', desc));
-        quotaGrid.appendChild(uc);
-      }
-      nodes.push(quotaGrid.children.length ? quotaGrid : el('div', 'empty-state', 'No API key quotas configured yet.'));
-      nodes.push(buildProviderUsageCard(finops.providerBreakdown, PROVIDER_BADGE), buildModelUsageCard(finops.modelBreakdown, PROVIDER_BADGE, (r) => openEditModelRateModal(ctx, r, finops?.modelPricingByKey?.[`${r.provider}::${r.modelId}`], render)), buildImpromptuUsageCard(finops.impromptuBreakdown, t, PROVIDER_BADGE), buildProjectUsageCard(finops.projectBreakdown));
-      const [roi, convs, tablesGrid] = [finops.roiLeaderboard || finops.efficiencyScatter || [], finops.spendByConversation || [], el('div', 'grid-2')];
-      tablesGrid.append(
-        buildTableCard('Code Survival ROI Leaderboard', `${roi.length} models`, 'No provenance spans recorded for ROI calculation.', ['Model', 'Surviving / Total', 'Survival %', 'Spend', '$/Surviving Line'], roi.map((r) => [r.modelId, `${r.survivingLines} / ${r.totalGeneratedLines ?? r.totalLines ?? 0}`, fmtPct(Number(r.survivalRate || 0) * 100), fmtUsd(r.totalSpendUsd ?? r.costUsd ?? 0), r.costPerSurvivingLineUsd != null ? fmtUsd(r.costPerSurvivingLineUsd) : 'N/A'])),
-        buildTableCard('Spend by Conversation', `${convs.length} threads`, 'No conversation-attributed spend recorded yet.', ['Conversation', 'Input (Cost)', 'Output (Cost)', 'Tokens', 'Spend', 'Dead-End Waste'], convs.map((c) => { const leg = Number(c.inputTokens || 0) + Number(c.outputTokens || 0) === 0 && Number(c.totalTokens || 0) > 0; return [c.title || c.conversationNodeId, fmtInOutCell(c.inputTokens, 0, null, c.inputCostUsd, leg), fmtInOutCell(c.outputTokens, 0, null, c.outputCostUsd, leg), Number(c.totalTokens || 0).toLocaleString(), fmtUsd(c.spendUsd), fmtUsd(c.deadEndUsd)]; })),
-      );
-      nodes.push(tablesGrid);
-    } else if (hw) nodes.push(buildHardwareGrid(hw, handleUnload));
-    body.replaceChildren(...nodes);
+  const paintHw = (hw) => {
+    if (!hw) return;
+    const sig = JSON.stringify(hw); if (sig === lastHwSig) return; lastHwSig = sig;
+    hwSlot.replaceChildren(buildHardwareGrid(hw, handleUnload));
   };
-  async function render(silent = false) {
-    if (inFlight) return;
-    inFlight = true;
+  const paintFinOps = (finops) => {
+    if (!finops) return;
+    tfBadge.textContent = finops.timeframe === 'live' ? '24H LIVE' : String(finops.timeframe || activeTf).toUpperCase();
+    const sig = JSON.stringify(finops); if (sig === lastFinopsSig) return; lastFinopsSig = sig;
+    kpisSlot.replaceChildren(buildKpiGrid(finops, activeTf));
+    chartSlot.replaceChildren(buildSpendVelocityChart(finops.spendSeries, finops.timeframe || activeTf));
+    const [cards, t, quotaGrid, restNodes] = [finops.keyQuotas || finops.keyCards || [], finops.totals || {}, el('div', 'grid-2'), []];
+    for (const item of cards) quotaGrid.appendChild(buildQuotaCard(item, (k) => openEditKeyPolicyModal(ctx, k, () => fetchFinOps(false, false))));
+    const impromptuUsd = Number(t.impromptuSpendUsd || 0);
+    const keyedUsd = Number(t.keyedWindowSpendUsd ?? cards.reduce((a, c) => a + Number(c.monthlySpendUsd || 0), 0));
+    const unkeyedUsd = Math.max(0, Number(t.monthlySpendUsd || t.dailySpendUsd || 0) - impromptuUsd - keyedUsd);
+    if (impromptuUsd > 0 || Number(t.impromptuTokens || 0) > 0 || unkeyedUsd > 0.00005) {
+      const [uc, uh] = [el('div', 'card'), el('div', 'card-header')];
+      uh.append(el('span', 'badge badge-local', 'Impromptu & Unkeyed Spend'), el('span', 'mono', fmtUsd(impromptuUsd + unkeyedUsd)));
+      const desc = [impromptuUsd > 0 || Number(t.impromptuTokens || 0) > 0 ? `Global impromptu chats: ${fmtUsd(impromptuUsd)} (${Number(t.impromptuTokens || 0).toLocaleString()} tok)` : '', unkeyedUsd > 0.00005 ? `Unkeyed / local turns: ${fmtUsd(unkeyedUsd)}` : ''].filter(Boolean).join(' · ');
+      uc.append(uh, el('div', 'muted mono', desc)); quotaGrid.appendChild(uc);
+    }
+    restNodes.push(quotaGrid.children.length ? quotaGrid : el('div', 'empty-state', 'No API key quotas configured yet.'));
+    restNodes.push(buildProviderUsageCard(finops.providerBreakdown, PROVIDER_BADGE), buildModelUsageCard(finops.modelBreakdown, PROVIDER_BADGE, (r) => openEditModelRateModal(ctx, r, finops?.modelPricingByKey?.[`${r.provider}::${r.modelId}`], () => fetchFinOps(false, false))), buildImpromptuUsageCard(finops.impromptuBreakdown, t, PROVIDER_BADGE), buildProjectUsageCard(finops.projectBreakdown));
+    const [roi, convs, tablesGrid] = [finops.roiLeaderboard || finops.efficiencyScatter || [], finops.spendByConversation || [], el('div', 'grid-2')];
+    tablesGrid.append(
+      buildTableCard('Code Survival ROI Leaderboard', `${roi.length} models`, 'No provenance spans recorded for ROI calculation.', ['Model', 'Surviving / Total', 'Survival %', 'Spend', '$/Surviving Line'], roi.map((r) => [r.modelId, `${r.survivingLines} / ${r.totalGeneratedLines ?? r.totalLines ?? 0}`, fmtPct(Number(r.survivalRate || 0) * 100), fmtUsd(r.totalSpendUsd ?? r.costUsd ?? 0), r.costPerSurvivingLineUsd != null ? fmtUsd(r.costPerSurvivingLineUsd) : 'N/A'])),
+      buildTableCard('Spend by Conversation', `${convs.length} threads`, 'No conversation-attributed spend recorded yet.', ['Conversation', 'Input (Cost)', 'Output (Cost)', 'Tokens', 'Spend', 'Dead-End Waste'], convs.map((c) => { const leg = Number(c.inputTokens || 0) + Number(c.outputTokens || 0) === 0 && Number(c.totalTokens || 0) > 0; return [c.title || c.conversationNodeId, fmtInOutCell(c.inputTokens, 0, null, c.inputCostUsd, leg), fmtInOutCell(c.outputTokens, 0, null, c.outputCostUsd, leg), Number(c.totalTokens || 0).toLocaleString(), fmtUsd(c.spendUsd), fmtUsd(c.deadEndUsd)]; })),
+    );
+    restNodes.push(tablesGrid); restSlot.replaceChildren(...restNodes);
+  };
+  async function fetchFinOps(silent = false, allowCache = false) {
+    const cacheKey = `${activeScope}:${activeTf}`, cached = allowCache ? finopsCache.get(cacheKey) : null;
+    if (cached && Date.now() - cached.at < 5000) { if (ctx?.state) ctx.state.finops = cached.data; paintFinOps(cached.data); }
+    finopsAbort?.abort(); finopsAbort = new AbortController(); const seq = ++finopsSeq;
     try {
-      const dateDay = new Date().toISOString().slice(0, 10);
-      const [finops, hw] = await Promise.all([ctx.invokeIpc('dashboard:getFinOpsSummary', { dateDay, dateMonth: dateDay.slice(0, 7), timeframe: activeTf, scope: activeScope }), ctx.invokeIpc('dashboard:getHardwareTelemetry')]);
-      if (ctx?.state) Object.assign(ctx.state, { finops, hardware: hw });
+      const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+      const dateDay = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const finops = await ctx.invokeIpc('dashboard:getFinOpsSummary', { dateDay, dateMonth: dateDay.slice(0, 7), timeframe: activeTf, scope: activeScope, tzOffsetMinutes: d.getTimezoneOffset() }, undefined, { signal: finopsAbort.signal });
+      if (seq !== finopsSeq) return;
+      finopsCache.set(cacheKey, { at: Date.now(), data: finops });
+      if (ctx?.state) ctx.state.finops = finops;
       if (finops?.scope) scopeBadge.textContent = finops.scope === 'all' ? 'ALL PROJECTS' : 'THIS WORKSPACE';
-      paint(finops, hw);
-    } catch (err) { if (!silent) ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } finally { inFlight = false; }
+      paintFinOps(finops);
+    } catch (err) { if (err?.name === 'AbortError') return; if (!silent) ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   }
-  if (ctx?.state) ctx.state.activeViewCleanup = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
-  if (ctx?.state?.finops?.timeframe === activeTf && ctx?.state?.finops?.scope === activeScope) paint(ctx.state.finops, ctx.state.hardware);
-  refreshBtn.addEventListener('click', () => { void render(); });
+  async function fetchHw(silent = false) {
+    if (hwInFlight) return; hwInFlight = true;
+    try { const hw = await ctx.invokeIpc('dashboard:getHardwareTelemetry'); if (ctx?.state) ctx.state.hardware = hw; paintHw(hw); }
+    catch (err) { if (!silent) ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } finally { hwInFlight = false; }
+  }
+  if (ctx?.state) ctx.state.activeViewCleanup = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } if (hwTimer) { clearInterval(hwTimer); hwTimer = null; } finopsAbort?.abort(); };
+  if (ctx?.state?.finops?.timeframe === activeTf && ctx?.state?.finops?.scope === activeScope) paintFinOps(ctx.state.finops);
+  if (ctx?.state?.hardware) paintHw(ctx.state.hardware);
+  refreshBtn.addEventListener('click', () => { void fetchFinOps(false, false); void fetchHw(false); });
+  hwTimer = setInterval(() => { if (!container.isConnected) { clearInterval(hwTimer); hwTimer = null; return; } void fetchHw(true); }, 3000);
   syncPoll();
-  await render();
+  await Promise.all([fetchFinOps(false, true), fetchHw(true)]);
 }

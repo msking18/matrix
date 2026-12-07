@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
+import type { ProviderId, ThinkingLevel } from '../../../../../packages/shared-types/src/index.ts';
 import type {
   ImpromptuConversationView, PersistedTurnView, TurnStreamEvent, TurnStreamEventType,
 } from '../../ipc/harness-contracts.ts';
@@ -16,9 +16,9 @@ import { ImpromptuTasksStore } from './impromptu-tasks-store.ts';
 import { cleanupImpromptuTempDir, resolveImpromptuTempDir } from '../turns/impromptu-workspace.helper.ts';
 
 /** Input payload for creating a global impromptu conversation. */
-export interface CreateImpromptuInput { id?: string; title?: string; provider?: ProviderId; modelId?: string; }
+export interface CreateImpromptuInput { id?: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; }
 /** Input payload for updating metadata on an impromptu conversation. */
-export interface UpdateImpromptuInput { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; }
+export interface UpdateImpromptuInput { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; }
 /** Input payload for persisting a new impromptu conversation turn. */
 export interface CreateImpromptuTurnInput {
   id?: string; conversationId: string; turnIndex?: number; role: 'user' | 'assistant' | 'system';
@@ -76,9 +76,8 @@ export class ImpromptuStore {
   }
   /** Creates a new global impromptu conversation record. */
   create(input: CreateImpromptuInput = {}): ImpromptuConversationView {
-    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`;
-    const title = input.title?.trim() || 'Untitled Impromptu Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro';
-    this.#db.prepare('INSERT INTO impromptu_conversations (id, title, provider, model_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, title, provider, modelId, now, now);
+    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`, title = input.title?.trim() || 'Untitled Impromptu Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro', thinkingLevel = input.thinkingLevel ?? 'auto', orchestrateEnabled = input.orchestrateEnabled ? 1 : 0;
+    this.#db.prepare('INSERT INTO impromptu_conversations (id, title, provider, model_id, thinking_level, orchestrate_enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, title, provider, modelId, thinkingLevel, orchestrateEnabled, now, now);
     return this.requireConversation(id);
   }
   /** Updates title, provider, or model metadata on an existing impromptu conversation. */
@@ -88,6 +87,8 @@ export class ImpromptuStore {
     if (input.title?.trim()) { sets.push('title = ?'); params.push(input.title.trim()); }
     if (input.provider) { sets.push('provider = ?'); params.push(input.provider); }
     if (input.modelId?.trim()) { sets.push('model_id = ?'); params.push(input.modelId.trim()); }
+    if (input.thinkingLevel) { sets.push('thinking_level = ?'); params.push(input.thinkingLevel); }
+    if (input.orchestrateEnabled !== undefined) { sets.push('orchestrate_enabled = ?'); params.push(input.orchestrateEnabled ? 1 : 0); }
     params.push(input.conversationId);
     this.#db.prepare(`UPDATE impromptu_conversations SET ${sets.join(', ')} WHERE id = ?`).run(...params);
     return this.requireConversation(input.conversationId);

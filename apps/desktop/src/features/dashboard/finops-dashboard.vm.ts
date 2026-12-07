@@ -113,18 +113,18 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
   });
 
   const { usageRows: scopedUsage, provenanceSpans: scopedSpans } = input.timeframe
-    ? filterUsageAndSpansByTimeframe(input.usageRows, input.provenanceSpans, input.dateDay, input.dateMonth, input.timeframe, input.nowIso)
+    ? filterUsageAndSpansByTimeframe(input.usageRows, input.provenanceSpans, input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes)
     : { usageRows: input.usageRows, provenanceSpans: input.provenanceSpans };
   const scopedImpromptuAsUsage = input.timeframe
-    ? filterUsageAndSpansByTimeframe(impromptuAsUsage, [], input.dateDay, input.dateMonth, input.timeframe, input.nowIso).usageRows
+    ? filterUsageAndSpansByTimeframe(impromptuAsUsage, [], input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes).usageRows
     : impromptuAsUsage;
   const scopedImpromptuIds = new Set(scopedImpromptuAsUsage.map((r) => r.id));
   const scopedImpromptu = (input.impromptuUsageRows ?? []).filter((r) => scopedImpromptuIds.has(r.id));
   const scopedAllUsage = [...scopedUsage, ...scopedImpromptuAsUsage];
 
   let dailySpendUsd = 0, monthlySpendUsd = 0, dailyTokens = 0, monthlyTokens = 0;
-  let deadEndWasteUsd = 0, inputTokens = 0, outputTokens = 0, cachedReadTokens = 0, reasoningTokens = 0;
-  let inputCostUsd = 0, outputCostUsd = 0;
+  let deadEndWasteUsd = 0, inputTokens = 0, outputTokens = 0, cachedReadTokens = 0, cachedWriteTokens = 0, reasoningTokens = 0;
+  let inputCostUsd = 0, outputCostUsd = 0, keyedWindowSpendUsd = 0;
   const includeAllScopedMonths = Boolean(input.timeframe);
 
   for (const row of scopedAllUsage) {
@@ -132,10 +132,12 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     if (row.dateDay === input.dateDay) { dailySpendUsd += cost; dailyTokens += tokens; }
     if (includeAllScopedMonths || row.dateMonth === input.dateMonth) {
       monthlySpendUsd += cost; monthlyTokens += tokens;
+      if (row.apiKeyId) keyedWindowSpendUsd += cost;
       if (row.wasDeadEnd) deadEndWasteUsd += cost;
       inputTokens += Math.max(0, row.inputTokens);
       outputTokens += Math.max(0, row.outputTokens);
       cachedReadTokens += Math.max(0, row.cachedReadTokens);
+      cachedWriteTokens += Math.max(0, row.cachedWriteTokens);
       reasoningTokens += Math.max(0, row.reasoningTokens);
       inputCostUsd += Math.max(0, row.inputCostUsd ?? 0);
       outputCostUsd += Math.max(0, row.outputCostUsd ?? 0);
@@ -174,21 +176,19 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
       ? { impromptuSpendUsd: roundMetric(Math.max(0, input.impromptuSummary.spendUsd)), impromptuTokens: Math.max(0, input.impromptuSummary.tokens) }
       : {};
 
+  const modelBreakdown = buildModelBreakdown(scopedAllUsage);
   return {
     dateDay: input.dateDay, dateMonth: input.dateMonth, ...(input.timeframe !== undefined ? { timeframe: input.timeframe } : {}),
     keyCards,
     totals: {
       dailySpendUsd: roundMetric(dailySpendUsd), monthlySpendUsd: roundMetric(monthlySpendUsd),
       dailyTokens, monthlyTokens, deadEndWasteUsd: roundMetric(deadEndWasteUsd), cacheHitEfficiency,
-      inputCostUsd: roundMetric(inputCostUsd), outputCostUsd: roundMetric(outputCostUsd), ...impromptuTotals,
+      keyedWindowSpendUsd: roundMetric(keyedWindowSpendUsd), inputCostUsd: roundMetric(inputCostUsd), outputCostUsd: roundMetric(outputCostUsd), ...impromptuTotals,
     },
-    tokenBreakdown: { inputTokens, outputTokens, cachedReadTokens, reasoningTokens },
-    spendByConversation,
-    spendSeries: buildFinOpsSpendSeries(scopedAllUsage, input.timeframe),
-    efficiencyScatter: computeCodeSurvivalRoi(scopedUsage, scopedSpans),
-    providerBreakdown: buildProviderBreakdown(allUsage, scopedAllUsage, input.dateDay, input.dateMonth),
-    modelBreakdown: (() => buildModelBreakdown(scopedAllUsage))(),
-    modelPricingByKey: Object.fromEntries(buildModelBreakdown(scopedAllUsage).map((m) => [`${m.provider}::${m.modelId}`, getModelPricing(m.provider, m.modelId, input.customPricingCatalog)])),
+    tokenBreakdown: { inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens, reasoningTokens },
+    spendByConversation, spendSeries: buildFinOpsSpendSeries(scopedAllUsage, input.timeframe, input.tzOffsetMinutes),
+    efficiencyScatter: computeCodeSurvivalRoi(scopedUsage, scopedSpans), providerBreakdown: buildProviderBreakdown(allUsage, scopedAllUsage, input.dateDay, input.dateMonth),
+    modelBreakdown, modelPricingByKey: Object.fromEntries(modelBreakdown.map((m) => [`${m.provider}::${m.modelId}`, getModelPricing(m.provider, m.modelId, input.customPricingCatalog)])),
     ...(input.projectUsageGroups ? { projectBreakdown: buildProjectBreakdown(input.projectUsageGroups, input.dateDay, input.dateMonth, input.timeframe, input.nowIso) } : {}),
     impromptuBreakdown: buildImpromptuBreakdown(scopedImpromptu),
   };

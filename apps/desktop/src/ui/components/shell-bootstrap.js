@@ -99,8 +99,10 @@ function formatHardwarePill(hw) {
 
 /** Refreshes top-bar hardware, engine online state, latency, and daily FinOps spend gauge. */
 export async function refreshShellTelemetry(ctx, els, setText) {
-  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), t0 = now(), isoDay = new Date().toISOString().slice(0, 10);
-  const [hwRes, finRes] = await Promise.allSettled([ctx.invokeIpc('dashboard:getHardwareTelemetry'), ctx.invokeIpc('dashboard:getFinOpsSummary', { dateDay: isoDay, dateMonth: isoDay.slice(0, 7) })]);
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), t0 = now();
+  const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const isoDay = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const [hwRes, finRes] = await Promise.allSettled([ctx.invokeIpc('dashboard:getHardwareTelemetry'), ctx.invokeIpc('dashboard:getFinOpsSummary', { dateDay: isoDay, dateMonth: isoDay.slice(0, 7), tzOffsetMinutes: d.getTimezoneOffset() })]);
   const ok = hwRes.status === 'fulfilled' || finRes.status === 'fulfilled';
   setText('os-latency', ok ? `LATENCY: ${Math.max(1, Math.round(now() - t0))}ms` : 'LATENCY: ERR');
   if (els['os-engine-status']) { els['os-engine-status'].className = ok ? 'badge badge-openai' : 'badge badge-danger'; els['os-engine-status'].textContent = ok ? 'CONTROL PLANE: ONLINE' : 'CONTROL PLANE: OFFLINE'; }
@@ -111,7 +113,7 @@ export async function refreshShellTelemetry(ctx, els, setText) {
     setText('sidebar-runtime-sub', loaded ? `VRAM ${(Number(loaded.vramSizeMb || 0) / 1024).toFixed(1)} GB loaded` : Array.isArray(hw?.gpus) && hw.gpus[0] ? `VRAM ${Math.round(hw.gpus[0].vramUsedMb)}/${Math.round(hw.gpus[0].vramTotalMb)} MB` : 'No discrete GPU');
   }
   if (finRes.status === 'fulfilled') {
-    ctx.state.finops = finRes.value;
+    if (ctx.state.activeView !== 'finops') ctx.state.finops = finRes.value;
     const daily = Number(finRes.value?.totals?.dailySpendUsd ?? 0), budget = Number(ctx.state.settings?.dailyBudgetUsd ?? 10);
     setText('spend-ticker', `$${daily.toFixed(4)} today`);
     if (els['spend-bar-fill']) els['spend-bar-fill'].style.width = daily <= 0 ? '0%' : `${Math.min(100, Math.max(4, Math.round((daily / Math.max(0.01, budget)) * 100)))}%`;

@@ -35,11 +35,21 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
     }
     trailOpts.onStepEvent?.({ kind: 'subagent', payload: merged });
   } else if (p.state === 'BROWSER_ACTION' || p.state === 'BROWSER_FRAME') {
-    trailOpts.onStepEvent?.({ kind: 'browser', payload: p });
+    if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser', payload: p });
   } else if (p.state === 'TASK_LIST_UPDATED') {
     if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'task_list', tasks: Array.isArray(p.tasks) ? p.tasks : [] });
   } else if (p.state === 'TASK_MILESTONE' && p.task) {
     toolStack.style.display = 'flex';
     toolStack.append(createTaskMilestoneRow(p.task));
+  } else if (p.state === 'ORCHESTRATOR_PLANNING' || p.state === 'ORCHESTRATOR_PLAN_READY') {
+    toolStack.style.display = 'flex';
+    const box = document.createElement('details');
+    box.className = 'harness-step-row';
+    const sum = document.createElement('summary');
+    sum.className = 'mono';
+    sum.textContent = p.state === 'ORCHESTRATOR_PLANNING' ? `⚡ Orchestrator (${p.provider}/${p.modelId}) planning...` : `⚡ Orchestrator Plan (${p.provider}/${p.modelId})`;
+    box.appendChild(sum);
+    if (p.plan) { const pre = document.createElement('div'); pre.className = 'secondary'; pre.style.whiteSpace = 'pre-wrap'; pre.style.marginTop = '6px'; pre.textContent = String(p.plan); box.appendChild(pre); }
+    toolStack.append(box);
   }
 }

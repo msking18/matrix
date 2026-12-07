@@ -1,6 +1,7 @@
 /** @fileoverview Top-bar Multi-LLM Switcher, Thinking Level pill, and Command Palette modal. */
 import { openWorkspaceSwitcherModal } from './workspace-modals.js';
 import { createSwitcherMenu, PROVIDER_LABELS } from './llm-switcher-menu.js';
+import { saveLastModelSelection } from './harness-draft-store.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCAL_PROVIDERS = new Set(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
@@ -64,9 +65,10 @@ export function mountLlmSwitcher(mountEl, ctx) {
     const cur = findModel(models, ctx?.state), meta = metaFor(cur.provider);
     glyphEl.className = `badge ${meta.badge} mono`; glyphEl.textContent = meta.glyph;
     labelEl.textContent = `${(PROVIDER_LABELS[cur.provider] || cur.provider || 'GEMINI').toUpperCase()} · ${cur.modelId}`;
+    const orch = ctx?.state?.orchestration || ctx?.state?.settings?.orchestration;
+    trigger.title = `Chat: ${cur.modelId} · Orch: ${orch?.orchestrator?.modelId || 'same'} · Sub: ${orch?.subAgent?.modelId || 'same'}`;
     thinkSel.disabled = !cur.supportsThinking;
-    const orchThink = ctx?.state?.orchestration?.orchestrator?.thinkingLevel || ctx?.state?.settings?.orchestration?.orchestrator?.thinkingLevel;
-    thinkSel.value = cur.supportsThinking ? (ctx?.state?.thinkingLevel || orchThink || cur.defaultThinkingLevel || 'auto') : 'off';
+    thinkSel.value = cur.supportsThinking ? (ctx?.state?.thinkingLevel || cur.defaultThinkingLevel || 'auto') : 'off';
   };
   const close = () => pop.classList.add('is-hidden');
   const updateRoleOrch = async (roleTarget, patch, toastMsg) => {
@@ -83,8 +85,8 @@ export function mountLlmSwitcher(mountEl, ctx) {
       await updateRoleOrch(roleTarget, { provider: m.provider, modelId: m.modelId }, `${roleTarget === 'orchestrator' ? 'Orchestrator' : 'Sub-Agent'} set to ${m.provider} · ${m.modelId}`);
       close(); return;
     }
-    const nextThink = m.supportsThinking ? (m.defaultThinkingLevel || 'auto') : 'off';
-    if (ctx?.state) Object.assign(ctx.state, { activeProvider: m.provider, activeModelId: m.modelId, activeModel: m.displayName, thinkingLevel: nextThink });
+    const nextThink = m.supportsThinking ? (ctx?.state?.thinkingLevel && ctx.state.thinkingLevel !== 'off' ? ctx.state.thinkingLevel : (m.defaultThinkingLevel || 'auto')) : 'off';
+    if (ctx?.state) { Object.assign(ctx.state, { activeProvider: m.provider, activeModelId: m.modelId, activeModel: m.displayName, thinkingLevel: nextThink }); saveLastModelSelection(ctx.state); }
     syncLabel(); menu.paint(); syncHarnessSelection(ctx, m); emitModelChanged(m, nextThink); close();
     ctx?.showToast?.(`Model routed to ${m.displayName}`);
   };
@@ -130,23 +132,22 @@ export function mountLlmSwitcher(mountEl, ctx) {
   }
   if (ctx) ctx.refreshModels = loadAvailableModels;
   if (ctx?.state) {
-    ctx.state.syncLlmSwitcher = (provider, modelId, displayName) => {
+    ctx.state.syncLlmSwitcher = (provider, modelId, displayName, preferredThinkingLevel) => {
       const hit = models.find((m) => m.modelId === modelId && (!provider || m.provider === provider)) || models.find((m) => m.modelId === modelId);
       const nextProv = provider || hit?.provider || ctx.state.activeProvider || 'gemini', nextId = modelId || hit?.modelId || ctx.state.activeModelId || 'gemini-2.5-pro';
-      Object.assign(ctx.state, { activeProvider: nextProv, activeModelId: nextId, activeModel: displayName || hit?.displayName || nextId, thinkingLevel: hit?.supportsThinking ? (hit.defaultThinkingLevel || ctx.state.thinkingLevel || 'auto') : 'off' });
-      syncLabel(); menu.paint();
+      const nextThink = hit?.supportsThinking === false ? 'off' : (preferredThinkingLevel || ctx.state.thinkingLevel || hit?.defaultThinkingLevel || 'auto');
+      Object.assign(ctx.state, { activeProvider: nextProv, activeModelId: nextId, activeModel: displayName || hit?.displayName || nextId, thinkingLevel: nextThink });
+      saveLastModelSelection(ctx.state); syncLabel(); menu.paint();
     };
   }
   thinkSel.addEventListener('change', () => {
-    const cur = findModel(models, ctx?.state);
-    if (ctx?.state) ctx.state.thinkingLevel = thinkSel.value;
+    const cur = findModel(models, ctx?.state), ht = ctx?.state?.activeView === 'harness' ? ctx.state.harnessTarget : null;
+    if (ctx?.state) { ctx.state.thinkingLevel = thinkSel.value; saveLastModelSelection(ctx.state); }
+    if (ht?.mode === 'project' && ht.nodeId) void ctx?.invokeIpc?.('conversation:updateNode', { nodeId: ht.nodeId, thinkingLevel: thinkSel.value })?.catch(() => {});
+    else if (ht?.mode === 'impromptu' && ht.conversationId) void ctx?.invokeIpc?.('impromptu:update', { conversationId: ht.conversationId, thinkingLevel: thinkSel.value })?.catch(() => {});
     emitModelChanged(cur, thinkSel.value);
   });
-  trigger.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    if (!pop.classList.contains('is-hidden')) { close(); return; }
-    pop.classList.remove('is-hidden'); menu.reset(); void loadAvailableModels(); menu.focusSearch();
-  });
+  trigger.addEventListener('click', (ev) => { ev.stopPropagation(); if (!pop.classList.contains('is-hidden')) { close(); return; } pop.classList.remove('is-hidden'); menu.reset(); void loadAvailableModels(); menu.focusSearch(); });
   document.addEventListener('click', (ev) => { if (!mountEl.contains(ev.target)) close(); });
   window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
   syncLabel(); menu.setModels(models); void loadAvailableModels();

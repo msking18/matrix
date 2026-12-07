@@ -112,6 +112,8 @@ export class MeteringCoordinator {
       cachedWriteTokens: usage.cachedWriteTokens,
       reasoningTokens: usage.reasoningTokens,
       totalTokens: usage.totalTokens,
+      inputCostUsd: calculated.inputCostUsd,
+      outputCostUsd: calculated.outputCostUsd,
       costUsd,
       latencyMs: usage.latencyMs,
       wasDeadEnd: input.wasDeadEnd ?? false,

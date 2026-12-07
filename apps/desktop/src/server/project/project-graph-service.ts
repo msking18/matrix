@@ -54,7 +54,7 @@ export class ProjectGraphService {
   /** Enriches a React Flow graph payload with phase, group metadata, saved coordinates, and temporary flags. */
   enrichFlowGraph(graph: ReactFlowGraphPayload): ReactFlowGraphPayload & { groups: ConversationGroupRecord[] } { return enrichFlowGraph(graph, this.state, this.seedDemo); }
   /** Creates a new conversation node, persists its phase/group/ephemeral overlay, and optionally links a parent node. */
-  createConversationNode(dagRepo: DagRepository, projectId: string, input: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean; nodeType?: ConversationNodeRecord['nodeType'] }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript'>): { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string } {
+  createConversationNode(dagRepo: DagRepository, projectId: string, input: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; thinkingLevel?: import('../../../../packages/shared-types/src/index.ts').ThinkingLevel; orchestrateEnabled?: boolean; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean; nodeType?: ConversationNodeRecord['nodeType'] }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript'>): { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string } {
     const title = input?.title?.trim() ?? '';
     if (!title) throw new Error('Conversation node title must be non-empty');
     if (input.parentNodeId) {
@@ -65,7 +65,7 @@ export class ProjectGraphService {
     const node: ConversationNodeRecord = {
       id: `node-conv-${Date.now().toString(36)}-${(++this.seq).toString(36)}`, projectId, parentNodeId: input.parentNodeId ?? null,
       nodeType: input.nodeType ?? (input.parentNodeId ? 'AGENT_BRANCH' : 'ROOT'), title, role: input.role ?? 'coder', activeProvider: input.provider ?? 'gemini',
-      activeModelId: input.modelId?.trim() || 'gemini-2.5-pro', memoryNodeIds: [], status: 'IDLE', createdAt: new Date().toISOString(),
+      activeModelId: input.modelId?.trim() || 'gemini-2.5-pro', activeThinkingLevel: input.thinkingLevel ?? 'auto', orchestrateEnabled: Boolean(input.orchestrateEnabled), memoryNodeIds: [], status: 'IDLE', createdAt: new Date().toISOString(),
     };
     dagRepo.createNode(node);
     const overlay: ConversationNodeOverlay = { phase: input.phase ?? 'DESIGN', groupId: input.groupId ?? null, isTemporary: Boolean(input.isTemporary) };
@@ -75,12 +75,14 @@ export class ProjectGraphService {
     return { node: { ...node, cognitiveHandoffMd: linked.handoffMarkdown }, overlay, edge: linked.edge, handoffMarkdown: linked.handoffMarkdown };
   }
   /** Updates a conversation node's SQLite title/provider/model and/or its persisted phase, group, and temporary overlay. */
-  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string }): { nodeId: string; title?: string; overlay: ConversationNodeOverlay } {
+  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; thinkingLevel?: string; orchestrateEnabled?: boolean }): { nodeId: string; title?: string; overlay: ConversationNodeOverlay } {
     const cur = this.getNodeOverlay(input.nodeId), nextTitle = input.title?.trim(), nextModelId = input.modelId?.trim();
-    const sets: string[] = [], params: string[] = [];
+    const sets: string[] = [], params: Array<string | number> = [];
     if (nextTitle) { sets.push('title = ?'); params.push(nextTitle); }
     if (input.provider) { sets.push('active_provider = ?'); params.push(input.provider); }
     if (nextModelId) { sets.push('active_model_id = ?'); params.push(nextModelId); }
+    if (input.thinkingLevel) { sets.push('active_thinking_level = ?'); params.push(input.thinkingLevel); }
+    if (input.orchestrateEnabled !== undefined) { sets.push('orchestrate_enabled = ?'); params.push(input.orchestrateEnabled ? 1 : 0); }
     if (sets.length > 0) db.raw.prepare(`UPDATE conversation_nodes SET ${sets.join(', ')} WHERE id = ?`).run(...params, input.nodeId);
     const overlay: ConversationNodeOverlay = {
       phase: input.phase ?? cur.phase, groupId: input.groupId !== undefined ? input.groupId : cur.groupId,

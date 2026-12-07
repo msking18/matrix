@@ -51,59 +51,9 @@ export function mountModal(title, isDrawer, renderBody) {
   (body.querySelector('input, select, textarea') || dlg).focus();
 }
 
-function syncWorkspaceDom(ctx, data) {
-  if (!data) return;
-  if (ctx?.applyWorkspaceContext) { ctx.applyWorkspaceContext(data); return; }
-  if (ctx?.state) Object.assign(ctx.state, { workspaceDir: data.workspaceDir, workspaceName: data.workspaceName, vcsKind: data.vcsKind, recentWorkspaces: data.recentWorkspaces, workspaceFiles: data.workspaceFiles, settings: data.settings });
-  const [wb, vb] = [document.getElementById('workspace-badge'), document.getElementById('vcs-badge')];
-  if (wb) { wb.textContent = data.workspaceName || data.workspaceDir; wb.title = data.workspaceDir || ''; }
-  if (vb) vb.textContent = data.vcsKind || 'git';
-}
-
-/** Opens the Workspace Switcher modal for inspecting files and switching active project paths. */
-export async function openWorkspaceSwitcherModal(ctx) {
-  const info = (await ctx.invokeIpc('workspace:getContext').catch(() => null)) || ctx.state || {};
-  syncWorkspaceDom(ctx, info);
-  mountModal('Switch Workspace / Project', false, (body, close) => {
-    const files = Array.isArray(info.workspaceFiles) ? info.workspaceFiles : [];
-    const [summary, head] = [el('div', 'card'), el('div', 'card-header')];
-    head.append(el('span', 'badge', info.vcsKind || 'git'), el('span', 'mono muted', `${files.length} indexed files`));
-    const pathLbl = el('div', 'mono secondary', info.workspaceDir || 'No workspace loaded');
-    pathLbl.style.wordBreak = 'break-all';
-    summary.append(head, pathLbl);
-
-    const form = el('form', 'view-stack');
-    const pathIn = mkIn('text', 'input mono', { value: info.workspaceDir || '', placeholder: 'D:\\Projects\\my-app or /workspace/app', required: true });
-    const { actions, submitBtn } = modalActions('Switch Project', close);
-    const switchTo = (dir) => {
-      const trimmed = String(dir || '').trim();
-      if (!trimmed) return;
-      void runSubmit(ctx, submitBtn, async () => {
-        if (typeof ctx.switchWorkspace === 'function') {
-          await ctx.switchWorkspace(trimmed);
-          ctx.showToast?.(`Opened project ${trimmed}`); close();
-          return;
-        }
-        const next = await ctx.invokeIpc('workspace:switchProject', { workspaceDir: trimmed });
-        syncWorkspaceDom(ctx, next);
-        await ctx.refreshWorkspaceHealth?.(); await ctx.switchView?.(ctx.state?.activeView || 'dag');
-        ctx.showToast?.(`Switched workspace to ${next.workspaceName || next.workspaceDir}`); close();
-      });
-    };
-    form.append(field('Local Workspace Path', attachBrowseButton(ctx, pathIn, { title: 'Select Local Workspace Folder' })), actions);
-    form.addEventListener('submit', (ev) => { ev.preventDefault(); switchTo(pathIn.value); });
-
-    const list = el('div', 'recent-list');
-    const recents = Array.isArray(info.recentWorkspaces) ? info.recentWorkspaces : [];
-    if (recents.length === 0) list.append(el('div', 'muted', 'No recent workspaces recorded.'));
-    for (const dir of recents) {
-      const btn = el('button', 'recent-item', dir, { type: 'button', title: dir });
-      btn.addEventListener('click', () => { pathIn.value = dir; switchTo(dir); });
-      list.appendChild(btn);
-    }
-    body.append(summary, form, field('Recent Workspaces', list));
-  });
-}
+export { openWorkspaceSwitcherModal } from './workspace-switcher-modal.js';
+export { openAddProjectModal } from './add-project-modal.js';
+export { openPromoteProjectModal } from './promote-project-modal.js';
 
 /** Opens the Full-View Settings screen (`Ctrl+,`). */
 export async function openSettingsDrawer(ctx) {
@@ -111,5 +61,3 @@ export async function openSettingsDrawer(ctx) {
     await ctx.switchView('settings');
   }
 }
-
-export { openPromoteProjectModal } from './promote-project-modal.js';

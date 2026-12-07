@@ -13,9 +13,10 @@ const mk = (tag, cls, text, props) => {
 /** Manages per-workspace UI view/chat memory and pooled open/switch/close flows. */
 export function createWorkspaceNavController({
   state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
-  syncActivity, refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+  refreshTopTelemetry, refreshSidebarTasks, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
 }) {
   const viewMemory = new Map();
+  let switchSeq = 0;
 
   function saveCurrentView() {
     if (!state.workspaceId) return;
@@ -51,16 +52,41 @@ export function createWorkspaceNavController({
   }
 
   async function switchWorkspace(dirOrId, opts = {}) {
+    const rawTarget = String(dirOrId || '').trim();
+    if (!rawTarget) return;
+    const sameActive = (state.workspaceId && state.workspaceId === rawTarget)
+      || (state.workspaceDir && state.workspaceDir.toLowerCase() === rawTarget.toLowerCase());
+    if (sameActive && !opts.nodeId && !opts.view && !opts.force) return;
+
+    const seq = ++switchSeq;
     saveCurrentView();
-    const res = await scopedIpc('workspace:openPooled', { workspaceDir: dirOrId }, null);
+    const match = (state.openWorkspaces || []).find((w) => w.workspaceId === rawTarget || (w.workspaceDir && w.workspaceDir.toLowerCase() === rawTarget.toLowerCase()));
+    if (match) {
+      state.workspaceId = match.workspaceId || state.workspaceId;
+      applyWorkspaceContext(match);
+    }
+    if (!viewMemory.has(match?.workspaceId || rawTarget)) {
+      Object.assign(state, { selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE' });
+    }
+    const mainEl = !opts.skipViewSwitch && typeof document !== 'undefined' ? document.getElementById('main-view') : null;
+    if (mainEl) {
+      const loader = mk('div', 'empty-state secondary mono', `Switching to ${match?.workspaceName || rawTarget}...`);
+      mainEl.replaceChildren(loader);
+    }
+
+    const res = await scopedIpc('workspace:openPooled', { workspaceDir: rawTarget }, null);
+    if (seq !== switchSeq) return;
     state.workspaceId = res.workspaceId;
     state.finops = null;
     if (Array.isArray(res.workspaces)) state.openWorkspaces = res.workspaces;
     applyWorkspaceContext(res.context || { workspaceId: res.workspaceId, workspaceDir: res.workspaceDir, workspaceName: res.workspaceName });
-    const tasks = [loadHealth(), syncActivity(), refreshTopTelemetry()];
-    if (!res.context) tasks.push(loadWorkspaceContext());
-    await Promise.all(tasks);
-    if (!opts.skipViewSwitch) await restoreOrSwitchView(res.workspaceId, opts);
+    void refreshTopTelemetry();
+    void refreshSidebarTasks?.();
+    if (!res.context) void loadWorkspaceContext();
+    await Promise.all([
+      loadHealth(),
+      opts.skipViewSwitch ? Promise.resolve() : restoreOrSwitchView(res.workspaceId, opts),
+    ]);
   }
 
   function confirmCloseActive(wsName, activeRuns) {

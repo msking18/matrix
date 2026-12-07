@@ -158,6 +158,7 @@ export function buildReactFlowGraph(input: BuildGraphInput): ReactFlowGraphPaylo
         isolatedWorkspacePath: node.isolatedWorkspacePath ?? null, memoryNodeIds: node.memoryNodeIds,
         nodeType: node.nodeType, isRoot,
         source: node.source ?? 'matrix', externalId: node.externalId ?? null, readOnly: Boolean(node.readOnly),
+        thinkingLevel: node.activeThinkingLevel ?? 'auto', orchestrateEnabled: Boolean(node.orchestrateEnabled),
       },
     });
   }

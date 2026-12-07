@@ -29,14 +29,10 @@ async function openProjectAndNavigate(ctx, btn, payload, msg) {
   if (btn) btn.disabled = true;
   try {
     const res = await ctx.invokeIpc('project:openOrCreate', payload);
-    ctx.applyWorkspaceContext?.(res);
-    await ctx.refreshWorkspaceHealth?.();
+    if (ctx.switchWorkspace && (res?.workspaceDir || res?.workspaceId)) await ctx.switchWorkspace(res.workspaceDir || res.workspaceId, { view: 'dag', force: true });
+    else { ctx.applyWorkspaceContext?.(res); await ctx.refreshWorkspaceHealth?.(); await ctx.switchView?.('dag'); }
     ctx.showToast?.(msg || `Opened ${res?.workspaceName || res?.workspaceDir || 'workspace'}`);
-    await ctx.switchView?.('dag');
-  } catch (err) {
-    ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error');
-    if (btn) btn.disabled = false;
-  }
+  } catch (err) { ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); if (btn) btn.disabled = false; }
 }
 
 function buildBentoCard(title, badgeText, badgeCls, bodyNodes, submitLabel, submitCls, onSubmit) {

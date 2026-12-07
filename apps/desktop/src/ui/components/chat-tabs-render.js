@@ -2,6 +2,7 @@
  * @fileoverview Tab strip, existing-chat picker, and cross-project split-pane DOM renderer.
  */
 import { buildCrossProjectPaneSelector, buildOpenChatPicker } from './chat-picker-helper.js';
+import { buildNewChatMenu } from './new-chat-menu.js';
 
 const mk = (tag, cls, text, props) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -34,11 +35,7 @@ export function renderChatTabStrip({ tabs, ps, wsKey, ctx, onSelectTab, onOpenEx
   const actions = mk('div', 'chat-tabs-actions');
   actions.appendChild(buildOpenChatPicker({ tabs, ps, wsKey, ctx, onOpenExisting, onOpenInSplit }));
 
-  const newBtn = mk('button', 'btn btn-sm btn-ghost', '+ Chat', { type: 'button', title: 'Create a new conversation tab' });
-  newBtn.addEventListener('click', () => {
-    if (typeof ctx?.createNewConversation === 'function' && ctx?.state?.workspaceDir) void ctx.createNewConversation();
-    else void ctx?.switchView?.('dag');
-  });
+  const newBtn = buildNewChatMenu({ ctx });
 
   const splitBtn = mk('button', `btn btn-sm${ps.split ? ' btn-primary' : ' btn-ghost'} chat-split-toggle`, ps.split ? '◫ Split On' : '◫ Split', {
     type: 'button', title: 'Toggle 2-pane side-by-side split view (supports cross-project chats)',

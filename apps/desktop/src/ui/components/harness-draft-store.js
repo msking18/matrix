@@ -48,3 +48,29 @@ export function clearHarnessDraft(draftKey) {
   memAttachments.delete(draftKey);
   try { if (typeof localStorage !== 'undefined') localStorage.removeItem(`${PREFIX}${draftKey}`); } catch { /* ignore */ }
 }
+
+const LAST_MODEL_KEY = 'matrix:last-model-selection';
+
+/** Loads the last selected chat model and thinking level from `localStorage`. */
+export function loadLastModelSelection() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_MODEL_KEY) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+/** Persists the active chat model and thinking level to `localStorage`. */
+export function saveLastModelSelection(state) {
+  if (!state) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LAST_MODEL_KEY, JSON.stringify({
+      provider: state.activeProvider || 'gemini',
+      modelId: state.activeModelId || 'gemini-2.5-pro',
+      activeModel: state.activeModel || state.activeModelId || 'Gemini 2.5 Pro',
+      thinkingLevel: state.thinkingLevel || 'auto',
+    }));
+  } catch { /* ignore storage errors */ }
+}

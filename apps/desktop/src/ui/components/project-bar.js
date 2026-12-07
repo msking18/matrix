@@ -107,7 +107,7 @@ export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPop
 
     if (!isPopout) {
       const addBtn = mk('button', 'btn btn-sm btn-ghost project-bar-add', '+ Project', {
-        type: 'button', title: 'Open or switch project workspace',
+        type: 'button', title: 'Open, create, or clone a project workspace',
       });
       addBtn.addEventListener('click', () => { void onOpenNew?.(); });
       pillsWrap.appendChild(addBtn);

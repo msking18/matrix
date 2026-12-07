@@ -87,11 +87,9 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     const primTab = tabs.find((t) => t.key === ps.primaryKey) || tabs[0] || null;
     const paneSpecs = ps.split ? [primTab, ps.secondaryTab || null] : [primTab];
 
-    for (let idx = 0; idx < paneSpecs.length; idx += 1) {
-      await mountSplitPaneHarness({
-        grid, tab: paneSpecs[idx], idx, split: ps.split, ctx, mountHarness, openTab, onPickCrossProjectChat: pickCrossProjectChat, paneCleanups,
-      });
-    }
+    await Promise.all(paneSpecs.map((tab, idx) => mountSplitPaneHarness({
+      grid, tab, idx, split: ps.split, ctx, mountHarness, openTab, onPickCrossProjectChat: pickCrossProjectChat, paneCleanups,
+    })));
     shell.append(strip, grid);
     container?.replaceChildren?.(shell);
   };

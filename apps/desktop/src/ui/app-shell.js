@@ -12,10 +12,11 @@ import { mountAutomationsStudioView } from './views/automations-studio.view.js';
 import { mountLlmSwitcher, openCommandPalette } from './components/llm-switcher.js';
 import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
 import { mountSidebarBackgroundTasks, renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
-import { openWorkspaceSwitcherModal } from './components/workspace-modals.js';
+import { openAddProjectModal, openWorkspaceSwitcherModal } from './components/workspace-modals.js';
 import { mountWindowControls } from './components/window-controls.js';
 import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } from './components/auth-client.js';
 import { mountProjectBar } from './components/project-bar.js';
+import { loadLastModelSelection } from './components/harness-draft-store.js';
 import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
@@ -37,13 +38,10 @@ export function showToast(message, kind = 'info') {
 
 /** Creates the Matrix shell controller bound to the active DOM document. */
 export function createAppController() {
-  const state = {
-    activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [], isPopout: false,
-    vcsKind: 'git', recentWorkspaces: [], workspaceFiles: [], workspaceFolders: [], openWorkspaces: [], pendingApprovals: [],
-    settings: null, highlightedNodeId: null, hardware: null, finops: null,
-    activeProvider: 'gemini', activeModelId: 'gemini-2.5-pro', activeModel: 'Gemini 2.5 Pro', thinkingLevel: 'auto', orchestration: null,
-    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE',
-    harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null,
+  const lastSel = loadLastModelSelection(), state = {
+    activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [], isPopout: false, vcsKind: 'git', recentWorkspaces: [], workspaceFiles: [], workspaceFolders: [], openWorkspaces: [], pendingApprovals: [],
+    settings: null, highlightedNodeId: null, hardware: null, finops: null, activeProvider: lastSel?.provider || 'gemini', activeModelId: lastSel?.modelId || 'gemini-2.5-pro', activeModel: lastSel?.activeModel || 'Gemini 2.5 Pro', thinkingLevel: lastSel?.thinkingLevel || 'auto', orchestration: null,
+    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null,
   };
   let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null;
   const els = Object.fromEntries([
@@ -111,8 +109,10 @@ export function createAppController() {
   const openImpromptuHarness = (conversationId) => { state.harnessTarget = { mode: 'impromptu', conversationId }; return switchView('harness'); };
 
   const loadHealth = () => safe(async () => {
-    const health = await (await authedFetch('/api/health')).json();
-    if (health?.workspaceDir && !state.workspaceName) applyWorkspaceContext({ workspaceDir: health.workspaceDir });
+    if (!state.workspaceDir) {
+      const health = await (await authedFetch('/api/health')).json();
+      if (health?.workspaceDir && !state.workspaceName) applyWorkspaceContext({ workspaceDir: health.workspaceDir });
+    }
     if (state.workspaceDir) {
       const g = await scopedIpc('dag:getWorkspaceGraph', {}).catch(() => null);
       state.conversations = Array.isArray(g?.nodes) ? g.nodes.filter((n) => !String(n.id).startsWith('sub-') && n.type !== 'MemoryADRNode' && n.type !== 'DeadEndNode' && n.type !== 'CommitProvenanceNode') : [];
@@ -130,35 +130,35 @@ export function createAppController() {
 
   const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('impromptu:list', { includeArchived: false }); state.impromptuConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
   const openSettingsDrawer = () => switchView('settings');
-  const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
+  const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
   const createNewConversation = () => safe(async () => {
     if (!state.workspaceDir) { showToast('Open a project workspace first', 'error'); return; }
-    const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId });
+    const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel });
     await loadHealth(); if (res?.node?.id) await openNodeHarness(res.node.id);
   }, 'Failed to create conversation');
 
   const ctx = {
     invokeIpc: scopedIpc, authedFetch, state, jumpToDagNode, refreshTopTelemetry, syncTelemetryInterval, showToast, switchView, switchWorkspace, setSelectedNodeInfo,
     applyWorkspaceContext, loadWorkspaceContext, refreshWorkspaceHealth: () => Promise.all([loadHealth(), syncPooledActivity(ctx, projectBar)]),
-    openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation,
+    openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation, createQuickChat,
     openAutomationsModal: (nodeId) => openAutomationsDialog(ctx, nodeId ?? state.selectedNodeId, () => (state.activeView === 'dag' ? switchView('dag') : undefined)), refreshQuickChats,
   };
 
   mountWindowControls(); if (els['llm-switcher-mount']) mountLlmSwitcher(els['llm-switcher-mount'], ctx);
   chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
+  const sidebarTasks = mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   workspaceNav = createWorkspaceNavController({
     state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
-    syncActivity: () => syncPooledActivity(ctx, projectBar), refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+    refreshTopTelemetry, refreshSidebarTasks: () => sidebarTasks?.refresh?.(), switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
   });
   projectBar = mountProjectBar(els['project-bar'], {
     state,
     onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir),
-    onOpenNew: () => openWorkspaceSwitcherModal(ctx),
+    onOpenNew: () => openAddProjectModal(ctx),
     onPopoutWorkspace: (w) => openPopoutWindowForWorkspace(w),
     onCloseWorkspace: (w) => safe(() => workspaceNav.closeWorkspace(w), 'Failed to close workspace'),
     onShowApprovals: (list) => showCrossProjectApprovalsModal(ctx, list, { onJumpToApproval: (ap) => (ap.workspaceId && ap.workspaceId !== state.workspaceId ? switchWorkspace(ap.workspaceId, { nodeId: ap.nodeId }) : openNodeHarness(ap.nodeId)) }),
   });
-  mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   for (const btn of railButtons) btn.addEventListener('click', () => void switchView(btn.dataset.view || 'launchpad'));
   for (const [id, fn] of [
     ['refresh-telemetry-btn', refreshTopTelemetry], ['workspace-switcher-btn', () => openWorkspaceSwitcherModal(ctx)], ['workspace-settings-btn', () => switchView('workspace-settings')],

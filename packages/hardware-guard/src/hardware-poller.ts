@@ -30,6 +30,8 @@ export interface HardwarePollerOptions {
   localRuntimeProbe?: LocalRuntimeProbe;
   /** Optional swap utilization probe or fixed percentage (`default: 0`). */
   swapProbe?: () => Promise<number> | number;
+  /** Optional sample cache TTL in ms to coalesce rapid consecutive calls (`default: 0`). */
+  cacheTtlMs?: number;
 }
 
 interface CpuTotals {
@@ -61,17 +63,22 @@ export class HardwarePoller {
   private readonly gpuProbe: GpuProbe | undefined;
   private readonly localRuntimeProbe: LocalRuntimeProbe | undefined;
   private readonly swapProbe: (() => Promise<number> | number) | undefined;
+  private readonly cacheTtlMs: number;
 
   private previousCpuTotals: CpuTotals | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private isSampling = false;
   private latestLocalModels: LocalModelRuntimeStatus[] = [];
+  private lastSample: HardwareSnapshot | null = null;
+  private lastSampleAt = 0;
+  private inflightSample: Promise<HardwareSnapshot> | null = null;
 
   /** Creates a `HardwarePoller` with optional GPU, local-runtime, and swap probes. */
   constructor(options: HardwarePollerOptions = {}) {
     this.gpuProbe = options.gpuProbe;
     this.localRuntimeProbe = options.localRuntimeProbe;
     this.swapProbe = options.swapProbe;
+    this.cacheTtlMs = Math.max(0, Number(options.cacheTtlMs ?? 0));
   }
 
   /** Returns the most recently sampled active local model statuses. */
@@ -80,33 +87,48 @@ export class HardwarePoller {
   }
 
   /** Takes a single instantaneous hardware snapshot and updates local model cache. */
-  async sampleOnce(): Promise<HardwareSnapshot> {
-    const currentCpu = readCpuTotals();
-    const cpuUtilizationPct = computeCpuUtilizationPct(this.previousCpuTotals, currentCpu);
-    this.previousCpuTotals = currentCpu;
+  async sampleOnce(force = false): Promise<HardwareSnapshot> {
+    if (!force && this.cacheTtlMs > 0 && this.lastSample && Date.now() - this.lastSampleAt < this.cacheTtlMs) {
+      return this.lastSample;
+    }
+    if (!force && this.inflightSample) return this.inflightSample;
 
-    const ramTotalMb = Math.round(totalmem() / BYTES_PER_MB);
-    const ramFreeMb = Math.round(freemem() / BYTES_PER_MB);
-    const ramUsedMb = Math.max(0, ramTotalMb - ramFreeMb);
+    this.inflightSample = (async () => {
+      const currentCpu = readCpuTotals();
+      const cpuUtilizationPct = computeCpuUtilizationPct(this.previousCpuTotals, currentCpu);
+      this.previousCpuTotals = currentCpu;
 
-    const [gpus, localModels, swapUtilizationPct] = await Promise.all([
-      this.gpuProbe ? Promise.resolve(this.gpuProbe()).catch(() => [] as HardwareSnapshot['gpus']) : Promise.resolve([] as HardwareSnapshot['gpus']),
-      this.localRuntimeProbe
-        ? Promise.resolve(this.localRuntimeProbe()).catch(() => [] as LocalModelRuntimeStatus[])
-        : Promise.resolve([] as LocalModelRuntimeStatus[]),
-      this.swapProbe ? Promise.resolve(this.swapProbe()).catch(() => 0) : Promise.resolve(0),
-    ]);
+      const ramTotalMb = Math.round(totalmem() / BYTES_PER_MB);
+      const ramFreeMb = Math.round(freemem() / BYTES_PER_MB);
+      const ramUsedMb = Math.max(0, ramTotalMb - ramFreeMb);
 
-    this.latestLocalModels = localModels;
+      const [gpus, localModels, swapUtilizationPct] = await Promise.all([
+        this.gpuProbe ? Promise.resolve(this.gpuProbe()).catch(() => [] as HardwareSnapshot['gpus']) : Promise.resolve([] as HardwareSnapshot['gpus']),
+        this.localRuntimeProbe
+          ? Promise.resolve(this.localRuntimeProbe()).catch(() => [] as LocalModelRuntimeStatus[])
+          : Promise.resolve([] as LocalModelRuntimeStatus[]),
+        this.swapProbe ? Promise.resolve(this.swapProbe()).catch(() => 0) : Promise.resolve(0),
+      ]);
 
-    return {
-      sampledAt: new Date().toISOString(),
-      cpuUtilizationPct,
-      ramTotalMb,
-      ramUsedMb,
-      swapUtilizationPct: Math.min(100, Math.max(0, swapUtilizationPct)),
-      gpus,
-    };
+      this.latestLocalModels = localModels;
+      const snap: HardwareSnapshot = {
+        sampledAt: new Date().toISOString(),
+        cpuUtilizationPct,
+        ramTotalMb,
+        ramUsedMb,
+        swapUtilizationPct: Math.min(100, Math.max(0, swapUtilizationPct)),
+        gpus,
+      };
+      this.lastSample = snap;
+      this.lastSampleAt = Date.now();
+      return snap;
+    })();
+
+    try {
+      return await this.inflightSample;
+    } finally {
+      this.inflightSample = null;
+    }
   }
 
   /** Starts periodic polling every `intervalMs` milliseconds, emitting each snapshot. */

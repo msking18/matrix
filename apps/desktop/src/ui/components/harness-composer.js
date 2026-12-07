@@ -4,14 +4,14 @@ import { renderComposerChips } from './harness-composer-chips.js';
 import { buildThinkingSelect, mk, readAttachmentFile } from './harness-composer-helpers.js';
 import { buildInlineMentionToken, hydrateDraftInlineMentions, syncComposerHighlightBackdrop } from './harness-composer-mentions.js';
 import { submitComposerWithMcpSlash } from './composer-slash-mcp.helper.js';
-import { clearHarnessDraft, loadHarnessDraft, saveHarnessDraft } from './harness-draft-store.js';
+import { clearHarnessDraft, loadHarnessDraft, saveHarnessDraft, saveLastModelSelection } from './harness-draft-store.js';
 import { buildStreamingConcurrencyControls, normalizePastedFile } from './harness-concurrency.js';
 
 /** Builds the full-viewport Node Harness prompt composer with inline `@` highlights and clipboard paste. */
-export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSubmit, onAbort, onSlashCommand }) {
+export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSubmit, onAbort, onSlashCommand, onPersistPrefs }) {
   const isProj = mode === 'project';
   const filesSet = new Set(), foldersSet = new Set(), skillsSet = new Set(), mcpSet = new Set();
-  let attachments = [], disposed = false, blurTimer = null;
+  let attachments = [], disposed = false, blurTimer = null, orchestrateEnabled = false;
   if (ctx?.state?.customizations && !ctx.state.skills?.length) {
     ctx.state.skills = ctx.state.customizations.skills || [];
     ctx.state.mcpServers = ctx.state.customizations.mcpServers || ctx.state.mcpServers || [];
@@ -42,6 +42,10 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   slashHintBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
   slashHintBtn.addEventListener('click', () => insertTrigger('/'));
   const thinkSel = buildThinkingSelect();
+  const orchModel = ctx?.state?.orchestration?.orchestrator?.modelId || ctx?.state?.settings?.orchestration?.orchestrator?.modelId || 'same as chat';
+  const orchBtn = mk('button', 'btn btn-sm orch-toggle-btn mono', '⚡ Orchestrate: OFF', { type: 'button', title: `Two-tier Orchestrator planning pass (${orchModel})` });
+  const setOrchestrate = (on) => { orchestrateEnabled = Boolean(on); orchBtn.className = `btn btn-sm orch-toggle-btn${orchestrateEnabled ? ' is-active' : ''} mono`; orchBtn.textContent = orchestrateEnabled ? '⚡ Orchestrate: ON' : '⚡ Orchestrate: OFF'; orchBtn.setAttribute('aria-pressed', String(orchestrateEnabled)); };
+  setOrchestrate(false); orchBtn.addEventListener('click', () => { setOrchestrate(!orchestrateEnabled); onPersistPrefs?.({ orchestrateEnabled }); });
 
   const confEnabled = ctx?.state?.settings?.confidenceGateEnabled ?? true;
   const confDefault = Number(ctx?.state?.settings?.confidenceThresholdPct ?? 95);
@@ -50,7 +54,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const confLbl = mk('label', 'muted mono', null, null, { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px' });
   confLbl.append(mk('span', null, 'Confidence %'), confIn);
 
-  controls.append(attachBtn, fileInput, atHintBtn, slashHintBtn, thinkSel);
+  controls.append(attachBtn, fileInput, atHintBtn, slashHintBtn, thinkSel, orchBtn);
   topRow.append(controls, confBadge, confLbl);
 
   const chipRow = mk('div', 'wb-chip-row', null, null, { display: 'none' });
@@ -167,29 +171,30 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
       if (cmd === 'skill' && args) { textarea.value = `@skill:${args} `; autoGrow(); syncStreaming(); return; }
       resetInputs(); void onSlashCommand?.({ command: cmd, args }); return;
     }
-    submitComposerWithMcpSlash({ prompt, concurrencyMode, confIn, thinkSel, mentionsArgs: { filesSet, foldersSet, skillsSet, mcpSet }, attachments, ctx, onSubmit });
+    submitComposerWithMcpSlash({ prompt, concurrencyMode, confIn, thinkSel, orchestrate: orchestrateEnabled, mentionsArgs: { filesSet, foldersSet, skillsSet, mcpSet }, attachments, ctx, onSubmit });
   };
 
   const onTextUpdate = () => { clearTimeout(blurTimer); autoGrow(); syncStreaming(); palette.refresh(); persistDraft(); };
-  thinkSel.addEventListener('change', persistDraft); confIn.addEventListener('input', persistDraft);
-  textarea.addEventListener('input', onTextUpdate); textarea.addEventListener('change', onTextUpdate);
-  textarea.addEventListener('scroll', syncBackdrop); textarea.addEventListener('keyup', syncStreaming);
+  thinkSel.addEventListener('change', () => {
+    if (ctx?.state) { ctx.state.thinkingLevel = thinkSel.value; saveLastModelSelection(ctx.state); }
+    const topThink = typeof document !== 'undefined' ? document.getElementById('topbar-thinking-select') : null;
+    if (topThink && !topThink.disabled) topThink.value = thinkSel.value;
+    onPersistPrefs?.({ thinkingLevel: thinkSel.value }); persistDraft();
+  });
+  confIn.addEventListener('input', persistDraft); textarea.addEventListener('input', onTextUpdate); textarea.addEventListener('change', onTextUpdate); textarea.addEventListener('scroll', syncBackdrop); textarea.addEventListener('keyup', syncStreaming);
   textarea.addEventListener('focus', () => clearTimeout(blurTimer)); textarea.addEventListener('click', () => palette.refresh());
   textarea.addEventListener('blur', () => { clearTimeout(blurTimer); blurTimer = setTimeout(() => { if (document.activeElement !== textarea) palette.hide(); }, 140); });
   textarea.addEventListener('keydown', (ev) => {
     if (palette.handleKeyDown(ev)) return;
-    const enterMode = ctx?.state?.settings?.composerSendKey === 'enter';
-    const isSend = enterMode ? (ev.key === 'Enter' && !ev.shiftKey) : ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter');
+    const isSend = ctx?.state?.settings?.composerSendKey === 'enter' ? (ev.key === 'Enter' && !ev.shiftKey) : ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter');
     if (isSend) { ev.preventDefault(); triggerSubmit(isStreamingRef?.current ? concCtrl.getMode() : undefined); }
   });
   form.addEventListener('submit', (ev) => { ev.preventDefault(); triggerSubmit(); });
-
   void ctx?.invokeIpc?.('customizations:getCatalog').then((cat) => { if (!disposed && cat && ctx?.state) { ctx.state.skills = cat.skills || []; ctx.state.mcpServers = cat.mcpServers || []; if (palette.isOpen()) palette.refresh(); } }).catch(() => {});
   if (isProj) void ctx?.invokeIpc?.('automation:list').then((list) => { if (!disposed && Array.isArray(list) && ctx?.state) ctx.state.automations = list; }).catch(() => {});
-
   form.append(topRow, chipRow, bottomRow);
   const savedDraft = loadHarnessDraft(draftKey);
   if (savedDraft) { textarea.value = savedDraft.prompt; thinkSel.value = savedDraft.thinkingLevel || 'auto'; confIn.value = savedDraft.confidencePct || ''; attachments = savedDraft.attachments || []; drawChips(); autoGrow(); }
   syncStreaming();
-  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, focus: () => textarea.focus(), dispose: () => { disposed = true; palette.hide(); } };
+  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, focus: () => textarea.focus(), dispose: () => { disposed = true; palette.hide(); } };
 }

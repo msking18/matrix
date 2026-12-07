@@ -14,7 +14,7 @@ import { openPromoteProjectModal } from '../components/workspace-modals.js';
 import { openFileViewerModal } from '../components/file-viewer-modal.js';
 import { formatApiError } from '../components/error-formatter.js';
 import { createHarnessTaskBar } from '../components/harness-task-bar.js';
-import { handleHarnessSlashCommand, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
+import { handleHarnessSlashCommand, persistThreadPrefs, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
 
 const mk = (tag, cls) => Object.assign(document.createElement(tag), cls ? { className: cls } : {});
 
@@ -160,7 +160,7 @@ export async function mountNodeHarnessView(container, ctx) {
       return;
     }
 
-    const payload = { mode, ...(mode === 'project' ? { nodeId: node.id } : { conversationId: conv.id }), ...(input.concurrencyMode ? { concurrencyMode: input.concurrencyMode } : {}), prompt: input.prompt, provider: curProvider, modelId: curModelId, thinkingLevel: input.thinkingLevel, confidencePct: input.confidencePct, skillNames: input.skillNames, filePaths: input.filePaths, folderPaths: input.folderPaths, mcpServerIds: input.mcpServerIds, attachments: input.attachments };
+    const payload = { mode, ...(mode === 'project' ? { nodeId: node.id } : { conversationId: conv.id }), ...(input.concurrencyMode ? { concurrencyMode: input.concurrencyMode } : {}), ...(input.orchestrate ? { orchestrate: true } : {}), prompt: input.prompt, provider: curProvider, modelId: curModelId, thinkingLevel: input.thinkingLevel, confidencePct: input.confidencePct, skillNames: input.skillNames, filePaths: input.filePaths, folderPaths: input.folderPaths, mcpServerIds: input.mcpServerIds, attachments: input.attachments };
     try {
       const res = await ctx.invokeIpc('orchestrator:startTurn', payload);
       if (disposed) return;
@@ -179,21 +179,22 @@ export async function mountNodeHarnessView(container, ctx) {
   if (isReadOnly) {
     footerEl = buildReadOnlyBanner({ node, ctx }).el;
   } else {
-    composer = buildHarnessComposer({ mode, draftKey: mode === 'project' ? `project:${node.id}` : `impromptu:${conv.id}`, ctx, isStreamingRef, onSubmit: handleSubmit, onAbort: handleAbort, onSlashCommand: handleSlashCommand });
-    const thInit = resolveModelThinking(ctx, curProvider, curModelId); composer.syncThinking(thInit.supportsThinking, thInit.thinkingLevel);
+    composer = buildHarnessComposer({ mode, draftKey: mode === 'project' ? `project:${node.id}` : `impromptu:${conv.id}`, ctx, isStreamingRef, onSubmit: handleSubmit, onAbort: handleAbort, onSlashCommand: handleSlashCommand, onPersistPrefs: (patch) => persistThreadPrefs(ctx, mode, node, conv, patch) });
+    const thBase = resolveModelThinking(ctx, curProvider, curModelId), initThink = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking);
+    composer.syncThinking(thBase.supportsThinking, initThink); composer.setOrchestrate?.(Boolean(mode === 'project' ? node.data?.orchestrateEnabled : conv.orchestrateEnabled));
     if (subagentRun) { subBridge = createSubAgentHarnessBridge({ ctx, initialRun: subagentRun, trail, header, drawer, composer, isDisposed: () => disposed }); for (const fp of subagentRun.editedFiles || []) drawer?.recordModifiedFile?.(fp, '', 'edit_file'); subBridge.startPolling(); }
     else if (mode === 'project' && node?.id) { nodeEventsEs = attachNodeContinuationStream({ nodeId: node.id, isDisposed: () => disposed, getActiveRunId: (k) => (k === 'es' ? activeEs : activeRunId), setActiveRun: (r, es) => { activeRunId = r; activeEs = es; isStreamingRef.current = true; }, trail, composer, curProvider, curModelId, ctx, drawer, onStop: stopStream }); }
     footerEl = composer.el;
   }
   if (ctx?.state) {
-    ctx.state.syncHarnessModel = (provider, modelId) => { curProvider = provider || curProvider; curModelId = modelId || curModelId; header.syncModel(curProvider, curModelId); const th = resolveModelThinking(ctx, curProvider, curModelId); composer?.syncThinking?.(th.supportsThinking, th.thinkingLevel); };
-    ctx.state.syncLlmSwitcher?.(curProvider, curModelId);
+    const initThink = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking);
+    ctx.state.syncHarnessModel = (provider, modelId) => { curProvider = provider || curProvider; curModelId = modelId || curModelId; header.syncModel(curProvider, curModelId); const th = resolveModelThinking(ctx, curProvider, curModelId); composer?.syncThinking?.(th.supportsThinking, ctx.state.thinkingLevel || th.thinkingLevel); };
+    ctx.state.syncLlmSwitcher?.(curProvider, curModelId, undefined, initThink);
   }
-  const liveInit = trail.renderTranscript(hydrateTranscriptFolders(transcript), initialRunId);
-  if (initialRunId && liveInit) attachLiveStream(initialRunId, liveInit);
-  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: (next) => { void drawer?.refreshTasks?.(next); } });
-  void taskBar.refresh();
+  const liveInit = trail.renderTranscript(hydrateTranscriptFolders(transcript), initialRunId); if (initialRunId && liveInit) attachLiveStream(initialRunId, liveInit);
+  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: (next) => { void drawer?.refreshTasks?.(next); } }); void taskBar.refresh();
   unsubTasks = subscribeHarnessTaskUpdates({ mode, workspaceId: ctx?.state?.workspaceId, nodeId: node?.id, conversationId: conv?.id, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), isDisposed: () => disposed, onTaskUpdated: ({ sameNode, event }) => { const live = Array.isArray(event?.payload?.tasks) ? event.payload.tasks : null; if (sameNode) { if (live) taskBar?.setTasks?.(live); else void taskBar?.refresh?.(); } void drawer?.refreshTasks?.(sameNode ? live : null); } });
   main.append(trailNav.el, browserPane.el); if (drawer) main.append(drawer.el);
-  shell.append(header.el, taskBar.el, main, footerEl); container.replaceChildren(shell); composer?.focus?.();
+  shell.append(header.el, taskBar.el, main, footerEl); container.replaceChildren(shell);
+  trailNav.scrollToBottom(false); trailNav.sync(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (!disposed) { trailNav.scrollToBottom(false); trailNav.sync(); } }); composer?.focus?.();
 }

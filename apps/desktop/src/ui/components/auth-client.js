@@ -49,7 +49,7 @@ export async function authedFetch(url, init = {}) {
 }
 
 /** Invokes a typed control-plane IPC channel with Bearer/cookie auth and optional `workspaceId`. */
-export async function authedInvokeIpc(channel, payload, workspaceId) {
+export async function authedInvokeIpc(channel, payload, workspaceId, opts) {
   const wsId = typeof workspaceId === 'string' ? workspaceId.trim() : '';
   const hasExplicitWs = payload && typeof payload === 'object' && typeof payload.workspaceId === 'string' && payload.workspaceId.trim().length > 0;
   const nextPayload = wsId && !hasExplicitWs
@@ -59,6 +59,7 @@ export async function authedInvokeIpc(channel, payload, workspaceId) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ channel, payload: nextPayload }),
+    ...(opts?.signal ? { signal: opts.signal } : {}),
   });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body || body.ok !== true) throw new Error(body?.error || `IPC call failed (${res.status})`);

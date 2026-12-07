@@ -41,6 +41,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_project_node ON usage_ledger(project_id, co
 CREATE INDEX IF NOT EXISTS idx_usage_model ON usage_ledger(model_id, date_month);
 CREATE INDEX IF NOT EXISTS idx_usage_project_model ON usage_ledger(project_id, model_id);
 CREATE INDEX IF NOT EXISTS idx_usage_project_ts ON usage_ledger(project_id, timestamp, id);
+CREATE INDEX IF NOT EXISTS idx_usage_provider_model ON usage_ledger(provider, model_id);
 
 CREATE TABLE IF NOT EXISTS discovered_models (
   id TEXT PRIMARY KEY, api_key_id TEXT REFERENCES api_keys(id),
@@ -64,7 +65,8 @@ CREATE TABLE IF NOT EXISTS conversation_nodes (
   isolated_workspace_path TEXT, vcs_branch_or_change_id TEXT, checkpoint_tree_hash TEXT,
   cognitive_handoff_md TEXT, memory_node_ids_json TEXT DEFAULT '[]',
   status TEXT DEFAULT 'IDLE', created_at TEXT NOT NULL, archived_at TEXT,
-  source TEXT NOT NULL DEFAULT 'matrix', external_id TEXT, read_only INTEGER NOT NULL DEFAULT 0
+  source TEXT NOT NULL DEFAULT 'matrix', external_id TEXT, read_only INTEGER NOT NULL DEFAULT 0,
+  active_thinking_level TEXT NOT NULL DEFAULT 'auto', orchestrate_enabled INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_project ON conversation_nodes(project_id, created_at, id);
 
@@ -90,6 +92,8 @@ CREATE TABLE IF NOT EXISTS provenance_spans (
 CREATE INDEX IF NOT EXISTS idx_prov_file ON provenance_spans(project_id, file_path, status);
 CREATE INDEX IF NOT EXISTS idx_prov_node ON provenance_spans(project_id, conversation_node_id);
 CREATE INDEX IF NOT EXISTS idx_prov_model ON provenance_spans(project_id, model_id);
+CREATE INDEX IF NOT EXISTS idx_prov_project_created ON provenance_spans(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_prov_turn ON provenance_spans(turn_id);
 `;
 
 /**

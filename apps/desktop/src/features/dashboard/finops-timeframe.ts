@@ -47,13 +47,17 @@ export interface FinOpsSpendPoint {
 export function buildFinOpsSpendSeries(
   usageRows: UsageLedgerRecord[],
   timeframe?: FinOpsTimeframe,
+  tzOffsetMinutes = 0,
 ): FinOpsSpendPoint[] {
   const hourly = timeframe === 'live' || timeframe === 'today';
   const liveCrossDay = timeframe === 'live';
   const buckets = new Map<string, { spendUsd: number; tokens: number }>();
+  const shiftMs = Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes * 60_000 : 0;
   for (const row of usageRows) {
-    const day = row.dateDay || row.timestamp?.slice(0, 10) || '1970-01-01';
-    const hour = row.timestamp?.slice(11, 13) || '00';
+    const parsedMs = row.timestamp ? Date.parse(row.timestamp) : NaN;
+    const shiftedIso = Number.isFinite(parsedMs) ? new Date(parsedMs - shiftMs).toISOString() : null;
+    const day = shiftedIso ? shiftedIso.slice(0, 10) : (row.dateDay || '1970-01-01');
+    const hour = shiftedIso ? shiftedIso.slice(11, 13) : (row.timestamp?.slice(11, 13) || '00');
     const key = liveCrossDay ? `${day}T${hour}:00` : hourly ? `${hour}:00` : day;
     const cur = buckets.get(key) ?? { spendUsd: 0, tokens: 0 };
     cur.spendUsd += Math.max(0, row.costUsd);
@@ -122,17 +126,23 @@ export function filterUsageAndSpansByTimeframe(
   usageRows: UsageLedgerRecord[],
   provenanceSpans: ProvenanceSpanRecord[],
   dateDay: string,
-  dateMonth: string,
+  _dateMonth: string,
   timeframe?: FinOpsTimeframe,
   nowIso?: string,
+  tzOffsetMinutes = 0,
 ): ScopedFinOpsInputs {
   if (!timeframe || timeframe === 'all') {
     return { usageRows, provenanceSpans };
   }
   if (timeframe === 'today') {
+    const shiftMs = Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes * 60_000 : 0;
+    const dayOf = (iso?: string, fallback?: string) => {
+      const ms = iso ? Date.parse(iso) : NaN;
+      return Number.isFinite(ms) ? new Date(ms - shiftMs).toISOString().slice(0, 10) : (fallback || '');
+    };
     return {
-      usageRows: usageRows.filter((row) => row.dateDay === dateDay),
-      provenanceSpans: provenanceSpans.filter((span) => span.createdAt.slice(0, 10) === dateDay),
+      usageRows: usageRows.filter((row) => dayOf(row.timestamp, row.dateDay) === dateDay),
+      provenanceSpans: provenanceSpans.filter((span) => dayOf(span.createdAt) === dateDay),
     };
   }
   const anchorMs = parseAnchorMs(dateDay, timeframe, nowIso);
@@ -149,13 +159,12 @@ export function filterUsageAndSpansByTimeframe(
       provenanceSpans: provenanceSpans.filter((span) => isWithinTrailingMs(span.createdAt, anchorMs, windowMs)),
     };
   }
-  const windowMs = 30 * MS_PER_DAY;
-  return {
-    usageRows: usageRows.filter(
-      (row) => isWithinTrailingMs(row.timestamp, anchorMs, windowMs) || row.dateMonth === dateMonth,
-    ),
-    provenanceSpans: provenanceSpans.filter(
-      (span) => isWithinTrailingMs(span.createdAt, anchorMs, windowMs) || span.createdAt.slice(0, 7) === dateMonth,
-    ),
-  };
+  if (timeframe === '30d') {
+    const windowMs = 30 * MS_PER_DAY;
+    return {
+      usageRows: usageRows.filter((row) => isWithinTrailingMs(row.timestamp, anchorMs, windowMs)),
+      provenanceSpans: provenanceSpans.filter((span) => isWithinTrailingMs(span.createdAt, anchorMs, windowMs)),
+    };
+  }
+  return { usageRows, provenanceSpans };
 }

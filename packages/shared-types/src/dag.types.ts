@@ -3,7 +3,7 @@
  * Cognitive Handoff Packet contracts (`docs/04` & `docs/05`).
  */
 
-import type { AgentRole, ProviderId } from './provider.types.ts';
+import type { AgentRole, ProviderId, ThinkingLevel } from './provider.types.ts';
 
 /** Origin source of a conversation DAG node. */
 export type ConversationSource = 'matrix' | 'antigravity' | 'codex' | 'claude-code' | 'generic';
@@ -78,6 +78,10 @@ export interface ConversationNodeRecord {
   externalId?: string | null;
   /** When `true`, blocks direct turns, rollbacks, and reverts until forked. */
   readOnly?: boolean;
+  /** Thinking level persisted for this conversation node. */
+  activeThinkingLevel?: ThinkingLevel;
+  /** Whether dedicated two-tier Orchestrator planning is enabled for this node. */
+  orchestrateEnabled?: boolean;
 }
 
 /** Directed edge linking two nodes in the Feature & Conversation DAG. */

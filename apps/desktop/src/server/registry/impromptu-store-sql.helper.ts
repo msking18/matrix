@@ -3,7 +3,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite';
-import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
+import type { ProviderId, ThinkingLevel } from '../../../../../packages/shared-types/src/index.ts';
 import type {
   ImpromptuConversationView, PersistedTurnView, TurnStreamEvent, TurnStreamEventType,
 } from '../../ipc/harness-contracts.ts';
@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS impromptu_conversations (
   total_input_tokens INTEGER NOT NULL DEFAULT 0, total_output_tokens INTEGER NOT NULL DEFAULT 0,
   total_input_cost_usd REAL NOT NULL DEFAULT 0, total_output_cost_usd REAL NOT NULL DEFAULT 0,
   archived_at TEXT, promoted_workspace_dir TEXT,
-  promoted_node_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  promoted_node_id TEXT, thinking_level TEXT NOT NULL DEFAULT 'auto', orchestrate_enabled INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS impromptu_turns (
   id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES impromptu_conversations(id) ON DELETE CASCADE,
@@ -47,6 +48,8 @@ const IMPROMPTU_COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['impromptu_conversations', 'total_output_cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['impromptu_conversations', 'working_dir', 'TEXT'],
   ['impromptu_conversations', 'approved_caps_json', "TEXT NOT NULL DEFAULT '[]'"],
+  ['impromptu_conversations', 'thinking_level', "TEXT NOT NULL DEFAULT 'auto'"],
+  ['impromptu_conversations', 'orchestrate_enabled', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -75,6 +78,8 @@ export const mapConv = (r: SqlRow): ImpromptuConversationView => ({
   approvedCapabilities: parseJson<string[]>(r.approved_caps_json, '[]'),
   promotedWorkspaceDir: (r.promoted_workspace_dir as string | null) ?? null,
   promotedNodeId: (r.promoted_node_id as string | null) ?? null,
+  thinkingLevel: (r.thinking_level as ThinkingLevel | null) ?? 'auto',
+  orchestrateEnabled: Boolean(r.orchestrate_enabled),
   createdAt: String(r.created_at), updatedAt: String(r.updated_at),
 });
 
