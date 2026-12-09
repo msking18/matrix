@@ -36,12 +36,12 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   bd.addEventListener('click', (ev) => { if (ev.target === bd) close(); });
   window.addEventListener('keydown', onKey);
 
-  const studioBtn = mk('button', 'btn btn-sm', 'Open Studio ⚡', { marginLeft: 'auto', marginRight: '8px' }, {
+  const studioBtn = mk('button', 'btn btn-sm', 'Open Studio', { marginLeft: 'auto', marginRight: '8px' }, {
     type: 'button',
     onclick: () => { close(); void ctx?.switchView?.('automations'); },
   });
   const head = mk('div', 'modal-head');
-  head.append(mk('h3', null, 'Run Automation / Macro ⚡', null, { id: 'automations-modal-title' }), studioBtn, closeBtn);
+  head.append(mk('h3', null, 'Run Automation / Macro', null, { id: 'automations-modal-title' }), studioBtn, closeBtn);
 
   const body = mk('div', 'modal-body');
   dlg.append(head, body);
@@ -59,15 +59,15 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
   const paintList = (items) => {
     listBox.replaceChildren();
     if (!items.length) {
-      listBox.appendChild(mk('div', 'muted mono', 'No automations configured yet. Click "Open Studio ⚡" to create one.', { fontSize: '11.5px' }));
+      listBox.appendChild(mk('div', 'muted mono', 'No automations configured yet. Click "Open Studio" to create one.', { fontSize: '11.5px' }));
       return;
     }
     for (const a of items) {
-      const card = mk('div', 'card', null, { ...col(6), padding: '10px', background: 'rgba(20, 18, 16, 0.84)', borderColor: 'var(--border-hairline)' });
+      const card = mk('div', 'card', null, { ...col(6), padding: '10px', background: 'var(--mx-panel)', borderColor: 'var(--mx-line-subtle)' });
       const top = mk('div', null, null, row(6, { justifyContent: 'space-between' }));
       const left = mk('div', null, null, row(6));
       const [bCls, bTxt] = KIND_BADGE[a.kind] || ['badge', a.kind || 'MACRO'];
-      left.append(mk('strong', null, a.title, { fontSize: '12.5px', color: 'var(--text-primary)' }), mk('span', bCls, bTxt));
+      left.append(mk('strong', null, a.title, { fontSize: '12.5px', color: 'var(--mx-ink-1)' }), mk('span', bCls, bTxt));
       top.append(left, mk('span', 'mono muted', `${a.runCount ?? 0} runs`, { fontSize: '10.5px' }));
 
       const runBtn = mk('button', 'btn btn-sm btn-primary', '▶ Run', null, { type: 'button' });
@@ -81,7 +81,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
           stopStatus();
           const parts = [];
           if (res?.reportSummary) {
-            const md = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
+            const md = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' });
             md.append(renderSafeMarkdown(res.reportSummary));
             parts.push(md);
           }
@@ -101,7 +101,7 @@ export function openAutomationsModal(ctx, targetNodeId, onMutated) {
 
       const foot = mk('div', null, null, row(8, { justifyContent: 'space-between' }));
       foot.append(mk('span', 'mono muted', a.kind === 'MACRO' ? 'macro' : `${a.provider || 'anthropic'}/${a.modelId || '-'}`, { fontSize: '10.5px' }), runBtn);
-      card.append(top, mk('div', 'secondary', a.description || 'Workspace automation', { fontSize: '11.5px' }), mk('div', 'mono', `$ ${a.commandOrPrompt}`, { fontSize: '11px', color: 'var(--text-primary)', wordBreak: 'break-word' }), foot);
+      card.append(top, mk('div', 'secondary', a.description || 'Workspace automation', { fontSize: '11.5px' }), mk('div', 'mono', `$ ${a.commandOrPrompt}`, { fontSize: '11px', color: 'var(--mx-ink-1)', wordBreak: 'break-word' }), foot);
       listBox.appendChild(card);
     }
   };

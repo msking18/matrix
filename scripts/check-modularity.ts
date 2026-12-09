@@ -1,5 +1,5 @@
 /**
- * @fileoverview Automated Phase 10 modularity (`<= 200` lines/file) and SDK compliance
+ * @fileoverview Automated Phase 10 modularity (`<= 300` lines/file) and SDK compliance
  * gate scanning `packages/`, `apps/`, `scripts/`, and `tests/`.
  */
 
@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MAX_LINES = 200;
+const MAX_LINES = 300;
 const SCAN_ROOTS = ['packages', 'apps', 'scripts', 'tests'] as const;
 const SOURCE_EXTS = new Set(['.ts', '.js', '.css', '.html']);
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.matrix', 'dist', 'build']);

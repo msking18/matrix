@@ -7,17 +7,21 @@ import { basename, join, resolve } from 'node:path';
 import { walkScopedWorkspaceFiles } from './workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
-const SOURCE_EXTS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.html', '.md',
-  '.json', '.py', '.rs', '.go', '.sql', '.yaml', '.yml', '.toml', '.sh', '.ps1',
+const BINARY_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.tiff',
+  '.woff', '.woff2', '.ttf', '.eot', '.otf',
+  '.zip', '.tar', '.gz', '.7z', '.rar', '.exe', '.dll', '.so', '.dylib', '.bin',
+  '.pdf', '.db', '.sqlite', '.sqlite3', '.db-wal', '.db-shm', '.mp3', '.mp4', '.wav', '.mov', '.avi',
 ]);
 
-/** Recursively scans up to `maxFiles` workspace source files, honoring folder inclusion/exclusion rules. */
+/** Recursively scans up to `maxFiles` workspace text/source files, honoring folder inclusion/exclusion rules. */
 export function scanWorkspaceFiles(rootDir: string, maxFiles: number, folders?: WorkspaceFolderConfig): string[] {
   const all = walkScopedWorkspaceFiles(rootDir, resolve(rootDir), folders, maxFiles * 3);
   return all.filter((rel) => {
-    const dot = rel.lastIndexOf('.');
-    return dot > 0 && SOURCE_EXTS.has(rel.slice(dot).toLowerCase());
+    const base = basename(rel);
+    const dot = base.lastIndexOf('.');
+    if (dot <= 0) return true;
+    return !BINARY_EXTS.has(base.slice(dot).toLowerCase());
   }).slice(0, maxFiles).sort();
 }
 

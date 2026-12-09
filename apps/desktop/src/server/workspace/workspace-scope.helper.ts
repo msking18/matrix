@@ -9,6 +9,12 @@ import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../
 import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const IMMUTABLE_IGNORED = new Set(['.git', 'node_modules', '.matrix']);
+const MATRIX_CUSTOMIZATION_RE = /^\.matrix\/(?:rules|skills|macros|automations|plugins)(?:\/|$)/i;
+const isImmutableIgnoredRel = (relPosix: string): boolean => {
+  const norm = normSeg(relPosix);
+  if (MATRIX_CUSTOMIZATION_RE.test(norm)) return false;
+  return norm.split('/').some((s) => IMMUTABLE_IGNORED.has(s));
+};
 const normSeg = (s: string): string => s.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 const segMatch = (relPath: string, folder: string): boolean => {
   const r = normSeg(relPath).toLowerCase(), f = normSeg(folder).toLowerCase();
@@ -72,7 +78,7 @@ function findExternalRoot(rawPath: string, folders?: WorkspaceFolderConfig): { r
 function checkFolderRules(relPosix: string, folders?: WorkspaceFolderConfig, allowRoot = false): void {
   const norm = normSeg(relPosix);
   if (norm && norm !== '.') {
-    if (norm.split('/').some((s) => IMMUTABLE_IGNORED.has(s))) throw new Error(`Access to ignored directory in "${relPosix}" is forbidden.`);
+    if (isImmutableIgnoredRel(norm)) throw new Error(`Access to ignored directory in "${relPosix}" is forbidden.`);
     for (const ex of folders?.excludedSubdirs ?? []) {
       if (segMatch(norm, ex)) throw new Error(`Path "${relPosix}" is excluded by workspace folder settings.`);
     }

@@ -67,6 +67,9 @@ export interface DesktopIpcDependencies {
     forkArena(
       input: DesktopIpcChannelMap['dag:forkArena']['req'],
     ): Promise<DesktopIpcChannelMap['dag:forkArena']['res']>;
+    promoteArenaWinner(
+      input: DesktopIpcChannelMap['dag:promoteArenaWinner']['req'],
+    ): Promise<DesktopIpcChannelMap['dag:promoteArenaWinner']['res']>;
   };
   /** Queries aggregated FinOps and Code Survival ROI dashboard metrics. */
   getFinOpsSummary(req: DesktopIpcChannelMap['dashboard:getFinOpsSummary']['req']): Promise<FinOpsDashboardPayload>;
@@ -136,6 +139,10 @@ export class DesktopIpcRouter {
       case 'dag:forkArena':
         return this.deps.dagController.forkArena(
           payload as DesktopIpcChannelMap['dag:forkArena']['req'],
+        );
+      case 'dag:promoteArenaWinner':
+        return this.deps.dagController.promoteArenaWinner(
+          payload as DesktopIpcChannelMap['dag:promoteArenaWinner']['req'],
         );
       case 'dashboard:getFinOpsSummary':
         return this.deps.getFinOpsSummary(

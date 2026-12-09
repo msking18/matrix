@@ -1,5 +1,8 @@
-/** @fileoverview Full-page node-based Automation Studio (`Builder` + `Templates & Inbox`). */
-import { mk } from '../components/dag-workbench-drawer.js';
+/** @fileoverview Full-page Automation Studio (`Builder`, `Runs inbox`, `Schedules`, `Templates`). */
+import { h } from '../components/dom.js';
+import { icon } from '../components/icon.js';
+import { mxButton, mxTabs } from '../components/mx-primitives.js';
+import { openMxConfirmDialog } from '../components/mx-overlays.js';
 import { renderSafeMarkdown } from '../components/markdown-renderer.js';
 import { loadAutomationModels, renderAutomationsInboxPane, startMacroRunningStatus } from '../components/automations-inbox-tab.js';
 import { renderStudioCanvas } from '../components/automation-studio-canvas.js';
@@ -15,23 +18,20 @@ const blankWorkflow = (scope = 'workspace') => ({
 
 /** Mounts the full-page Automation Studio into `container`. */
 export async function mountAutomationsStudioView(container, ctx) {
-  const root = mk('div', 'auto-studio');
-  const bar = mk('div', 'auto-studio-bar');
-  const grid = mk('div', 'auto-studio-grid');
-  const rail = mk('aside', 'auto-studio-rail');
-  const canvas = mk('section', 'auto-canvas');
-  const inspector = mk('aside', 'auto-inspector');
-  const inboxHost = mk('div', 'view-stack', null, { display: 'none', flex: '1 1 auto', overflowY: 'auto', minHeight: '0' });
-  grid.append(rail, canvas, inspector);
-  root.append(bar, grid, inboxHost);
-  container.replaceChildren(root);
+  const rail = h('aside', { className: 'mx-studio-rail' });
+  const canvas = h('section', { className: 'mx-studio-canvas' });
+  const inspector = h('aside', { className: 'mx-studio-inspector' });
+  const grid = h('div', { className: 'mx-studio-grid' }, rail, canvas, inspector);
+  const inboxHost = h('div', { className: 'mx-studio-inbox', hidden: true });
+  const bar = h('header', { className: 'mx-studio-bar' });
+  container.replaceChildren(h('div', { className: 'mx-studio' }, bar, grid, inboxHost));
 
   const state = {
     tab: 'builder', hasWorkspace: Boolean(ctx?.state?.workspaceDir), workflows: [], schedules: [], mcpServers: [], modelsByProv: new Map(),
     draft: blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'),
     scheduleDraft: { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' },
     selectedKey: '__trigger__', showYaml: false,
-    runHost: mk('div', 'view-stack', null, { display: 'none', gap: '6px', width: '100%', maxWidth: '860px', margin: '16px auto 0' }),
+    runHost: h('div', { hidden: true }),
   };
 
   const syncScheduleDraft = (wfId) => {
@@ -44,32 +44,40 @@ export async function mountAutomationsStudioView(container, ctx) {
   const loadWorkflowIntoDraft = (wf, keepRunHost = false) => {
     state.draft = cloneWf(wf);
     state.selectedKey = '__trigger__';
-    if (!keepRunHost) state.runHost.style.display = 'none';
+    if (!keepRunHost) state.runHost.hidden = true;
     syncScheduleDraft(wf.id);
   };
 
   const paintRail = () => {
-    const newBtn = mk('button', 'btn btn-sm btn-primary', '+ New Workflow', null, {
-      type: 'button',
-      onclick: () => {
+    const newBtn = mxButton({
+      label: 'New workflow',
+      iconName: 'add',
+      variant: 'primary',
+      size: 'sm',
+      onClick: () => {
         state.draft = blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global');
         syncScheduleDraft('');
         state.selectedKey = '__trigger__';
-        state.runHost.style.display = 'none';
+        state.runHost.hidden = true;
         paintAll();
       },
     });
-    rail.replaceChildren(newBtn, mk('span', 'field-label', `Workflows (${state.workflows.length})`, { marginTop: '4px', marginBottom: '0' }));
-    for (const wf of state.workflows) {
-      const hasSched = state.schedules.some((s) => s.workflowId === wf.id && s.enabled);
-      const item = mk('button', `auto-rail-item${state.draft.id === wf.id ? ' is-active' : ''}`, null, null, { type: 'button' });
-      item.onclick = () => { loadWorkflowIntoDraft(wf); paintAll(); };
-      item.append(
-        mk('strong', null, `${hasSched ? '⏰ ' : ''}${wf.name}`, { fontSize: '12px', color: 'var(--text-primary)' }),
-        mk('span', 'mono muted', `${wf.kind} · ${wf.steps?.length || 0} step(s)`, { fontSize: '10.5px' }),
-      );
-      rail.appendChild(item);
-    }
+    rail.replaceChildren(
+      newBtn,
+      h('span', { className: 'mx-field-label' }, `Workflows (${state.workflows.length})`),
+      ...state.workflows.map((wf) => {
+        const hasSched = state.schedules.some((s) => s.workflowId === wf.id && s.enabled);
+        return h('button', {
+          className: 'mx-studio-rail-item',
+          type: 'button',
+          'aria-current': state.draft.id === wf.id ? 'page' : undefined,
+          onClick: () => { loadWorkflowIntoDraft(wf); paintAll(); },
+        },
+          h('span', { className: 'mx-inline-actions' }, hasSched ? icon('clock', { size: 16 }) : null, h('strong', null, wf.name)),
+          h('span', { className: 'mx-meta-line' }, `${wf.kind} · ${wf.steps?.length || 0} step(s)`),
+        );
+      }),
+    );
   };
 
   const paintCanvas = () => renderStudioCanvas(canvas, state, {
@@ -82,7 +90,7 @@ export async function mountAutomationsStudioView(container, ctx) {
     onRerender: () => { paintCanvas(); paintInspector(); },
   });
 
-  const runInputIn = mk('input', 'input mono', null, { width: '175px', padding: '4px 8px', fontSize: '11.5px' }, { placeholder: 'Optional {{input}}...' });
+  const runInputIn = h('input', { className: 'mx-input mx-mono', type: 'text', placeholder: 'Optional {{input}}...' });
   const paintAll = () => { runInputIn.placeholder = state.draft.inputPrompt || 'Optional {{input}}...'; paintRail(); paintCanvas(); paintInspector(); };
 
   const reloadData = async (preserveId, keepRunHost = false) => {
@@ -130,7 +138,7 @@ export async function mountAutomationsStudioView(container, ctx) {
   };
 
   const runCurrent = async (btn) => {
-    btn.disabled = true; btn.textContent = 'Running…';
+    btn.disabled = true; btn.textContent = 'Running...';
     const stopStatus = startMacroRunningStatus(state.runHost, state.draft.name || 'Workflow');
     state.runHost.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     try {
@@ -138,59 +146,73 @@ export async function mountAutomationsStudioView(container, ctx) {
       if (!saved) return;
       const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, input: runInputIn.value.trim() || undefined, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
       stopStatus();
-      const outWrap = mk('div', 'view-stack', null, { maxHeight: '480px', overflowY: 'auto', gap: '8px', padding: '12px 14px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid rgba(247, 244, 239, 0.1)' });
       const stepsOut = Array.isArray(res?.stepResults) && res.stepResults.length ? res.stepResults : null;
-      if (stepsOut) {
-        for (const s of stepsOut) {
-          const blk = mk('div', 'mem-md-body', null, { paddingBottom: '8px', borderBottom: '1px solid rgba(247, 244, 239, 0.08)' });
-          blk.append(mk('div', 'mono muted', `[${s.stepId}:${s.status}] · $${Number(s.costUsd ?? 0).toFixed(4)} · ${s.tokens ?? 0} tok`, { fontSize: '10.5px', marginBottom: '4px', color: 'var(--accent-primary-bright)' }), renderSafeMarkdown(s.output || '(no output)'));
-          outWrap.appendChild(blk);
-        }
-      } else outWrap.appendChild(renderSafeMarkdown(res?.summary || `Status: ${res?.status || 'COMPLETED'}`));
-      state.runHost.replaceChildren(outWrap, mk('div', 'mono muted', `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0} · ${res?.durationMs ?? 0}ms`, { fontSize: '11px' }));
-      state.runHost.style.display = 'flex';
+      const outWrap = h('div', { className: 'mx-studio-run-out' },
+        stepsOut ? stepsOut.map((s) => h('div', { className: 'mx-mem-md-body' },
+          h('div', { className: 'mx-meta-line mx-tabular' }, `[${s.stepId}:${s.status}] · $${Number(s.costUsd ?? 0).toFixed(4)} · ${s.tokens ?? 0} tok`),
+          renderSafeMarkdown(s.output || '(no output)'),
+        )) : renderSafeMarkdown(res?.summary || `Status: ${res?.status || 'COMPLETED'}`),
+        h('div', { className: 'mx-meta-line mx-tabular' }, `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0} · ${res?.durationMs ?? 0}ms`),
+      );
+      state.runHost.replaceChildren(outWrap);
+      state.runHost.hidden = false;
       ctx?.refreshTopTelemetry?.();
     } catch (err) {
       ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
     } finally {
       stopStatus();
-      if (btn.isConnected) { btn.disabled = false; btn.textContent = '▶ Test Run'; }
+      if (btn.isConnected) { btn.disabled = false; btn.replaceChildren(icon('play', { size: 16 }), 'Test run'); }
     }
   };
 
-  // Top Bar
-  const tabBuilder = mk('button', 'btn btn-sm btn-primary', 'Node Builder', null, { type: 'button' });
-  const tabInbox = mk('button', 'btn btn-sm', 'Templates & Inbox', null, { type: 'button' });
   const setTab = (t) => {
     state.tab = t;
     const isB = t === 'builder';
-    tabBuilder.className = `btn btn-sm${isB ? ' btn-primary' : ''}`;
-    tabInbox.className = `btn btn-sm${!isB ? ' btn-primary' : ''}`;
-    grid.style.display = isB ? 'grid' : 'none';
-    inboxHost.style.display = isB ? 'none' : 'flex';
-    if (!isB) void renderAutomationsInboxPane(inboxHost, ctx, () => reloadData());
+    grid.hidden = !isB;
+    inboxHost.hidden = isB;
+    if (!isB) void renderAutomationsInboxPane(inboxHost, ctx, () => reloadData(), t);
   };
-  tabBuilder.onclick = () => setTab('builder');
-  tabInbox.onclick = () => setTab('inbox');
 
-  const yamlBtn = mk('button', 'btn btn-sm', 'YAML', null, { type: 'button', onclick: () => { state.showYaml = !state.showYaml; yamlBtn.classList.toggle('btn-primary', state.showYaml); paintInspector(); } });
-  const saveBtn = mk('button', 'btn btn-sm btn-primary', 'Save Workflow', null, { type: 'button', onclick: () => void saveCurrent().catch((e) => ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error')) });
-  const testBtn = mk('button', 'btn btn-sm', '▶ Test Run', null, { type: 'button', onclick: () => void runCurrent(testBtn) });
-  const delBtn = mk('button', 'btn btn-sm btn-danger', 'Delete', null, {
-    type: 'button',
-    onclick: async () => {
-      if (!state.draft.id) return;
-      await ctx.invokeIpc('automation:delete', { automationId: state.draft.id });
-      if (state.scheduleDraft.id) await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: state.scheduleDraft.id });
-      ctx?.showToast?.(`Deleted "${state.draft.name}"`); state.draft = blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'); await reloadData();
-    },
-  });
+  const testBtn = mxButton({ label: 'Test run', iconName: 'play', size: 'sm', onClick: () => { void runCurrent(testBtn); } });
+  const yamlBtn = mxButton({ label: 'YAML', size: 'sm', onClick: () => { state.showYaml = !state.showYaml; yamlBtn.setAttribute('aria-pressed', String(state.showYaml)); paintInspector(); } });
 
-  const leftBar = mk('div', 'auto-studio-tabs');
-  leftBar.append(mk('strong', null, 'Automation Studio ⚡', { fontSize: '14px', marginRight: '8px' }), tabBuilder, tabInbox);
-  const rightBar = mk('div', 'auto-studio-actions');
-  rightBar.append(runInputIn, yamlBtn, saveBtn, testBtn, delBtn);
-  bar.append(leftBar, rightBar);
+  bar.append(
+    h('div', { className: 'mx-tool-meta' },
+      h('h1', { className: 'mx-title' }, 'Automations'),
+      mxTabs({
+        value: 'builder',
+        items: [['builder', 'Builder'], ['inbox', 'Runs inbox'], ['schedules', 'Schedules'], ['templates', 'Templates']],
+        onChange: setTab,
+      }),
+    ),
+    h('div', { className: 'mx-tool-actions' },
+      runInputIn,
+      yamlBtn,
+      mxButton({ label: 'Save', variant: 'primary', size: 'sm', onClick: () => void saveCurrent().catch((e) => ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error')) }),
+      testBtn,
+      mxButton({
+        label: 'Delete',
+        variant: 'danger',
+        size: 'sm',
+        onClick: () => {
+          if (!state.draft.id) return;
+          openMxConfirmDialog({
+            title: 'Delete workflow',
+            message: `Delete "${state.draft.name}" and any attached schedule?`,
+            confirmLabel: 'Delete',
+            destructive: true,
+            onConfirm: async () => {
+              await ctx.invokeIpc('automation:delete', { automationId: state.draft.id });
+              if (state.scheduleDraft.id) await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: state.scheduleDraft.id });
+              ctx?.showToast?.(`Deleted "${state.draft.name}"`);
+              state.draft = blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global');
+              await reloadData();
+            },
+          });
+        },
+      }),
+    ),
+  );
 
   await reloadData();
 }

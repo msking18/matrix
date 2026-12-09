@@ -150,7 +150,7 @@ export class DagActionsController {
         id: `node_${globalThis.crypto.randomUUID()}`, projectId: params.projectId,
         parentNodeId: params.parentNodeId, nodeType: 'ARENA_FORK', title: `Arena #${index + 1}: ${contender.modelId}`,
         role, activeProvider: contender.provider, activeModelId: contender.modelId, activeApiKeyId: contender.apiKeyId ?? null,
-        isolatedWorkspacePath: `.matrix/worktrees/arena-${params.parentNodeId}-${index}-${sanitizeModelSlug(contender.modelId)}`,
+        isolatedWorkspacePath: null,
         memoryNodeIds: [], status: 'IDLE', createdAt: now,
       };
       const edge = makeEdge(params.projectId, params.parentNodeId, node.id, 'ARENA_FORK', { arenaIndex: index, modelId: contender.modelId }, now);

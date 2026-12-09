@@ -59,17 +59,22 @@ export function createFinOpsSummaryHandler(
       : {};
     let projectUsageGroups;
     let usageRows = activeUsageRows;
+    let provenanceSpans = runtime.hasWorkspace ? runtime.provRepo.listProjectSpans(runtime.projectId) : [];
     let impromptuUsageRows: ReturnType<typeof globalRegistry.impromptu.listUsage> = [];
     if (effectiveScope === 'all') {
       const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace && r.projectId !== runtime.projectId).map((r) => ({
-        projectId: r.projectId, workspaceDir: r.workspaceDir, usageRows: r.usageRepo.listUsageByProject(r.projectId, sinceIso),
+        projectId: r.projectId,
+        workspaceDir: r.workspaceDir,
+        usageRows: r.usageRepo.listUsageByProject(r.projectId, sinceIso),
+        provenanceSpans: r.provRepo.listProjectSpans(r.projectId),
       }));
       projectUsageGroups = collectRegisteredProjectUsage(
-        runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows } : null,
+        runtime.hasWorkspace ? { projectId: runtime.projectId, workspaceDir: runtime.workspaceDir, usageRows: activeUsageRows, provenanceSpans } : null,
         globalRegistry.listWorkspaces(true).active,
         openWsList,
       );
       usageRows = projectUsageGroups.flatMap((g) => g.usageRows);
+      provenanceSpans = projectUsageGroups.flatMap((g) => g.provenanceSpans ?? []);
       impromptuUsageRows = globalRegistry.impromptu.listUsage(sinceIso);
     }
     const weekCutoff = Date.now() - 7 * 86_400_000;
@@ -83,7 +88,7 @@ export function createFinOpsSummaryHandler(
     const summary = buildFinOpsDashboardViewModel({
       keys: globalRegistry.vault.keysRepo.listKeys(),
       usageRows,
-      provenanceSpans: runtime.hasWorkspace ? runtime.provRepo.listProjectSpans(runtime.projectId) : [],
+      provenanceSpans,
       dateDay, dateMonth, timeframe, tzOffsetMinutes,
       impromptuUsageRows,
       ...(projectUsageGroups ? { projectUsageGroups } : {}),

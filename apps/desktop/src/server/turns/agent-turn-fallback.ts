@@ -6,6 +6,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { ChatMessage, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { HarnessAttachmentInput, PersistedTurnView, StartTurnInput, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
+import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import type { McpRegistryService, McpServerCatalogItem } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import { resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
@@ -34,6 +35,7 @@ const MAX_INJECT_FILE_BYTES = 24 * 1024;
 /** Optional workspace/catalog references used to hydrate `@file`, `@skill`, and `@mcp` mentions. */
 export interface MessageContextDeps {
   workspaceDir?: string; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; mcpRegistry?: McpToolRegistryLike; toolsEnabled?: boolean;
+  includeBuiltinMemory?: boolean;
   confidenceGate?: { enabled: boolean; thresholdPct: number };
   workspaceSettings?: { disabledRules?: string[]; disabledSkills?: string[]; disabledMcpServers?: string[]; disabledMcpTools?: string[]; folders?: WorkspaceFolderConfig } | null;
   maxHistoryChars?: number;
@@ -96,14 +98,19 @@ function formatRulesContext(rules: ReturnType<CustomizationsScanner['scanRules']
 /** Builds system rules, hydrated `@file`/`@skill`/`@mcp` context, and bounded conversation history. */
 export function buildAgentMessages(input: StartTurnInput, history: PersistedTurnView[], deps?: CustomizationsScanner | MessageContextDeps): ChatMessage[] {
   const ctx: MessageContextDeps = deps && 'scanRules' in deps ? { scanner: deps } : (deps ?? {});
+  const includeBuiltinMemory = ctx.includeBuiltinMemory !== false;
   const rawRules = ctx.scanner?.scanRules() ?? [];
   const disabledRules = new Set(ctx.workspaceSettings?.disabledRules ?? []);
   const filteredRules = ((input.mode === 'impromptu' || !ctx.workspaceDir) ? rawRules.filter((r) => r.scope !== 'WORKSPACE') : rawRules)
     .filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
-  const rules = formatRulesContext(filteredRules, ctx.maxRulesChars);
   const partitioned = input.mode === 'project'
     ? partitionFileAndFolderPaths(ctx.workspaceDir, input.filePaths, input.folderPaths, ctx.workspaceSettings?.folders)
     : { files: input.filePaths ?? [], folders: input.folderPaths ?? [] };
+  const rules = formatScopedRulesContext(filteredRules, {
+    mode: input.mode,
+    activePaths: [...partitioned.files, ...partitioned.folders],
+    maxChars: ctx.maxRulesChars ?? 12000,
+  });
   const filesCtx = input.mode === 'project' ? hydrateMentionedFiles(ctx.workspaceDir, partitioned.files, ctx.workspaceSettings?.folders) : '';
   const foldersCtx = input.mode === 'project'
     ? hydrateMentionedFolders(ctx.workspaceDir ?? '', partitioned.folders, ctx.workspaceSettings?.folders, ctx.maxFolderContextChars !== undefined ? { maxTotalChars: ctx.maxFolderContextChars } : undefined).join('\n\n')
@@ -112,22 +119,25 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   const mcpCtx = hydrateMentionedMcp(ctx, input.mcpServerIds);
   const mcpInstr = formatActiveMcpInstructions(ctx.mcpRegistry, ctx.workspaceSettings, input.mcpServerIds);
   const gatePrompt = ctx.confidenceGate?.enabled
-    ? `Step 0 Confidence Gate (${ctx.confidenceGate.thresholdPct}%): Before invoking any mutating, shell, or sub-agent tool on an ambiguous or multi-approach request, assess your confidence (0-100%). If confidence < ${ctx.confidenceGate.thresholdPct}% or multiple valid architectural approaches exist, DO NOT call mutating tools; reply immediately starting with "CLARIFICATION_REQUIRED:" followed by concise numbered questions/options.`
+    ? 'Clarify Before Editing: Before invoking any mutating, shell, or sub-agent tool on a request that is genuinely ambiguous or has material architectural trade-offs, DO NOT call mutating tools; reply immediately starting with "CLARIFICATION_REQUIRED:" followed by concise numbered questions/options.'
     : '';
   const projectToolGuide = [
     'Tools: inspect with read_file, list_files, search_files; mutate with edit_file (targeted unique-match patch), multi_edit (atomic multi-hunk patch), write_file (new files or full rewrites), move_file, and delete_file (all capture fail-closed pre-edit snapshots).',
     'Edit best practices: read existing files before modifying; prefer edit_file or multi_edit over write_file for targeted edits, and use move_file/delete_file instead of shell mv/rm.',
     'Shell & background tasks: run_shell executes commands via the Tier-4 AST sandbox; use start_background_command, check_background_task, and kill_background_task for long-running processes.',
-    'Capabilities, MCP & memory: list_capabilities inspects tools, skills, and MCP servers; inspect_mcp_tool inspects a pinned MCP tool schema, call_mcp_tool executes an enabled MCP tool, and read_mcp_resource reads an MCP resource URI; load_skill loads a SKILL.md guide; inspect_attachment inspects attached files/images; use search_memory, get_file_memories, check_dead_ends, save_project_memory, and record_dead_end for persistent architectural memory.',
+    `Capabilities & MCP: list_capabilities inspects tools, skills, and MCP servers; inspect_mcp_tool inspects a pinned MCP tool schema, call_mcp_tool executes an enabled MCP tool, and read_mcp_resource reads an MCP resource URI; load_skill loads a SKILL.md guide; inspect_attachment inspects attached files/images.${includeBuiltinMemory ? ' Use search_memory, get_file_memories, check_dead_ends, save_project_memory, and record_dead_end for persistent architectural memory.' : ''}`,
     'Sub-agents: spawn_subagent delegates bounded child tasks (synchronous by default: returns FINAL status & editedFiles; pass background: true for async; sub-agents automatically send completion confirmations back); manage them with check_subagent, cancel_subagent, and revert_subagent. Never fabricate tool outputs; invoke tools directly.',
   ].join('\n');
+  const impromptuToolList = includeBuiltinMemory
+    ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks'
+    : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks';
   const sys = [
     `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}.`,
     input.mode === 'project'
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
         : projectToolGuide)
-      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: ${impromptuToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
     ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
     gatePrompt,
     rules ? `Rules:\n${rules}` : '',

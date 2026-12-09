@@ -11,12 +11,16 @@ import {
 } from '../../../../../packages/memory-bridge/src/index.ts';
 import { buildReactFlowGraph } from '../../features/dag/dag-node-builders.ts';
 import type { DesktopIpcDependencies } from '../../main/ipc-router.ts';
+import type { AgentTurnRunner } from '../turns/agent-turn-runner.ts';
+import type { ChatWorktreeService } from './chat-worktree-service.ts';
+import { promoteArenaWinnerWithMerge, provisionAndRunArena } from './fork-arena.helper.ts';
 import type { WorkspaceRuntime } from './workspace-runtime.ts';
 
 /** Builds the DAG controller bound to the active/pooled runtime resolver. */
 export function createBootstrapDagController(
   resolveRuntime: (workspaceId?: string) => WorkspaceRuntime,
   agMemoryDataDir?: string,
+  extra?: { worktreeService?: ChatWorktreeService; turnRunner?: AgentTurnRunner },
 ): DesktopIpcDependencies['dagController'] {
   return {
     getGraph: async (filter, workspaceId) => {
@@ -93,7 +97,26 @@ export function createBootstrapDagController(
           targetNodeId,
         });
       }
-      return { forkedNodeIds: res.forkedNodeIds };
+      return provisionAndRunArena({
+        rt,
+        parentNodeId: req.parentNodeId,
+        forkedNodeIds: res.forkedNodeIds,
+        contenders: req.contenders,
+        prompt: req.prompt,
+        workspaceId: req.workspaceId,
+        worktreeService: extra?.worktreeService,
+        turnRunner: extra?.turnRunner,
+      });
+    },
+
+    promoteArenaWinner: async (req) => {
+      const rt = resolveRuntime(req.workspaceId);
+      return promoteArenaWinnerWithMerge({
+        rt,
+        winnerNodeId: req.winnerNodeId,
+        loserNodeIds: req.loserNodeIds,
+        worktreeService: extra?.worktreeService,
+      });
     },
   };
 }

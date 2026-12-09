@@ -1,17 +1,12 @@
 /** @fileoverview Data-driven, non-clipping SVG FinOps sparkline and spend/token velocity chart. */
+import { h } from './dom.js';
+import { mxEmptyState } from './mx-primitives.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs, kids = []) => {
   const n = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
   for (const c of kids) n.appendChild(c);
-  return n;
-};
-const el = (tag, cls, text, styles) => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text != null) n.textContent = String(text);
-  if (styles) Object.assign(n.style, styles);
   return n;
 };
 const fmtUsd = (n) => (n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(4)}`);
@@ -32,23 +27,22 @@ const fmtTokTick = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$
 
 /** Builds a padded, non-clipping spend sparkline driven by real `spendSeries` points. */
 export function buildSpendSparkline(series) {
-  const wrap = el('div', 'finops-spark-wrap');
   const pts = Array.isArray(series) ? series : [];
   const [W, H, px, py] = [320, 42, 8, 6];
   const innerW = W - px * 2, innerH = H - py * 2;
   const gradId = `finops-sp-${Math.random().toString(36).slice(2, 7)}`;
   const grad = svgEl('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' }, [
-    svgEl('stop', { offset: '0%', 'stop-color': '#F59E0B', 'stop-opacity': '0.32' }),
-    svgEl('stop', { offset: '100%', 'stop-color': '#F59E0B', 'stop-opacity': '0' }),
+    svgEl('stop', { offset: '0%', 'stop-color': 'var(--mx-ink-1)', 'stop-opacity': '0.22' }),
+    svgEl('stop', { offset: '100%', 'stop-color': 'var(--mx-ink-1)', 'stop-opacity': '0' }),
   ]);
 
   if (!pts.length) {
     const baseY = H - py;
-    const svg = svgEl('svg', { class: 'finops-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet' }, [
-      svgEl('line', { x1: px, y1: baseY, x2: W - px, y2: baseY, stroke: 'rgba(245,158,11,0.35)', 'stroke-width': '1.5', 'stroke-dasharray': '3 3' }),
-    ]);
-    wrap.appendChild(svg);
-    return wrap;
+    return h('div', { className: 'mx-usage-chart-wrap' },
+      svgEl('svg', { class: 'mx-usage-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet' }, [
+        svgEl('line', { x1: px, y1: baseY, x2: W - px, y2: baseY, stroke: 'var(--mx-line)', 'stroke-width': '1.5', 'stroke-dasharray': '3 3' }),
+      ]),
+    );
   }
 
   const maxV = Math.max(0.0001, ...pts.map((p) => Number(p.spendUsd || 0)));
@@ -64,28 +58,26 @@ export function buildSpendSparkline(series) {
   const last = coords[coords.length - 1];
   const kids = [svgEl('defs', {}, [grad])];
   if (areaD) kids.push(svgEl('path', { d: areaD, fill: `url(#${gradId})` }));
-  if (coords.length > 1) kids.push(svgEl('path', { d: lineD, fill: 'none', stroke: '#F59E0B', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-  kids.push(svgEl('circle', { cx: last[0], cy: last[1], r: '3', fill: '#F59E0B', stroke: '#140D02', 'stroke-width': '1' }));
-  wrap.appendChild(svgEl('svg', { class: 'finops-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet' }, kids));
-  return wrap;
+  if (coords.length > 1) kids.push(svgEl('path', { d: lineD, fill: 'none', stroke: 'var(--mx-ink-1)', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  kids.push(svgEl('circle', { cx: last[0], cy: last[1], r: '3', fill: 'var(--mx-ink-1)', stroke: 'var(--mx-canvas)', 'stroke-width': '1' }));
+  return h('div', { className: 'mx-usage-chart-wrap' },
+    svgEl('svg', { class: 'mx-usage-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet' }, kids),
+  );
 }
 
 /** Builds a full-width padded FinOps Spend & Token Velocity SVG chart that never clips axes or markers. */
 export function buildSpendVelocityChart(series, timeframe) {
   const pts = Array.isArray(series) ? series : [];
-  const card = el('div', 'card');
-  const head = el('div', 'card-header');
   const totalUsd = pts.reduce((a, p) => a + Number(p.spendUsd || 0), 0);
   const totalTok = pts.reduce((a, p) => a + Number(p.tokens || 0), 0);
-  head.append(
-    el('h3', 'card-title', 'Spend & Token Velocity Telemetry'),
-    el('span', 'badge badge-gold mono', `${pts.length} bucket(s) · ${fmtUsd(totalUsd)} · ${totalTok.toLocaleString()} tok · ${String(timeframe || 'live').toUpperCase()}`),
+
+  const head = h('div', { className: 'mx-tool-head' },
+    h('h3', { className: 'mx-sec-title' }, 'Spend & Token Velocity'),
+    h('span', { className: 'mx-tag' }, `${pts.length} bucket(s) · ${fmtUsd(totalUsd)} · ${totalTok.toLocaleString()} tok · ${String(timeframe || 'live').toUpperCase()}`),
   );
-  card.appendChild(head);
 
   if (!pts.length) {
-    card.appendChild(el('div', 'empty-state', 'No spend telemetry recorded in the selected timeframe.'));
-    return card;
+    return h('section', { className: 'mx-tool-card' }, head, mxEmptyState({ title: 'No spend telemetry', description: 'No spend telemetry recorded in the selected timeframe.' }));
   }
 
   const [W, H, mL, mR, mT, mB, steps] = [680, 200, 68, 56, 26, 32, 4];
@@ -97,22 +89,22 @@ export function buildSpendVelocityChart(series, timeframe) {
   const kids = [
     svgEl('defs', {}, [
       svgEl('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' }, [
-        svgEl('stop', { offset: '0%', 'stop-color': '#F59E0B', 'stop-opacity': '0.30' }),
-        svgEl('stop', { offset: '100%', 'stop-color': '#F59E0B', 'stop-opacity': '0.02' }),
+        svgEl('stop', { offset: '0%', 'stop-color': 'var(--mx-ink-1)', 'stop-opacity': '0.2' }),
+        svgEl('stop', { offset: '100%', 'stop-color': 'var(--mx-ink-1)', 'stop-opacity': '0.02' }),
       ]),
     ]),
-    svgEl('circle', { cx: mL + 4, cy: 12, r: '3.5', fill: '#F59E0B' }),
-    Object.assign(svgEl('text', { x: mL + 12, y: 15, fill: '#B5ADA2', 'font-size': '10', 'font-family': 'var(--font-mono)' }), { textContent: 'Spend (USD)' }),
-    svgEl('rect', { x: mL + 92, y: 8, width: '9', height: '8', rx: '1.5', fill: 'rgba(56, 189, 248, 0.35)', stroke: 'rgba(56, 189, 248, 0.65)', 'stroke-width': '0.8' }),
-    Object.assign(svgEl('text', { x: mL + 106, y: 15, fill: '#7DD3FC', 'font-size': '10', 'font-family': 'var(--font-mono)' }), { textContent: 'Tokens' }),
+    svgEl('circle', { cx: mL + 4, cy: 12, r: '3.5', fill: 'var(--mx-ink-1)' }),
+    Object.assign(svgEl('text', { x: mL + 12, y: 15, fill: 'var(--mx-ink-2)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)' }), { textContent: 'Spend (USD)' }),
+    svgEl('rect', { x: mL + 92, y: 8, width: '9', height: '8', rx: '1.5', fill: 'var(--mx-prov-gemini)', 'fill-opacity': '0.35', stroke: 'var(--mx-prov-gemini)', 'stroke-width': '0.8' }),
+    Object.assign(svgEl('text', { x: mL + 106, y: 15, fill: 'var(--mx-prov-gemini)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)' }), { textContent: 'Tokens' }),
   ];
 
   for (let step = 0; step <= steps; step += 1) {
     const ratio = step / steps;
     const y = mT + pH - ratio * pH;
-    kids.push(svgEl('line', { x1: mL, y1: y.toFixed(1), x2: W - mR, y2: y.toFixed(1), stroke: 'rgba(247,244,239,0.08)', 'stroke-width': '1' }));
-    kids.push(Object.assign(svgEl('text', { x: mL - 8, y: (y + 3.5).toFixed(1), fill: '#B5ADA2', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': 'end' }), { textContent: fmtUsdTick(maxUsd * ratio, maxUsd) }));
-    kids.push(Object.assign(svgEl('text', { x: W - mR + 8, y: (y + 3.5).toFixed(1), fill: '#38BDF8', opacity: '0.85', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': 'start' }), { textContent: fmtTokTick(maxTok * ratio) }));
+    kids.push(svgEl('line', { x1: mL, y1: y.toFixed(1), x2: W - mR, y2: y.toFixed(1), stroke: 'var(--mx-line-subtle)', 'stroke-width': '1' }));
+    kids.push(Object.assign(svgEl('text', { x: mL - 8, y: (y + 3.5).toFixed(1), fill: 'var(--mx-ink-3)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)', 'text-anchor': 'end' }), { textContent: fmtUsdTick(maxUsd * ratio, maxUsd) }));
+    kids.push(Object.assign(svgEl('text', { x: W - mR + 8, y: (y + 3.5).toFixed(1), fill: 'var(--mx-prov-gemini)', opacity: '0.85', 'font-size': '10', 'font-family': 'var(--mx-font-mono)', 'text-anchor': 'start' }), { textContent: fmtTokTick(maxTok * ratio) }));
   }
 
   const barW = Math.max(2, Math.min(28, (pW / Math.max(1, pts.length)) * 0.55));
@@ -132,7 +124,7 @@ export function buildSpendVelocityChart(series, timeframe) {
     kids.push(svgEl('rect', {
       x: (c.x - barW / 2).toFixed(1), y: (mT + pH - c.barH).toFixed(1),
       width: barW.toFixed(1), height: c.barH.toFixed(1),
-      rx: '2', fill: 'rgba(56, 189, 248, 0.22)', stroke: 'rgba(56, 189, 248, 0.45)', 'stroke-width': '0.7',
+      rx: '2', fill: 'var(--mx-prov-gemini)', 'fill-opacity': '0.24', stroke: 'var(--mx-prov-gemini)', 'stroke-width': '0.7',
     }, [tip]));
   }
 
@@ -141,33 +133,51 @@ export function buildSpendVelocityChart(series, timeframe) {
     const areaD = `${lineD} L${coords[coords.length - 1].x.toFixed(1)},${mT + pH} L${coords[0].x.toFixed(1)},${mT + pH} Z`;
     kids.push(
       svgEl('path', { d: areaD, fill: `url(#${gradId})` }),
-      svgEl('path', { d: lineD, fill: 'none', stroke: '#F59E0B', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svgEl('path', { d: lineD, fill: 'none', stroke: 'var(--mx-ink-1)', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
     );
   }
 
   const maxLblLen = Math.max(5, ...coords.map((c) => String(c.p.label || '').length));
-  const estLabelW = Math.max(46, maxLblLen * 6.4), minGap = estLabelW + 14;
-  const labelStep = Math.max(1, Math.ceil((coords.length * minGap) / Math.max(1, spanW)));
-  const tickSet = new Set();
-  let lastTickX = -Infinity;
-  for (let i = 0; i < coords.length; i += labelStep) { tickSet.add(i); lastTickX = coords[i].x; }
-  if (coords.length > 1 && !tickSet.has(coords.length - 1)) {
-    const lastIdx = coords.length - 1;
-    if (coords[lastIdx].x - lastTickX >= minGap) tickSet.add(lastIdx);
-    else if (tickSet.size > 1) { tickSet.delete([...tickSet].pop()); tickSet.add(lastIdx); }
+  const estLabelW = Math.max(52, maxLblLen * 7.6), pad = 16;
+  const labelBounds = (i) => {
+    const c = coords[i];
+    const anchor = i === 0 && c.x - estLabelW / 2 < mL ? 'start' : i === coords.length - 1 && c.x + estLabelW / 2 > W - mR ? 'end' : 'middle';
+    const lx = anchor === 'start' ? Math.max(mL, c.x - 4) : anchor === 'end' ? Math.min(W - mR, c.x + 4) : c.x;
+    const left = anchor === 'start' ? lx : anchor === 'end' ? lx - estLabelW : lx - estLabelW / 2;
+    const right = anchor === 'start' ? lx + estLabelW : anchor === 'end' ? lx : lx + estLabelW / 2;
+    return { anchor, lx, left, right };
+  };
+  const labelStep = Math.max(1, Math.ceil((coords.length * (estLabelW + pad)) / Math.max(1, spanW)));
+  const tickIndices = [];
+  let prevRight = -Infinity;
+  for (let i = 0; i < coords.length; i += labelStep) {
+    const b = labelBounds(i);
+    if (b.left >= prevRight + pad) { tickIndices.push(i); prevRight = b.right; }
   }
+  if (coords.length > 1 && tickIndices[tickIndices.length - 1] !== coords.length - 1) {
+    const lastIdx = coords.length - 1;
+    const lastB = labelBounds(lastIdx);
+    while (tickIndices.length > 1 && lastB.left < labelBounds(tickIndices[tickIndices.length - 1]).right + pad) {
+      tickIndices.pop();
+    }
+    if (tickIndices.length === 0 || lastB.left >= labelBounds(tickIndices[tickIndices.length - 1]).right + pad) {
+      tickIndices.push(lastIdx);
+    }
+  }
+  const tickSet = new Set(tickIndices);
   coords.forEach((c, i) => {
     const tip = Object.assign(svgEl('title'), { textContent: `${c.p.label}: ${fmtUsd(Number(c.p.spendUsd || 0))} · ${c.tok.toLocaleString()} tok` });
-    kids.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: '3.6', fill: '#F59E0B', stroke: '#140D02', 'stroke-width': '1.2' }, [tip]));
+    kids.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: '3.6', fill: 'var(--mx-ink-1)', stroke: 'var(--mx-canvas)', 'stroke-width': '1.2' }, [tip]));
     if (tickSet.has(i)) {
-      const anchor = i === 0 && c.x - estLabelW / 2 < mL ? 'start' : i === coords.length - 1 && c.x + estLabelW / 2 > W - mR ? 'end' : 'middle';
-      const lx = anchor === 'start' ? Math.max(mL, c.x - 4) : anchor === 'end' ? Math.min(W - mR, c.x + 4) : c.x;
-      kids.push(Object.assign(svgEl('text', { x: lx.toFixed(1), y: H - 10, fill: '#B5ADA2', 'font-size': '10', 'font-family': 'var(--font-mono)', 'text-anchor': anchor }), { textContent: c.p.label }));
+      const { anchor, lx } = labelBounds(i);
+      kids.push(Object.assign(svgEl('text', { x: lx.toFixed(1), y: H - 10, fill: 'var(--mx-ink-3)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)', 'text-anchor': anchor }), { textContent: c.p.label }));
     }
   });
 
-  const wrap = el('div', 'finops-chart-wrap');
-  wrap.appendChild(svgEl('svg', { class: 'finops-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': 'FinOps spend and token velocity chart' }, kids));
-  card.appendChild(wrap);
-  return card;
+  return h('section', { className: 'mx-tool-card' },
+    head,
+    h('div', { className: 'mx-usage-chart-wrap' },
+      svgEl('svg', { class: 'mx-usage-chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': 'FinOps spend and token velocity chart' }, kids),
+    ),
+  );
 }

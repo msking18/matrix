@@ -47,7 +47,7 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
     box.className = 'harness-step-row';
     const sum = document.createElement('summary');
     sum.className = 'mono';
-    sum.textContent = p.state === 'ORCHESTRATOR_PLANNING' ? `⚡ Orchestrator (${p.provider}/${p.modelId}) planning...` : `⚡ Orchestrator Plan (${p.provider}/${p.modelId})`;
+    sum.textContent = p.state === 'ORCHESTRATOR_PLANNING' ? `Orchestrator (${p.provider}/${p.modelId}) planning...` : `Orchestrator Plan (${p.provider}/${p.modelId})`;
     box.appendChild(sum);
     if (p.plan) { const pre = document.createElement('div'); pre.className = 'secondary'; pre.style.whiteSpace = 'pre-wrap'; pre.style.marginTop = '6px'; pre.textContent = String(p.plan); box.appendChild(pre); }
     toolStack.append(box);

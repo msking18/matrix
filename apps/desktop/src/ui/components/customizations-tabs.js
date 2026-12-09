@@ -1,14 +1,8 @@
 /** @fileoverview Customizations hub tabs: MCP Registry panel, Skills/Rules CRUD, and Dual-Scope Memory Inspector. */
+import { mxEmptyState } from './mx-primitives.js';
 import { renderMcpRegistryPanel } from './mcp-registry-panel.js';
 import { renderMemoryInspector } from './memory-inspector.js';
 import { renderSkillsAndRulesTab } from './customizations-skills-rules.js';
-
-const el = (tag, cls, text) => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
-};
 
 /** Renders the requested customizations tab (`'mcp'`, `'skills'`, or `'memory'`) inside `host`. */
 export async function renderCustomizationsTab(host, tabId, ctx) {
@@ -41,7 +35,10 @@ export async function renderCustomizationsTab(host, tabId, ctx) {
       else await renderMemoryInspector(host, ctx, onRescan);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      host.replaceChildren(el('div', 'empty-state', `Failed to load customizations: ${msg}`));
+      host.replaceChildren(mxEmptyState({
+        title: 'Failed to load customizations',
+        description: msg,
+      }));
       ctx.showToast?.(msg, 'error');
     }
   };

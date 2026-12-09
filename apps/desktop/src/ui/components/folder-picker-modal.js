@@ -33,7 +33,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
   if (!root) return;
   if (activePickerClose) activePickerClose();
 
-  const bd = el('div', 'modal-backdrop', null, null, { zIndex: '70' });
+  const bd = el('div', 'modal-backdrop', null, null, { zIndex: 'calc(var(--mx-z-modal, 200) + 20)' });
   const dlg = el('div', 'modal-dialog', null, { role: 'dialog', tabIndex: -1 }, { width: 'min(640px, 100%)' });
   dlg.setAttribute('aria-modal', 'true');
   dlg.setAttribute('aria-labelledby', 'folder-picker-title');
@@ -52,8 +52,8 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
   hiddenLbl.append(el('span', 'mono', 'Show hidden'), hiddenCb);
   navRow.append(upBtn, hiddenLbl);
 
-  const crumbsRow = el('div', null, null, null, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px', padding: '6px 9px', borderRadius: '6px', background: '#0E0D0C', border: '1px solid var(--border-hairline)' });
-  const listBox = el('div', null, null, null, { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '240px', minHeight: '140px', overflowY: 'auto', padding: '6px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.72)', border: '1px solid var(--border-hairline)' });
+  const crumbsRow = el('div', null, null, null, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px', padding: '6px 9px', borderRadius: '6px', background: 'var(--mx-canvas)', border: '1px solid var(--mx-line-subtle)' });
+  const listBox = el('div', null, null, null, { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '240px', minHeight: '140px', overflowY: 'auto', padding: '6px', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid var(--mx-line-subtle)' });
 
   const mkForm = el('form', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px' });
   const mkInput = el('input', 'input mono', null, { type: 'text', placeholder: 'New folder name...' }, { flex: '1 1 auto', minWidth: '0', fontSize: '12px' });
@@ -63,7 +63,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
   const currentLbl = el('div', 'mono secondary', 'Loading...', null, { fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1 1 auto', minWidth: '0' });
   const cancelBtn = el('button', 'btn btn-ghost', 'Cancel', { type: 'button' });
   const selectBtn = el('button', 'btn btn-primary', 'Select Current Folder', { type: 'button', disabled: true });
-  const footer = el('div', 'modal-actions', null, null, { justifyContent: 'space-between', paddingTop: '6px', borderTop: '1px solid var(--border-hairline)' });
+  const footer = el('div', 'modal-actions', null, null, { justifyContent: 'space-between', paddingTop: '6px', borderTop: '1px solid var(--mx-line-subtle)' });
   const footBtns = el('div', null, null, null, { display: 'flex', gap: '8px', flexShrink: '0' });
   footBtns.append(cancelBtn, selectBtn); footer.append(currentLbl, footBtns);
   body.append(rootsRow, navRow, crumbsRow, listBox, mkForm, footer);
@@ -93,7 +93,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
     const segs = buildSegments(currentPath);
     segs.forEach((seg, idx) => {
       if (idx > 0 && segs[idx - 1].label !== '/') crumbsRow.append(el('span', 'muted mono', '/', null, { fontSize: '11px' }));
-      const cb = el('button', 'btn btn-sm btn-ghost mono', seg.label, { type: 'button', title: seg.path }, { padding: '2px 6px', fontSize: '11px', color: idx === segs.length - 1 ? 'var(--accent-primary-bright)' : 'var(--text-secondary)' });
+      const cb = el('button', 'btn btn-sm btn-ghost mono', seg.label, { type: 'button', title: seg.path }, { padding: '2px 6px', fontSize: '11px', color: idx === segs.length - 1 ? 'var(--mx-ink-1)' : 'var(--mx-ink-2)' });
       cb.addEventListener('click', () => { void loadDir(seg.path); });
       crumbsRow.append(cb);
     });
@@ -126,7 +126,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
       if (allowFallback && dirPath) { await loadDir(undefined, false); return; }
       const msg = err instanceof Error ? err.message : String(err);
       ctx?.showToast?.(msg, 'error');
-      listBox.replaceChildren(el('div', 'muted mono', msg, null, { padding: '16px', textAlign: 'center', fontSize: '11.5px', color: 'var(--accent-danger)' }));
+      listBox.replaceChildren(el('div', 'muted mono', msg, null, { padding: '16px', textAlign: 'center', fontSize: '11.5px', color: 'var(--mx-danger)' }));
     }
   };
 
@@ -159,7 +159,7 @@ export function attachBrowseButton(ctx, inputEl, { title, onSelect } = {}) {
   const applyPicked = (picked) => { inputEl.value = picked; inputEl.dispatchEvent(new Event('input', { bubbles: true })); onSelect?.(picked); };
   const openTree = () => openInAppDirectoryBrowser(ctx, { initialPath: inputEl.value.trim() || undefined, title, onSelect: applyPicked });
   const browseBtn = el('button', 'btn btn-sm', 'Browse…', { type: 'button' });
-  const treeBtn = el('button', 'btn btn-sm btn-ghost', 'Tree', { type: 'button', title: 'In-App Directory Browser' });
+  const treeBtn = el('button', 'btn btn-sm', 'Tree', { type: 'button', title: 'In-App Directory Browser' });
   browseBtn.addEventListener('click', async () => {
     browseBtn.disabled = true;
     try {

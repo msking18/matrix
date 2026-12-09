@@ -1,9 +1,6 @@
-/** @fileoverview Starter Templates, Cron Schedules, and Runs Inbox sub-panel for Automations modal. */
-const el = (tag, cls, text, props, css) => {
-  const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-  if (css) Object.assign(n.style, css);
-  return n;
-};
+/** @fileoverview Starter Templates, Cron Schedules, and Runs Inbox sub-panels for Automations Studio. */
+import { h } from './dom.js';
+import { mxButton, mxEmptyState, mxStatus } from './mx-primitives.js';
 
 const DEFAULT_MODELS = { anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4', ollama: 'qwen2.5-coder:14b' };
 
@@ -24,29 +21,26 @@ export function syncAutomationModelSelect(sel, map, prov, preferred) {
   const ids = list.length ? [...list] : [DEFAULT_MODELS[prov] || 'default'];
   if (preferred && !ids.includes(preferred)) ids.unshift(preferred);
   sel.replaceChildren();
-  for (const id of ids) sel.append(Object.assign(document.createElement('option'), { value: id, textContent: id }));
+  for (const id of ids) sel.append(h('option', { value: id }, id));
   sel.value = preferred && ids.includes(preferred) ? preferred : ids[0];
 }
 
 /** Shows a live "working now" status card in `outBox` with elapsed timer; returns a cleanup fn. */
 export function startMacroRunningStatus(outBox, title) {
   const started = Date.now();
-  const card = el('div', 'card', null, null, {
-    padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px',
-    background: 'rgba(245, 158, 11, 0.08)', borderColor: 'rgba(245, 158, 11, 0.38)',
-  });
-  const top = el('div', '', null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
-  const timer = el('span', 'mono muted', '0.0s', null, { fontSize: '11px' });
-  top.append(el('strong', '', `⏳ Working on "${title}"…`, null, { fontSize: '12.5px', color: 'var(--accent-primary-bright)' }), timer);
-  const sub = el('div', 'muted', 'Executing macro / agent steps in the background. Output will appear here when complete.', null, { fontSize: '11.5px' });
-  card.append(top, sub);
+  const timer = h('span', { className: 'mx-tag mx-tabular' }, '0.0s');
+  const sub = h('div', { className: 'mx-small' }, 'Executing macro / agent steps in the background. Output will appear here when complete.');
+  const card = h('div', { className: 'mx-studio-run-out' },
+    h('div', { className: 'mx-tool-head' }, mxStatus('active', { text: `Running "${title}"...` }), timer),
+    sub,
+  );
   outBox.replaceChildren(card);
-  outBox.style.display = 'flex';
+  outBox.hidden = false;
   const onStep = (ev) => {
     const p = ev?.detail?.payload;
     if (!card.isConnected || !p?.stepId) return;
     sub.textContent = ev.detail.topic === 'automation.step.started'
-      ? `Step ${p.index}/${p.total} · Running #${p.stepId} (${p.kind})…`
+      ? `Step ${p.index}/${p.total} · Running #${p.stepId} (${p.kind})...`
       : `Step ${p.index}/${p.total} · #${p.stepId} ${p.status || 'DONE'}`;
   };
   window.addEventListener('matrix:automation-event', onStep);
@@ -57,75 +51,82 @@ export function startMacroRunningStatus(outBox, title) {
   return () => { window.clearInterval(id); window.removeEventListener('matrix:automation-event', onStep); };
 }
 
-/** Renders Starter Templates, Cron Schedules, and Runs Inbox into `host`. */
-export async function renderAutomationsInboxPane(host, ctx, onInstalled) {
-  host.replaceChildren(el('div', 'muted', 'Loading Templates, Schedules & Inbox...'));
+/** Renders Starter Templates, Cron Schedules, or Runs Inbox (`section`: `'all' | 'inbox' | 'schedules' | 'templates'`). */
+export async function renderAutomationsInboxPane(host, ctx, onInstalled, section = 'all') {
+  host.replaceChildren(h('div', { className: 'mx-small' }, 'Loading automations data...'));
   const wsId = ctx?.state?.workspaceId;
   const [tplRes, schedRes, inboxRes] = await Promise.allSettled([
-    ctx.invokeIpc('automations:listTemplates'),
-    ctx.invokeIpc('automations:listSchedules', wsId ? { workspaceId: wsId } : undefined),
-    ctx.invokeIpc('automations:listInbox', wsId ? { workspaceId: wsId, limit: 20 } : { limit: 20 }),
+    section === 'all' || section === 'templates' ? ctx.invokeIpc('automations:listTemplates') : Promise.resolve({ templates: [] }),
+    section === 'all' || section === 'schedules' ? ctx.invokeIpc('automations:listSchedules', wsId ? { workspaceId: wsId } : undefined) : Promise.resolve({ schedules: [] }),
+    section === 'all' || section === 'inbox' ? ctx.invokeIpc('automations:listInbox', wsId ? { workspaceId: wsId, limit: 20 } : { limit: 20 }) : Promise.resolve({ runs: [] }),
   ]);
   const templates = tplRes.status === 'fulfilled' ? tplRes.value?.templates || [] : [];
   const schedules = schedRes.status === 'fulfilled' ? schedRes.value?.schedules || [] : [];
   const runs = inboxRes.status === 'fulfilled' ? inboxRes.value?.runs || [] : [];
 
-  const root = el('div', 'view-stack', null, null, { gap: '10px' });
+  const nodes = [];
 
-  // Starter Templates
-  const tplCard = el('div', 'card', null, null, { padding: '10px', display: 'flex', flexDirection: 'column', gap: '6px' });
-  tplCard.append(el('strong', '', 'Starter Templates'));
-  for (const t of templates) {
-    const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' });
-    row.append(el('span', 'mono', `${t.name} (${t.kind}) — ${t.description}`, null, { fontSize: '11.5px' }));
-    const btn = el('button', 'btn btn-sm btn-primary', 'Install', { type: 'button' });
-    btn.addEventListener('click', async () => {
-      await ctx.invokeIpc('automations:installTemplate', { templateId: t.id, workspaceId: wsId });
-      ctx?.showToast?.(`Installed template "${t.name}"`);
-      await onInstalled?.();
-    });
-    row.append(btn);
-    tplCard.append(row);
+  if (section === 'all' || section === 'inbox') {
+    nodes.push(h('section', { className: 'mx-tool-card' },
+      h('div', { className: 'mx-tool-head' }, h('h2', { className: 'mx-sec-title' }, 'Runs inbox'), h('span', { className: 'mx-tag' }, `${runs.length} runs`)),
+      runs.length ? runs.map((r) => h('details', { className: 'mx-tool-row' },
+        h('summary', { className: 'mx-tool-head' },
+          h('div', { className: 'mx-tool-meta' },
+            mxStatus(r.status === 'COMPLETED' ? 'done' : r.status === 'FAILED' ? 'failed' : 'active', { text: r.status || 'RUN' }),
+            h('strong', { className: 'mx-mono' }, r.workflowName),
+            h('span', { className: 'mx-meta-line mx-tabular' }, `$${Number(r.costUsd).toFixed(4)} · ${r.generatedTaskIds.length} task(s)`),
+          ),
+          !r.readAt ? mxButton({
+            label: 'Mark read',
+            size: 'sm',
+            onClick: async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled, section); },
+          }) : h('span', { className: 'mx-tag' }, 'Read'),
+        ),
+        h('pre', { className: 'mx-swarm-preview' }, r.summary || '(no summary)'),
+        h('div', { className: 'mx-meta-line mx-tabular' }, `Tokens: ${r.totalTokens ?? 0} · Duration: ${r.durationMs ?? 0}ms · ${r.completedAt ? new Date(r.completedAt).toLocaleString() : ''}`),
+      )) : mxEmptyState({ title: 'No automation runs yet', description: 'Run a workflow or wait for a scheduled trigger to see output here.' }),
+    ));
   }
 
-  // Schedules
-  const schedCard = el('div', 'card', null, null, { padding: '10px', display: 'flex', flexDirection: 'column', gap: '6px' });
-  schedCard.append(el('strong', '', `Cron Schedules (${schedules.length})`));
-  if (!schedules.length) schedCard.append(el('div', 'muted', 'No cron schedules configured.', null, { fontSize: '11.5px' }));
-  for (const s of schedules) {
-    const row = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' });
-    const meta = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
-    const nextTxt = s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—';
-    const lastTxt = s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'never';
-    meta.append(
-      el('span', 'mono', `${s.name} [${s.cronExpr}] -> ${s.workflowId} (${s.missedRunPolicy})`, null, { fontSize: '11.5px' }),
-      el('span', 'mono muted', `Next: ${nextTxt} · Last: ${lastTxt}`, null, { fontSize: '10.5px' }),
-    );
-    const delBtn = el('button', 'btn btn-sm btn-danger', 'Delete', { type: 'button' });
-    delBtn.addEventListener('click', async () => { await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: s.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
-    row.append(meta, delBtn);
-    schedCard.append(row);
+  if (section === 'all' || section === 'schedules') {
+    nodes.push(h('section', { className: 'mx-tool-card' },
+      h('div', { className: 'mx-tool-head' }, h('h2', { className: 'mx-sec-title' }, 'Schedules'), h('span', { className: 'mx-tag' }, `${schedules.length} active`)),
+      schedules.length ? schedules.map((s) => h('div', { className: 'mx-list-row' },
+        h('div', { className: 'mx-field' },
+          h('span', { className: 'mx-mono' }, `${s.name} [${s.cronExpr}] -> ${s.workflowId} (${s.missedRunPolicy})`),
+          h('span', { className: 'mx-meta-line' }, `Next: ${s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'} · Last: ${s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'never'}`),
+        ),
+        mxButton({
+          label: 'Delete',
+          variant: 'danger',
+          size: 'sm',
+          onClick: async () => { await ctx.invokeIpc('automations:deleteSchedule', { scheduleId: s.id }); await renderAutomationsInboxPane(host, ctx, onInstalled, section); },
+        }),
+      )) : mxEmptyState({ title: 'No cron schedules', description: 'Enable a cron schedule on any workflow trigger in the Builder tab.' }),
+    ));
   }
 
-  // Runs Inbox
-  const inboxCard = el('div', 'card', null, null, { padding: '10px', display: 'flex', flexDirection: 'column', gap: '6px' });
-  inboxCard.append(el('strong', '', `Automation Runs Inbox (${runs.length})`));
-  if (!runs.length) inboxCard.append(el('div', 'muted', 'No background automation runs yet.', null, { fontSize: '11.5px' }));
-  for (const r of runs) {
-    const det = el('details', '', null, null, { border: '1px solid rgba(247, 244, 239, 0.08)', borderRadius: '6px', padding: '6px 8px', opacity: r.readAt ? '0.65' : '1' });
-    const sum = el('summary', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', cursor: 'pointer' });
-    sum.append(el('span', 'mono', `${r.workflowName} · ${r.status} · $${Number(r.costUsd).toFixed(4)} · ${r.generatedTaskIds.length} task(s)`, null, { fontSize: '11.5px' }));
-    if (!r.readAt) {
-      const readBtn = el('button', 'btn btn-sm', 'Mark Read', { type: 'button' });
-      readBtn.addEventListener('click', async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled); });
-      sum.append(readBtn);
-    }
-    const body = el('pre', 'wb-terminal-out', r.summary || '(no summary)', null, { marginTop: '6px', maxHeight: '420px', whiteSpace: 'pre-wrap' });
-    const stats = el('div', 'mono muted', `Tokens: ${r.totalTokens ?? 0} · Duration: ${r.durationMs ?? 0}ms · ${r.completedAt ? new Date(r.completedAt).toLocaleString() : ''}`, null, { fontSize: '10.5px', marginTop: '4px' });
-    det.append(sum, body, stats);
-    inboxCard.append(det);
+  if (section === 'all' || section === 'templates') {
+    nodes.push(h('section', { className: 'mx-tool-card' },
+      h('div', { className: 'mx-tool-head' }, h('h2', { className: 'mx-sec-title' }, 'Starter templates'), h('span', { className: 'mx-tag' }, `${templates.length} templates`)),
+      templates.length ? templates.map((t) => h('div', { className: 'mx-list-row' },
+        h('div', { className: 'mx-field' },
+          h('strong', { className: 'mx-mono' }, `${t.name} (${t.kind})`),
+          h('span', { className: 'mx-small' }, t.description),
+        ),
+        mxButton({
+          label: 'Install',
+          variant: 'primary',
+          size: 'sm',
+          onClick: async () => {
+            await ctx.invokeIpc('automations:installTemplate', { templateId: t.id, workspaceId: wsId });
+            ctx?.showToast?.(`Installed template "${t.name}"`);
+            await onInstalled?.();
+          },
+        }),
+      )) : mxEmptyState({ title: 'No templates available', description: 'Built-in starter templates will appear here.' }),
+    ));
   }
 
-  root.append(tplCard, schedCard, inboxCard);
-  host.replaceChildren(root);
+  host.replaceChildren(h('div', { className: 'mx-tools-pane' }, nodes));
 }

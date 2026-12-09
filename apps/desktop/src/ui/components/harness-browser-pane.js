@@ -17,7 +17,7 @@ export function buildHarnessBrowserPane({ ctx, onVisibilityChange }) {
   const head = mk('div', 'browser-pane-head');
   const statusWrap = mk('div', 'browser-pane-status');
   const dot = mk('span', 'browser-status-dot');
-  const statusLbl = mk('strong', 'mono', 'BROWSER · IDLE', null, { fontSize: '11px', color: 'var(--text-primary)' });
+  const statusLbl = mk('strong', 'mono', 'BROWSER · IDLE', null, { fontSize: '11px', color: 'var(--mx-ink-1)' });
   statusWrap.append(dot, statusLbl);
 
   const acts = mk('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' });

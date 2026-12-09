@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { InstalledPluginRecord } from '../../../../../packages/shared-types/src/index.ts';
+import { createCleanProcessEnv } from '../../../../../packages/security-vault/src/index.ts';
 import type { ApiTokensStore } from '../registry/api-tokens-store.ts';
 import type { PluginsStore } from '../registry/plugins-store.ts';
 import { resolveContainedPluginPath } from './plugin-manifest.helper.ts';
@@ -58,6 +59,7 @@ export class PluginProcessHost {
       : null;
 
     const child = spawn(process.execPath, ['--experimental-strip-types', WORKER_RUNNER_PATH], {
+      env: createCleanProcessEnv(process.env),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });

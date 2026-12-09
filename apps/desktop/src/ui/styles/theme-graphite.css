@@ -1,0 +1,48 @@
+/* theme-graphite.css: Graphite (dark). Default. Cool neutral graphite. The reference theme every other theme is checked against.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root. */
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #1A1C20;
+  --mx-panel:   #212429;
+  --mx-raised:  #292D33;
+  --mx-overlay: #30353C;
+  --mx-line-subtle: #2C3037;
+  --mx-line:        #3A3F48;
+  --mx-line-strong: #565C67;
+  --mx-line-control: #737A86;
+
+  --mx-ink-1: #ECEAE5;
+  --mx-ink-2: #B1B5BC;
+  --mx-ink-3: #979CA5;
+  --mx-ink-inverse: #17181B;
+
+  --mx-sel: rgb(255 255 255 / 0.08);
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #D08A62;
+  --mx-prov-gemini:     #6C9BFF;
+  --mx-prov-openai:     #45B7B0;
+  --mx-prov-open:       #A68BEF;
+  --mx-prov-local:      #C8C2A8;
+
+  --mx-ok:     #8CC56A;
+  --mx-warn:   #E6B450;
+  --mx-danger: #F0616D;
+  --mx-tint-warn:   rgb(230 180 80 / 0.12);
+  --mx-tint-danger: rgb(240 97 109 / 0.12);
+
+  /* Muted DAG group border palette */
+  --mx-grp-1: #62728A;
+  --mx-grp-2: #5D7E6E;
+  --mx-grp-3: #8A7A58;
+  --mx-grp-4: #7A688E;
+  --mx-grp-5: #567B84;
+  --mx-grp-6: #8E6868;
+
+  --mx-scrim: rgb(0 0 0 / 0.55);
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}

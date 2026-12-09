@@ -1,6 +1,7 @@
 /** @fileoverview Filterable Workspace Tasks Inspector tab renderer for the Node Harness drawer. */
 
-const ICONS = { pending: '○', in_progress: '◐', blocked: '⊘', completed: '✓', skipped: '⏭', failed: '✕' };
+import { icon } from './icon.js';
+const STATUS_ICON = { pending: 'queued', in_progress: 'running', blocked: 'blocked', completed: 'done', skipped: 'skipped', failed: 'failed' };
 const NEXT_STATUS = { pending: 'in_progress', in_progress: 'completed', completed: 'pending', skipped: 'pending', blocked: 'pending', failed: 'pending' };
 const FILTERS = [['all', 'All'], ['pending', 'Pending'], ['in_progress', 'Active'], ['blocked', 'Blocked'], ['completed', 'Done']];
 
@@ -24,9 +25,10 @@ export function countActiveTasks(tasks) {
 
 /** Renders the filterable `Tasks` tab (`This Chat` / `All Workspace`, status filter, blockers, owner, jump-to-chat). */
 export function renderInspectorTasksTab(body, {
-  node, ctx, scope = 'node', statusFilter = 'all', onScopeChange, onFilterChange, onCountChange, onTaskMutated,
+  mode = 'project', node, conversationId, ctx, scope = 'node', statusFilter = 'all', onScopeChange, onFilterChange, onCountChange, onTaskMutated,
 } = {}) {
-  let curScope = scope === 'workspace' ? 'workspace' : 'node';
+  const isProj = mode === 'project';
+  let curScope = isProj && scope === 'workspace' ? 'workspace' : 'node';
   let curFilter = statusFilter || 'all';
   let seq = 0;
 
@@ -35,19 +37,22 @@ export function renderInspectorTasksTab(body, {
   const filterBar = mk('div', 'inspector-task-filters');
 
   const syncControls = () => {
-    const chatBtn = mk('button', `inspector-scope-btn${curScope === 'node' ? ' is-active' : ''}`, 'This Chat', { type: 'button', 'data-scope': 'node' });
-    const wsBtn = mk('button', `inspector-scope-btn${curScope === 'workspace' ? ' is-active' : ''}`, 'All Workspace', { type: 'button', 'data-scope': 'workspace' });
-    chatBtn.addEventListener('click', () => {
-      if (curScope === 'node') return;
-      curScope = 'node';
-      if (onScopeChange) onScopeChange('node'); else void loadAndRender();
-    });
-    wsBtn.addEventListener('click', () => {
-      if (curScope === 'workspace') return;
-      curScope = 'workspace';
-      if (onScopeChange) onScopeChange('workspace'); else void loadAndRender();
-    });
-    scopeBar.replaceChildren(chatBtn, wsBtn);
+    scopeBar.hidden = !isProj;
+    if (!isProj) { scopeBar.replaceChildren(); } else {
+      const chatBtn = mk('button', `inspector-scope-btn${curScope === 'node' ? ' is-active' : ''}`, 'This Chat', { type: 'button', 'data-scope': 'node' });
+      const wsBtn = mk('button', `inspector-scope-btn${curScope === 'workspace' ? ' is-active' : ''}`, 'All Workspace', { type: 'button', 'data-scope': 'workspace' });
+      chatBtn.addEventListener('click', () => {
+        if (curScope === 'node') return;
+        curScope = 'node';
+        if (onScopeChange) onScopeChange('node'); else void loadAndRender();
+      });
+      wsBtn.addEventListener('click', () => {
+        if (curScope === 'workspace') return;
+        curScope = 'workspace';
+        if (onScopeChange) onScopeChange('workspace'); else void loadAndRender();
+      });
+      scopeBar.replaceChildren(chatBtn, wsBtn);
+    }
 
     filterBar.replaceChildren(...FILTERS.map(([val, lbl]) => {
       const btn = mk('button', `inspector-task-filter-btn${curFilter === val ? ' is-active' : ''}`, lbl, { type: 'button', 'data-status': val });
@@ -62,7 +67,7 @@ export function renderInspectorTasksTab(body, {
 
   const mutate = async (channel, payload) => {
     try {
-      await ctx.invokeIpc(channel, { mode: 'project', ...payload });
+      await ctx.invokeIpc(channel, { mode: isProj ? 'project' : 'impromptu', ...(isProj ? {} : { conversationId }), ...payload });
       onTaskMutated?.();
       await loadAndRender();
     } catch (err) {
@@ -80,11 +85,13 @@ export function renderInspectorTasksTab(body, {
       const st = String(t.status || 'pending');
       const row = mk('div', `inspector-task-row is-${st}`, null, { 'data-task-id': t.id });
       const top = mk('div', 'inspector-task-row-top');
-      const stBtn = mk('button', 'harness-task-status-btn', ICONS[st] || '○', { type: 'button', title: `Cycle status (${st})`, 'data-action': 'toggle-status' });
+      const stBtn = mk('button', 'harness-task-status-btn', null, { type: 'button', title: `Cycle status (${st})`, 'data-action': 'toggle-status' });
+      stBtn.append(icon(STATUS_ICON[st] || 'queued'));
       stBtn.addEventListener('click', () => {
         void mutate('agentTasks:update', { ...(t.nodeId ? { nodeId: t.nodeId } : {}), taskId: t.id, status: NEXT_STATUS[st] || 'pending' });
       });
-      const delBtn = mk('button', 'btn btn-xs btn-ghost', '✕', { type: 'button', title: 'Delete task', 'data-action': 'delete' });
+      const delBtn = mk('button', 'btn btn-xs btn-ghost', null, { type: 'button', title: 'Delete task', 'aria-label': 'Delete task', 'data-action': 'delete' });
+      delBtn.append(icon('delete'));
       delBtn.addEventListener('click', () => {
         void mutate('agentTasks:delete', { ...(t.nodeId ? { nodeId: t.nodeId } : {}), taskId: t.id });
       });
@@ -116,7 +123,11 @@ export function renderInspectorTasksTab(body, {
     listBox.replaceChildren(mk('div', 'muted mono', 'Loading tasks...', null, { fontSize: '11px' }));
     try {
       const res = await ctx.invokeIpc('agentTasks:list', {
-        mode: 'project', nodeId: node?.id, scope: curScope, ...(curFilter !== 'all' ? { status: curFilter } : {}),
+        mode: isProj ? 'project' : 'impromptu',
+        nodeId: isProj ? node?.id : undefined,
+        conversationId: !isProj ? conversationId : undefined,
+        scope: curScope,
+        ...(curFilter !== 'all' ? { status: curFilter } : {}),
       });
       if (token !== seq || body.isConnected === false) return;
       const tasks = Array.isArray(res?.tasks) ? res.tasks : [];

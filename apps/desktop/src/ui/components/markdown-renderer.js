@@ -52,7 +52,7 @@ function buildCodeBlock(lang, lines) {
   const wrap = mk('div', 'md-code-wrap'), codeText = lines.join('\n'), head = mk('div', 'md-code-bar md-code-head');
   const copyBtn = mk('button', 'btn btn-sm btn-ghost', 'Copy', { type: 'button' });
   copyBtn.addEventListener('click', async () => {
-    try { await navigator.clipboard?.writeText(codeText); copyBtn.textContent = 'Copied ✓'; } catch { copyBtn.textContent = 'Unavailable'; }
+    try { await navigator.clipboard?.writeText(codeText); copyBtn.textContent = 'Copied'; } catch { copyBtn.textContent = 'Unavailable'; }
     setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = 'Copy'; }, 1400);
   });
   head.append(mk('span', null, lang || 'text'), copyBtn);

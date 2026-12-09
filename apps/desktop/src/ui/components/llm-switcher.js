@@ -1,15 +1,13 @@
-/** @fileoverview Top-bar Multi-LLM Switcher, Thinking Level pill, and Command Palette modal. */
+/** @fileoverview Composer-anchored Multi-LLM Switcher, Thinking Level pill & Command Palette modal. */
+import { h } from './dom.js';
+import { icon } from './icon.js';
+import { mxProviderChip } from './mx-primitives.js';
 import { openWorkspaceSwitcherModal } from './workspace-modals.js';
 import { createSwitcherMenu, PROVIDER_LABELS } from './llm-switcher-menu.js';
 import { saveLastModelSelection } from './harness-draft-store.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCAL_PROVIDERS = new Set(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
 const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
-const PROVIDER_META = {
-  gemini: ['badge-gemini', '✦'], anthropic: ['badge-anthropic', '✳'], openai: ['badge-openai', '⊕'], openrouter: ['badge-openrouter', '◈'],
-  groq: ['badge-groq', '⚡'], deepseek: ['badge-deepseek', '❖'], xai: ['badge-xai', '✕'], mistral: ['badge-mistral', '▲'], together: ['badge-together', '◉'], cerebras: ['badge-cerebras', '◆'],
-};
 const FALLBACK_MODELS = [
   { tier: 'cloud', provider: 'gemini', modelId: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', source: 'catalog', supportsTools: true, supportsThinking: true, defaultThinkingLevel: 'auto' },
   { tier: 'cloud', provider: 'anthropic', modelId: 'claude-sonnet-4-5', displayName: 'Claude Sonnet 4.5', source: 'catalog', supportsTools: true, supportsThinking: true, defaultThinkingLevel: 'auto' },
@@ -18,17 +16,7 @@ const FALLBACK_MODELS = [
   { tier: 'local', provider: 'ollama', modelId: 'qwen2.5-coder:14b', displayName: 'Ollama Qwen 2.5 Coder 14B', source: 'catalog', supportsTools: true, supportsThinking: false, defaultThinkingLevel: 'off' },
 ];
 
-const metaFor = (p) => { const [badge, glyph] = PROVIDER_META[p] || ['badge-local', '⚡']; return { badge, glyph }; };
 const normalizeModel = (m) => ({ ...m, tier: m.tier || (LOCAL_PROVIDERS.has(m.provider) ? 'local' : 'cloud'), displayName: m.displayName || m.name || m.modelId, source: m.source || 'catalog' });
-const el = (tag, cls, text, props, css) => {
-  const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-  return css ? (Object.assign(n.style, css), n) : n;
-};
-function chevronSvg() {
-  const s = document.createElementNS(SVG_NS, 'svg');
-  for (const [k, v] of [['width', 14], ['height', 14], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', 2], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) s.setAttribute(k, String(v));
-  const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', 'm6 9 6 6 6-6'); s.appendChild(p); return s;
-}
 function findModel(list, s) {
   const hit = list.find((m) => m.modelId === s?.activeModelId && (!s?.activeProvider || m.provider === s.activeProvider))
     || list.find((m) => m.displayName === s?.activeModel || m.modelId === s?.activeModelId);
@@ -48,23 +36,32 @@ function syncHarnessSelection(ctx, m) {
   ctx.state.syncHarnessModel?.(m.provider, m.modelId, m.displayName);
 }
 
-/** Mounts the topbar provider-grouped Multi-LLM Switcher, Thinking pill & popover. */
-export function mountLlmSwitcher(mountEl, ctx) {
+/** Mounts the provider-grouped Multi-LLM Switcher, Thinking pill & popover into `mountEl`. */
+export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
   let models = [...FALLBACK_MODELS];
-  const row = el('div', 'llm-trigger-row');
-  const trigger = el('button', 'llm-trigger', null, { id: 'llm-switcher-trigger', type: 'button', title: 'Switch Model or Orchestration Role' });
-  const glyphEl = el('span', 'badge badge-gold mono', '✦'), labelEl = el('span', 'mono');
-  trigger.append(glyphEl, labelEl, chevronSvg());
-  const thinkSel = el('select', 'topbar-thinking-sel', null, { id: 'topbar-thinking-select', title: 'Thinking Level', 'aria-label': 'Thinking Level' });
-  for (const [val, lbl] of THINKING_LEVELS) thinkSel.append(el('option', null, lbl, { value: val }));
-  row.append(trigger, thinkSel);
-  const pop = el('div', 'llm-popover is-hidden', null, { id: 'llm-switcher-popover', role: 'dialog', 'aria-label': 'Model Routing Hub' });
+  const chipSlot = h('span', { className: 'mx-inline-actions' });
+  const trigger = h('button', {
+    id: 'llm-switcher-trigger',
+    className: 'mx-btn mx-btn--sm',
+    type: 'button',
+    title: 'Switch Model or Orchestration Role',
+  }, chipSlot, icon('chevron-down', { size: 16 }));
+
+  const thinkSel = h('select', {
+    id: 'topbar-thinking-select',
+    className: 'mx-select mx-mono',
+    title: 'Thinking Level',
+    'aria-label': 'Thinking Level',
+  }, THINKING_LEVELS.map(([val, lbl]) => h('option', { value: val }, lbl)));
+
+  const row = h('div', { className: 'mx-inline-actions' }, trigger, opts.hideThinking ? null : thinkSel);
+  const pop = h('div', { id: 'llm-switcher-popover', className: 'llm-popover is-hidden', role: 'dialog', 'aria-label': 'Model Routing Hub' });
   mountEl.replaceChildren(row, pop);
 
   const syncLabel = () => {
-    const cur = findModel(models, ctx?.state), meta = metaFor(cur.provider);
-    glyphEl.className = `badge ${meta.badge} mono`; glyphEl.textContent = meta.glyph;
-    labelEl.textContent = `${(PROVIDER_LABELS[cur.provider] || cur.provider || 'GEMINI').toUpperCase()} · ${cur.modelId}`;
+    const cur = findModel(models, ctx?.state);
+    const provLabel = (PROVIDER_LABELS[cur.provider] || cur.provider || 'GEMINI').toUpperCase();
+    chipSlot.replaceChildren(mxProviderChip(cur.provider, { showGateway: false, modelLabel: `${provLabel} · ${cur.modelId}` }));
     const orch = ctx?.state?.orchestration || ctx?.state?.settings?.orchestration;
     trigger.title = `Chat: ${cur.modelId} · Orch: ${orch?.orchestrator?.modelId || 'same'} · Sub: ${orch?.subAgent?.modelId || 'same'}`;
     thinkSel.disabled = !cur.supportsThinking;
@@ -98,12 +95,6 @@ export function mountLlmSwitcher(mountEl, ctx) {
   const menu = createSwitcherMenu(pop, ctx, {
     onSelectModel,
     onSelectThinking: (roleTarget, thinkingLevel) => { if (roleTarget === 'orchestrator' || roleTarget === 'subAgent') void updateRoleOrch(roleTarget, { thinkingLevel }, `${roleTarget === 'orchestrator' ? 'Orchestrator' : 'Sub-Agent'} thinking set to ${thinkingLevel}`); },
-    onHotSwap: () => runDag(async () => {
-      const sourceNodeId = ctx?.state?.selectedNodeId;
-      if (!sourceNodeId) { ctx?.showToast?.('Select a conversation node on the DAG first.', 'error'); return; }
-      const cur = findModel(models, ctx?.state), res = await ctx.invokeIpc('dag:hotSwapNodeModel', { sourceNodeId, nextProvider: ctx?.state?.activeProvider || cur.provider, nextModelId: ctx?.state?.activeModelId || cur.modelId, reason: 'Unified switcher hot-swap', nextMicroTask: 'Continue execution with cognitive handoff' });
-      await finishDag(`Hot-swapped ${sourceNodeId} → ${cur.displayName}`, res?.newNodeId);
-    }),
     onForkArena: () => runDag(async () => {
       const parentNodeId = ctx?.state?.selectedNodeId;
       if (!parentNodeId) { ctx?.showToast?.('Select a conversation node on the DAG first.', 'error'); return; }
@@ -148,52 +139,52 @@ export function mountLlmSwitcher(mountEl, ctx) {
     emitModelChanged(cur, thinkSel.value);
   });
   trigger.addEventListener('click', (ev) => { ev.stopPropagation(); if (!pop.classList.contains('is-hidden')) { close(); return; } pop.classList.remove('is-hidden'); menu.reset(); void loadAvailableModels(); menu.focusSearch(); });
-  document.addEventListener('click', (ev) => { if (!mountEl.contains(ev.target)) close(); });
-  window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+  document.addEventListener?.('click', (ev) => { if (!mountEl.contains(ev.target)) close(); });
+  if (typeof window !== 'undefined') window.addEventListener?.('keydown', (ev) => { if (ev.key === 'Escape') close(); });
   syncLabel(); menu.setModels(models); void loadAvailableModels();
   return { syncLabel, close, loadAvailableModels };
 }
 
-/** Opens the Warm Obsidian Command Palette modal in `#modal-root`. */
+/** Legacy Command Palette fallback (delegates to modal-root dialog). */
 export function openCommandPalette(ctx) {
   const root = document.getElementById('modal-root');
   if (!root) return;
-  const bd = el('div', 'modal-backdrop'), dlg = el('div', 'modal-dialog', null, { role: 'dialog', tabIndex: -1 }); dlg.setAttribute('aria-modal', 'true');
-  const head = el('div', 'modal-head'), closeBtn = el('button', 'modal-close', '×', { type: 'button', 'aria-label': 'Close' });
-  head.append(el('h3', 'mono', 'Command Palette (⌘K)'), closeBtn);
-  const body = el('div', 'modal-body'), search = el('input', 'input mono', null, { type: 'text', placeholder: 'Jump to perspective, conversation, or action...' }), list = el('div', 'recent-list', null, null, { maxHeight: '280px' });
-  const close = () => { window.removeEventListener('keydown', onKey); bd.remove(); }, onKey = (ev) => { if (ev.key === 'Escape') close(); };
-  const startImpromptu = async () => {
-    try { const r = await ctx?.invokeIpc?.('impromptu:create', {}); await ctx?.refreshQuickChats?.(); if (r?.conversation?.id) await ctx?.openImpromptuHarness?.(r.conversation.id); }
-    catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-  };
+  const search = h('input', { className: 'mx-input mx-mono', type: 'text', placeholder: 'Jump to perspective, conversation, or action...' });
+  const list = h('div', { className: 'mx-tools-pane' });
+  const close = () => { window.removeEventListener('keydown', onKey); bd.remove(); };
+  const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+  const closeBtn = h('button', { className: 'mx-icon-btn', type: 'button', 'aria-label': 'Close', onClick: close }, icon('close', { size: 16 }));
+  const bd = h('div', { className: 'mx-scrim-backdrop', onClick: (ev) => { if (ev.target === bd) close(); } },
+    h('div', { className: 'mx-dialog', role: 'dialog', tabIndex: -1, 'aria-modal': 'true' },
+      h('div', { className: 'mx-dialog-head' }, h('h3', { className: 'mx-sec-title' }, 'Command Palette'), closeBtn),
+      h('div', { className: 'mx-dialog-body' }, search, list),
+    ),
+  );
   const commands = [
-    { label: 'Perspective: Projects & Launchpad', key: 'Ctrl+0', run: () => ctx?.switchView?.('launchpad') },
-    { label: 'Perspective: Conversation Graph', key: 'Ctrl+1', run: () => ctx?.switchView?.('dag') },
-    { label: 'Perspective: Code Provenance', key: 'Ctrl+2', run: () => ctx?.switchView?.('provenance') },
-    { label: 'Perspective: FinOps & Hardware', key: 'Ctrl+3', run: () => ctx?.switchView?.('finops') },
-    { label: 'Perspective: Vault & MCP', key: 'Ctrl+4', run: () => ctx?.switchView?.('vault') },
-    { label: 'Action: Switch Workspace / Project', key: 'WS', run: () => openWorkspaceSwitcherModal(ctx) },
-    { label: 'Action: Open Matrix Settings & Preferences', key: 'Ctrl+,', run: () => ctx?.openSettingsDrawer?.() },
-    { label: 'Action: Automations & Macros ⚡', key: 'AUTO', run: () => ctx?.openAutomationsModal?.() },
-    { label: 'Action: New Quick Impromptu Chat', key: 'CHAT', run: startImpromptu },
+    { label: 'Home', key: 'Ctrl+0', run: () => ctx?.switchView?.('launchpad') },
+    { label: 'Conversation Graph', key: 'Ctrl+1', run: () => ctx?.switchView?.('dag') },
+    { label: 'Code Provenance', key: 'Ctrl+2', run: () => ctx?.switchView?.('provenance') },
+    { label: 'Usage & Hardware', key: 'Ctrl+3', run: () => ctx?.switchView?.('finops') },
+    { label: 'Tools & Customizations', key: 'Ctrl+4', run: () => ctx?.switchView?.('vault') },
+    { label: 'Switch Project', key: 'WS', run: () => openWorkspaceSwitcherModal(ctx) },
+    { label: 'Settings', key: 'Ctrl+,', run: () => ctx?.openSettingsDrawer?.() },
+    { label: 'Automations', key: 'AUTO', run: () => ctx?.openAutomationsModal?.() },
     ...(ctx?.state?.conversations || []).map((n) => ({ label: `Conversation: ${n.data?.label || n.id}`, key: n.data?.status || 'NODE', run: () => ctx?.openNodeHarness?.(n.id) })),
   ];
   let visible = commands;
   const paint = () => {
     const q = search.value.trim().toLowerCase();
     visible = commands.filter((c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q));
-    list.replaceChildren();
-    if (!visible.length) { list.appendChild(el('div', 'muted', 'No matching commands.')); return; }
-    for (const cmd of visible) {
-      const btn = el('button', 'recent-item', null, { type: 'button' }, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' });
-      btn.append(el('span', null, cmd.label), el('span', 'badge mono', cmd.key));
-      btn.addEventListener('click', () => { close(); void cmd.run(); });
-      list.appendChild(btn);
-    }
+    list.replaceChildren(...(visible.length ? visible.map((cmd) => h('button', {
+      className: 'mx-list-row',
+      type: 'button',
+      onClick: () => { close(); void cmd.run(); },
+    }, h('span', null, cmd.label), h('span', { className: 'mx-tag' }, cmd.key))) : [h('div', { className: 'mx-small' }, 'No matching commands.')]));
   };
   search.addEventListener('input', paint);
   search.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && visible[0]) { ev.preventDefault(); close(); void visible[0].run(); } });
-  closeBtn.addEventListener('click', close); bd.addEventListener('click', (ev) => { if (ev.target === bd) close(); }); window.addEventListener('keydown', onKey);
-  body.append(search, list); dlg.append(head, body); bd.appendChild(dlg); root.replaceChildren(bd); paint(); search.focus();
+  window.addEventListener('keydown', onKey);
+  root.replaceChildren(bd);
+  paint();
+  search.focus();
 }

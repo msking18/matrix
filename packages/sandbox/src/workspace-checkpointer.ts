@@ -74,8 +74,11 @@ function resolveRealWithMissingSuffix(targetPath: string, depth = 0): string {
   return path.join(realpathSync(current), ...suffix);
 }
 
+const MATRIX_CUSTOMIZATION_RE = /^\.matrix\/(?:rules|skills|macros|automations|plugins)(?:\/|$)/i;
+
 function isPersistenceVectorRel(rel: string): boolean {
   const norm = rel.split(path.sep).join('/').toLowerCase();
+  if (MATRIX_CUSTOMIZATION_RE.test(norm)) return false;
   return norm === '.git/hooks' || norm.startsWith('.git/hooks/') ||
     norm === '.git/config' || norm.startsWith('.git/config/') ||
     norm === '.matrix' || norm.startsWith('.matrix/') || norm === '.vscode/tasks.json';

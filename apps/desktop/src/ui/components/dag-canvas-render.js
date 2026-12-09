@@ -4,7 +4,7 @@ import { NODE_H, NODE_W } from './dag-layout-engine.js';
 import { buildColorPillPicker } from './dag-color-picker.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const GROUP_COL = { gemini: '#38BDF8', anthropic: '#FB923C', openai: '#34D399', openrouter: '#C084FC', groq: '#F97316', deepseek: '#3B82F6', xai: '#E2E8F0', mistral: '#F59E0B', together: '#2DD4BF', cerebras: '#F472B6', ollama: '#FACC15', amber: '#F59E0B', emerald: '#34D399', violet: '#C084FC', cyan: '#38BDF8', sky: '#38BDF8', rose: '#F472B6', indigo: '#818CF8' };
+const GROUP_COL = { gemini: 'var(--mx-prov-gemini)', anthropic: 'var(--mx-prov-anthropic)', openai: 'var(--mx-prov-openai)', openrouter: 'var(--mx-prov-open)', groq: 'var(--mx-grp-3)', deepseek: 'var(--mx-grp-1)', xai: 'var(--mx-grp-5)', mistral: 'var(--mx-grp-3)', together: 'var(--mx-grp-2)', cerebras: 'var(--mx-grp-6)', ollama: 'var(--mx-prov-local)', amber: 'var(--mx-grp-3)', emerald: 'var(--mx-grp-2)', violet: 'var(--mx-grp-4)', cyan: 'var(--mx-grp-5)', sky: 'var(--mx-grp-1)', rose: 'var(--mx-grp-6)', indigo: 'var(--mx-grp-1)' };
 const isAuxNode = (n) => n?.type === 'MemoryADRNode' || n?.type === 'CommitProvenanceNode';
 
 /** Creates an SVG namespace element with attributes and optional text content. */
@@ -42,26 +42,33 @@ export function filterGraph(graph, uiState) {
 
 const COLOR_OPTS = [['amber', 'Amber'], ['emerald', 'Emerald'], ['cyan', 'Cyan'], ['violet', 'Violet'], ['rose', 'Rose']];
 
+const DRAG_HINT_TEXT = { add: '+ Add', expand: 'Expanding', remove: 'Release to remove' };
+
 /** Renders dashed group holster frames around visible member nodes. */
-export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup) {
+export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup, dragFeedback = null) {
   layer.replaceChildren();
   for (const group of groups || []) {
-    const members = nodes.filter((n) => n.data?.groupId === group.id && posMap.has(n.id));
-    if (!members.length) continue;
+    const rawMembers = nodes.filter((n) => n.data?.groupId === group.id && posMap.has(n.id));
+    if (!rawMembers.length) continue;
+    const isDragTarget = dragFeedback?.groupId === group.id;
+    const members = isDragTarget && dragFeedback.action === 'remove' && dragFeedback.excludeIds?.size
+      ? (rawMembers.filter((m) => !dragFeedback.excludeIds.has(m.id)).length ? rawMembers.filter((m) => !dragFeedback.excludeIds.has(m.id)) : rawMembers)
+      : rawMembers;
     const xs = members.map((m) => posMap.get(m.id).x), ys = members.map((m) => posMap.get(m.id).y);
     const [x0, y0, x1, y1] = [Math.min(...xs) - 18, Math.min(...ys) - 36, Math.max(...xs) + NODE_W + 18, Math.max(...ys) + NODE_H + 18];
-    const col = GROUP_COL[group.color] || '#F59E0B';
-    const frame = mk('div', 'dag-group-frame', null, { position: 'absolute', left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px`, border: `2px dashed ${col}CC`, background: 'rgba(24, 21, 18, 0.48)', borderRadius: '14px', pointerEvents: 'none', boxSizing: 'border-box', boxShadow: `0 0 16px ${col}24, inset 0 1px 0 rgba(255, 248, 235, 0.06)` });
+    const col = GROUP_COL[group.color] || 'var(--mx-grp-3)';
+    const frame = mk('div', 'dag-group-frame', null, { position: 'absolute', left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px`, border: `2px dashed ${col}CC`, background: 'var(--mx-panel)', borderRadius: '14px', pointerEvents: 'none', boxSizing: 'border-box', boxShadow: `0 0 16px ${col}24, inset 0 1px 0 color-mix(in srgb, var(--mx-ink-1) 6%, transparent)` });
     frame.dataset.groupId = group.id;
-    const head = mk('div', 'dag-holster-head mono', null, { position: 'absolute', left: '12px', top: '-14px', padding: '2px 8px', borderRadius: '999px', fontSize: '10px', fontWeight: 600, color: col, background: 'rgba(15, 14, 13, 0.96)', border: `1px solid ${col}88`, pointerEvents: 'auto', cursor: 'grab', userSelect: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' });
+    if (isDragTarget) frame.dataset.dragState = dragFeedback.action;
+    const head = mk('div', 'dag-holster-head mono', null, { position: 'absolute', left: '12px', top: '-14px', padding: '2px 8px', borderRadius: '999px', fontSize: '10px', fontWeight: 600, color: col, background: 'var(--mx-panel)', border: `1px solid ${col}88`, pointerEvents: 'auto', userSelect: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' });
     head.dataset.groupId = group.id;
     const picker = buildColorPillPicker({ value: group.color || 'amber', onChange: (color) => onUpdateGroup?.({ id: group.id, name: group.name, color }) });
-    const nameSpan = mk('span', null, `${group.name} · ${members.length}`, { cursor: 'grab' });
-    const editBtn = mk('button', null, '✎', { background: 'transparent', border: 'none', color: col, cursor: 'pointer', padding: '0 2px', fontSize: '11px', lineHeight: '1', opacity: '0.85' });
+    const nameSpan = mk('span', null, `${group.name} · ${members.length}`);
+    const editBtn = mk('button', null, 'Edit', { background: 'transparent', border: 'none', color: col, cursor: 'pointer', padding: '0 2px', fontSize: '11px', lineHeight: '1', opacity: '0.85' });
     editBtn.type = 'button'; editBtn.title = 'Rename group';
     const startRename = (ev) => {
       ev.stopPropagation();
-      const inp = mk('input', null, null, { width: '110px', background: '#0B0A09', color: '#F7F4EF', border: `1px solid ${col}`, borderRadius: '4px', fontSize: '10px', padding: '1px 5px', fontFamily: 'var(--font-mono)' });
+      const inp = mk('input', null, null, { width: '110px', background: 'var(--mx-canvas)', color: 'var(--mx-ink-1)', border: `1px solid ${col}`, borderRadius: '4px', fontSize: '10px', padding: '1px 5px', fontFamily: 'var(--mx-font-mono)' });
       inp.value = group.name;
       let done = false;
       const commit = () => { if (done) return; done = true; const next = inp.value.trim(); if (next && next !== group.name) onUpdateGroup?.({ id: group.id, name: next, color: group.color }); else inp.replaceWith(nameSpan); };
@@ -74,6 +81,9 @@ export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup) {
     editBtn.addEventListener('click', startRename);
     nameSpan.addEventListener('dblclick', startRename);
     head.append(picker.el, nameSpan, editBtn);
+    if (isDragTarget && DRAG_HINT_TEXT[dragFeedback.action]) {
+      head.append(mk('span', `dag-holster-hint is-${dragFeedback.action}`, DRAG_HINT_TEXT[dragFeedback.action]));
+    }
     frame.appendChild(head);
     layer.appendChild(frame);
   }
@@ -91,16 +101,17 @@ export function renderEdges(svg, edgeOverlay, edges, posMap, uiState, onSelectEd
     const d = `M ${sx} ${sy} C ${sx} ${sy + dy}, ${tx} ${ty - dy}, ${tx} ${ty}`;
     const isSel = uiState.selectedEdge?.source === edge.source && uiState.selectedEdge?.target === edge.target && uiState.selectedEdge?.edgeKind === edge.edgeKind;
     const isHot = edge.edgeKind === 'HOT_SWAP_HANDOFF' || edge.edgeKind === 'HOT_SWAP', isMem = edge.edgeKind === 'MEMORY_ANCHOR';
-    const stroke = isSel ? '#FBBF24' : isHot ? '#F59E0B' : isMem ? '#C084FC' : edge.edgeKind === 'ARENA_FORK' ? '#38BDF8' : 'rgba(247, 244, 239, 0.24)';
-    if (isHot || isSel) svg.appendChild(mkSvg('path', { d, fill: 'none', stroke: isSel ? 'rgba(251, 191, 36, 0.34)' : 'rgba(245, 158, 11, 0.26)', 'stroke-width': 7 }));
+    const edgeBase = 'var(--mx-edge, var(--mx-line-strong))';
+    const stroke = isSel ? 'var(--mx-ink-1)' : isHot ? edgeBase : isMem ? 'var(--mx-prov-open)' : edge.edgeKind === 'ARENA_FORK' ? 'var(--mx-prov-gemini)' : edgeBase;
+    if (isHot || isSel) svg.appendChild(mkSvg('path', { d, fill: 'none', stroke: `color-mix(in srgb, ${isSel ? 'var(--mx-ink-1)' : edgeBase} 22%, transparent)`, 'stroke-width': 7 }));
     svg.appendChild(mkSvg('path', { d, fill: 'none', stroke, 'stroke-width': isSel ? 2.5 : isHot ? 2 : 1.6, 'stroke-dasharray': isHot ? '6 4' : isMem ? '2 4' : edge.dashed ? '5 4' : 'none' }));
     const hit = mkSvg('path', { d, class: 'dag-edge-hit' });
     hit.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     hit.addEventListener('click', (ev) => { ev.stopPropagation(); onSelectEdge(edge); });
     svg.appendChild(hit);
     const [mx, my] = [(sx + tx) / 2, (sy + ty) / 2];
-    if (isHot) svg.append(mkSvg('circle', { cx: mx, cy: my, r: 9, fill: '#171412', stroke: '#F59E0B', 'stroke-width': 1.2 }), mkSvg('text', { x: mx, y: my + 3.5, fill: '#F59E0B', 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700 }, '⚡'));
-    else if (isMem) svg.append(mkSvg('circle', { cx: mx - 4, cy: my, r: 3.5, fill: '#C084FC' }), mkSvg('circle', { cx: mx + 4, cy: my, r: 3.5, fill: '#F59E0B' }));
+    if (isHot) svg.append(mkSvg('circle', { cx: mx, cy: my, r: 9, fill: 'var(--mx-panel)', stroke: 'var(--mx-ink-1)', 'stroke-width': 1.2 }));
+    else if (isMem) svg.append(mkSvg('circle', { cx: mx - 4, cy: my, r: 3.5, fill: 'var(--mx-prov-open)' }), mkSvg('circle', { cx: mx + 4, cy: my, r: 3.5, fill: 'var(--mx-ink-1)' }));
     if (isSel) {
       const pill = mk('button', 'dag-edge-pill', 'Unlink ×', { position: 'absolute', left: `${mx}px`, top: `${my}px`, transform: 'translate(-50%, -50%)', pointerEvents: 'auto' }, { type: 'button', onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); void onUnlinkEdge(edge); } });
       edgeOverlay.appendChild(pill);

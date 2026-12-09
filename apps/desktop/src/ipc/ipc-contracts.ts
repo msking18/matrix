@@ -189,8 +189,12 @@ export interface DesktopIpcChannelMap extends WorkbenchIpcChannelMap, SwarmIpcCh
     res: { newNodeId: string; handoffMarkdown: string };
   };
   'dag:forkArena': {
-    req: { workspaceId?: string; parentNodeId: string; contenders: Array<{ provider: ProviderId; modelId: string; apiKeyId?: string | null }> };
-    res: { forkedNodeIds: string[] };
+    req: { workspaceId?: string; parentNodeId: string; prompt?: string; contenders: Array<{ provider: ProviderId; modelId: string; apiKeyId?: string | null }> };
+    res: { forkedNodeIds: string[]; runIds?: string[] };
+  };
+  'dag:promoteArenaWinner': {
+    req: { workspaceId?: string; winnerNodeId: string; loserNodeIds?: string[] };
+    res: { winnerNodeId: string; deadEndNodeIds: string[]; merged: boolean; conflictFiles: string[]; summary: string };
   };
   'dashboard:getFinOpsSummary': { req: { workspaceId?: string; dateDay: string; dateMonth: string; timeframe?: FinOpsTimeframe; scope?: 'workspace' | 'all' }; res: FinOpsDashboardPayload };
   'dashboard:getHardwareTelemetry': { req: undefined; res: HardwareDashboardPayload };

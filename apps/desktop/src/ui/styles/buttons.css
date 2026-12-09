@@ -1,0 +1,95 @@
+/* buttons.css: Matrix v3 buttons, segmented controls, and underline tabs. */
+.mx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--mx-s3);
+  border: 1px solid var(--mx-line-control);
+  border-radius: var(--mx-r-control);
+  background: transparent;
+  color: var(--mx-ink-1);
+  font-size: var(--mx-fs-body);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--mx-dur-quick) var(--mx-ease), border-color var(--mx-dur-quick) var(--mx-ease), color var(--mx-dur-quick) var(--mx-ease);
+}
+.mx-btn:hover:not(:disabled) { background: var(--mx-raised); }
+.mx-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mx-btn--sm { height: 26px; padding: 0 var(--mx-s2); font-size: var(--mx-fs-small); }
+
+.mx-btn--primary {
+  background: var(--mx-ink-1);
+  color: var(--mx-ink-inverse);
+  border-color: var(--mx-ink-1);
+  font-weight: 600;
+}
+.mx-btn--primary:hover:not(:disabled) { opacity: 0.9; background: var(--mx-ink-1); }
+
+.mx-btn--ghost { border-color: transparent; color: var(--mx-ink-2); }
+.mx-btn--ghost:hover:not(:disabled) { background: var(--mx-sel); color: var(--mx-ink-1); }
+
+.mx-btn--danger:hover:not(:disabled),
+.mx-btn--danger:focus-visible:not(:disabled) {
+  color: var(--mx-danger);
+  border-color: var(--mx-danger);
+  background: var(--mx-tint-danger);
+}
+
+/* Segmented control (2-4 mutually exclusive options) */
+.mx-seg {
+  display: inline-flex;
+  border: 1px solid var(--mx-line-control);
+  border-radius: var(--mx-r-control);
+  overflow: hidden;
+  background: transparent;
+}
+.mx-seg-btn {
+  height: 28px;
+  padding: 0 var(--mx-s3);
+  border: 0;
+  background: transparent;
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-small);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mx-seg-btn + .mx-seg-btn { border-left: 1px solid var(--mx-line-control); }
+.mx-seg-btn:hover { color: var(--mx-ink-1); }
+.mx-seg-btn[aria-pressed="true"] {
+  background: var(--mx-sel);
+  color: var(--mx-ink-1);
+  font-weight: 600;
+}
+
+/* Underline tabs (up to 5 items) */
+.mx-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--mx-s4);
+  border-bottom: 1px solid var(--mx-line-subtle);
+}
+.mx-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 var(--mx-s1);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-body);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mx-tab:hover { color: var(--mx-ink-1); }
+.mx-tab[aria-selected="true"] {
+  color: var(--mx-ink-1);
+  border-bottom-color: var(--mx-ink-1);
+  font-weight: 600;
+}
+.mx-tab-count { font-size: var(--mx-fs-small); color: var(--mx-ink-3); font-variant-numeric: tabular-nums; }

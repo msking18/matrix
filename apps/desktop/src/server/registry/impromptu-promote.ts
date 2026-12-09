@@ -101,10 +101,12 @@ export async function promoteImpromptuToProject(
 ): Promise<PromoteProjectResult> {
   const { conversation, transcript } = deps.store.getTranscript(input.conversationId);
   const targetDir = (deps.prepareDir ?? preparePromoteTargetDir)(input);
-  try {
-    ensureProjectMemoryInitialized(targetDir, { projectName: input.title?.trim() || basename(targetDir), dataRoot: deps.agMemoryDataDir });
-  } catch (err) {
-    console.warn(`[impromptu-promote] Non-fatal project memory initialization warning for "${targetDir}":`, err instanceof Error ? err.message : String(err));
+  if (!(deps as { skipMemoryInit?: boolean }).skipMemoryInit) {
+    try {
+      ensureProjectMemoryInitialized(targetDir, { projectName: input.title?.trim() || basename(targetDir), dataRoot: deps.agMemoryDataDir });
+    } catch (err) {
+      console.warn(`[impromptu-promote] Non-fatal project memory initialization warning for "${targetDir}":`, err instanceof Error ? err.message : String(err));
+    }
   }
   const bound = await deps.rebindWorkspace(targetDir);
   const rootTitle = input.title?.trim() || conversation.title;

@@ -85,7 +85,7 @@ export interface PersistedTurnView {
 /** Request payload for initiating a streaming turn (`orchestrator:startTurn`). */
 export interface StartTurnInput {
   mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
-  prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrate?: boolean; confidencePct?: number;
+  prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrate?: boolean; confidencePct?: number; disableConfidenceGate?: boolean;
   skillNames?: string[]; filePaths?: string[]; folderPaths?: string[]; mcpServerIds?: string[]; attachments?: HarnessAttachmentInput[];
 }
 

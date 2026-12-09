@@ -17,6 +17,7 @@
     "dev:desktop": "electron apps/desktop/src/main/electron-main.mjs",
     "cli": "node --experimental-strip-types apps/cli/src/bin.ts",
     "check:modularity": "node --experimental-strip-types scripts/check-modularity.ts",
+    "check:design-tokens": "node --experimental-strip-types scripts/check-design-tokens.ts",
     "test": "node --experimental-strip-types scripts/run-tests.ts"
   },
   "devDependencies": {

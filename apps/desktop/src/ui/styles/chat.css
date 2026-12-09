@@ -1,0 +1,119 @@
+/* chat.css: Matrix v3 Node Harness (Chat) tab strip, 40px header, turns with spines, and composer. */
+.chat-tabs-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s2);
+  padding: 0 var(--mx-s3);
+  height: 36px;
+  background: var(--mx-panel);
+  border-bottom: 1px solid var(--mx-line-subtle);
+  flex-shrink: 0;
+}
+.chat-tabs-list { display: flex; align-items: center; gap: var(--mx-s1); overflow-x: auto; min-width: 0; }
+.chat-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--mx-s2);
+  border-radius: var(--mx-r-control);
+  color: var(--mx-ink-2);
+  background: transparent;
+  flex-shrink: 0;
+}
+.chat-tab.is-active { background: var(--mx-sel); color: var(--mx-ink-1); }
+.chat-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--mx-fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0;
+}
+.chat-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
+  color: var(--mx-ink-3);
+  border-radius: var(--mx-r-data);
+  cursor: pointer;
+  padding: 0;
+}
+.chat-tab-close:hover { background: var(--mx-sel); color: var(--mx-ink-1); }
+.chat-tabs-actions { display: flex; align-items: center; gap: var(--mx-s1); flex-shrink: 0; }
+
+/* 40px single-row Node Header */
+.harness-header {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s3);
+  padding: 0 var(--mx-s3);
+  background: var(--mx-canvas);
+  border-bottom: 1px solid var(--mx-line-subtle);
+  flex-shrink: 0;
+}
+.harness-header-left { display: flex; align-items: center; gap: var(--mx-s2); min-width: 0; flex: 1 1 auto; }
+.harness-header-right { display: flex; align-items: center; gap: var(--mx-s2); flex: 0 0 auto; }
+.harness-title-in {
+  width: 210px;
+  min-width: 120px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--mx-r-control);
+  background: transparent;
+  color: var(--mx-ink-1);
+  font-size: var(--mx-fs-body);
+  font-weight: 600;
+  padding: 0 var(--mx-s2);
+}
+.harness-title-in:hover, .harness-title-in:focus { background: var(--mx-raised); border-color: var(--mx-line-control); }
+.harness-stats { font-size: var(--mx-fs-small); color: var(--mx-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Transcript & Composer */
+.harness-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding: var(--mx-s2) var(--mx-s3);
+  background: var(--mx-raised);
+  border: 1px solid var(--mx-line-control);
+  border-radius: var(--mx-r-control);
+}
+.harness-composer-row { display: flex; align-items: center; justify-content: space-between; gap: var(--mx-s2); flex-wrap: wrap; }
+.harness-composer-ctrl { display: flex; align-items: center; gap: var(--mx-s2); flex-wrap: wrap; min-width: 0; }
+.harness-composer-bottom { display: flex; align-items: flex-end; gap: var(--mx-s2); }
+.harness-conf-in { width: 58px; height: 26px; padding: 0 var(--mx-s2); }
+.harness-conf-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mx-fs-small); color: var(--mx-ink-2); }
+.harness-chip-row[data-empty="true"] { display: none; }
+.harness-folder-chip[hidden] { display: none; }
+.harness-composer .orch-toggle-btn {
+  background: transparent;
+  color: var(--mx-ink-1);
+  border-color: var(--mx-line-control);
+}
+.harness-composer .orch-toggle-btn[aria-pressed="true"] {
+  background: var(--mx-sel);
+  color: var(--mx-ink-1);
+  border-color: var(--mx-ink-1);
+}
+
+/* Polish: tab title/worktree icon, header shrink, composer gate/conf */
+.chat-tab-btn { min-width: 0; }
+.chat-tab-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tab-wt { display: inline-flex; align-items: center; flex-shrink: 0; }
+.harness-header { flex-wrap: nowrap; min-height: 40px; }
+.harness-header-left { overflow: hidden; }
+.harness-header-right { flex-shrink: 0; }
+.harness-conf-in { width: 72px; }
+.harness-composer-ctrl .mx-small { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

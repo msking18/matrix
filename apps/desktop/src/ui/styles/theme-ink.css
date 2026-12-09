@@ -1,0 +1,48 @@
+/* theme-ink.css: Ink (dark). Blue-black, lowest luminance. Best for long sessions and OLED; flattest surfaces.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root. */
+:root[data-theme="ink"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #11131A;
+  --mx-panel:   #171A23;
+  --mx-raised:  #1E222D;
+  --mx-overlay: #262B38;
+  --mx-line-subtle: #202533;
+  --mx-line:        #2E3446;
+  --mx-line-strong: #4A5268;
+  --mx-line-control: #626B86;
+
+  --mx-ink-1: #E8EAF2;
+  --mx-ink-2: #AEB4C6;
+  --mx-ink-3: #939AB0;
+  --mx-ink-inverse: #0E1016;
+
+  --mx-sel: rgb(255 255 255 / 0.08);
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #D08A62;
+  --mx-prov-gemini:     #6C9BFF;
+  --mx-prov-openai:     #45B7B0;
+  --mx-prov-open:       #A68BEF;
+  --mx-prov-local:      #C8C2A8;
+
+  --mx-ok:     #8CC56A;
+  --mx-warn:   #E6B450;
+  --mx-danger: #F0616D;
+  --mx-tint-warn:   rgb(230 180 80 / 0.12);
+  --mx-tint-danger: rgb(240 97 109 / 0.12);
+
+  /* Muted DAG group border palette */
+  --mx-grp-1: #556784;
+  --mx-grp-2: #507464;
+  --mx-grp-3: #7E6F4E;
+  --mx-grp-4: #6F5E85;
+  --mx-grp-5: #4B707B;
+  --mx-grp-6: #825D5E;
+
+  --mx-scrim: rgb(0 0 0 / 0.60);
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}

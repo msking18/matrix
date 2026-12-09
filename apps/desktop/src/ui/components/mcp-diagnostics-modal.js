@@ -4,7 +4,7 @@ import { HEALTH_BADGE } from './mcp-registry-banners.helper.js';
 
 const PRE_CSS = {
   margin: '0', padding: '10px', maxHeight: '220px', overflow: 'auto', fontSize: '11px', whiteSpace: 'pre-wrap',
-  borderRadius: '8px', background: 'rgba(11, 10, 9, 0.6)', border: '1px solid rgba(247, 244, 239, 0.08)',
+  borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)',
 };
 const el = (tag, cls, text, props, styles) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -27,7 +27,7 @@ export function openMcpDiagnosticsModal(ctx, server, onChanged) {
     badges.append(el('span', 'badge mono', serverId), el('span', 'badge badge-gemini mono', server?.transport || 'stdio'), el('span', 'badge badge-gold mono', poolScope), healthPill);
 
     const metaBox = el('div', 'mono muted', '', null, { fontSize: '11px', wordBreak: 'break-all' });
-    const errBox = el('div', 'posture-card', '', null, { display: 'none', borderColor: 'rgba(248, 113, 113, 0.45)', background: 'rgba(248, 113, 113, 0.08)', fontSize: '12px' });
+    const errBox = el('div', 'posture-card', '', null, { display: 'none', borderColor: 'var(--mx-danger)', background: 'var(--mx-tint-danger)', fontSize: '12px' });
 
     const restartBtn = el('button', 'btn btn-sm btn-primary', 'Restart Server', { type: 'button' });
     const refreshBtn = el('button', 'btn btn-sm', 'Refresh', { type: 'button' });

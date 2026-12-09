@@ -47,13 +47,15 @@ export function pushSkillMatches(out, ctx, q, labelPrefix) {
   }
 }
 
-/** Parses optional `@` prefix filter (`file:`, `folder:`, `skill:`, `mcp:`) and remaining query. */
+/** Parses optional `@` prefix filter (`file:` / `file`, `folder:` / `folder`, `skill:` / `skill`, `mcp:` / `mcp`) and remaining query. */
 export function parseAtQuery(rawQ) {
-  const lower = String(rawQ || '').toLowerCase();
+  const raw = String(rawQ || '');
+  const lower = raw.toLowerCase();
   for (const [pfx, kind] of AT_PREFIXES) {
-    if (lower.startsWith(pfx)) return { prefix: kind, query: lower.slice(pfx.length), rawQuery: String(rawQ || '').slice(pfx.length) };
+    if (lower.startsWith(pfx)) return { prefix: kind, query: lower.slice(pfx.length), rawQuery: raw.slice(pfx.length) };
+    if (lower === kind) return { prefix: kind, query: '', rawQuery: '' };
   }
-  return { prefix: null, query: lower, rawQuery: String(rawQ || '') };
+  return { prefix: null, query: lower, rawQuery: raw };
 }
 
 /** Scores an `@` mention candidate against normalized query `q` so exact/basename matches rank first. */

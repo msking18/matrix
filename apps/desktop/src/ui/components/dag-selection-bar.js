@@ -14,8 +14,8 @@ export function buildDagSelectionBar({ ctx, uiState, getNodes, onRefresh, onClea
   const bar = mk('div', 'dag-selection-bar', null, null, {
     position: 'absolute', left: '50%', bottom: '16px', transform: 'translateX(-50%)', zIndex: '25',
     display: 'none', alignItems: 'center', gap: '8px', padding: '6px 10px', borderRadius: '999px',
-    background: 'rgba(18, 16, 14, 0.96)', border: '1px solid rgba(245, 158, 11, 0.45)',
-    boxShadow: '0 10px 28px rgba(0,0,0,0.65)', backdropFilter: 'blur(16px)',
+    background: 'var(--mx-panel)', border: '1px solid var(--mx-line-strong)',
+    boxShadow: '0 10px 28px var(--mx-scrim)', backdropFilter: 'blur(16px)',
   });
 
   const countEl = mk('span', 'badge badge-gold mono', '0 selected');

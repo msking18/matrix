@@ -64,9 +64,9 @@ export function openAddProjectModal(ctx, initialTab = 'open') {
           ev.preventDefault();
           void runSubmit(ctx, submitBtn, async () => {
             const res = await ctx.invokeIpc('project:openOrCreate', {
-              mode: 'create',
+              mode: 'NEW',
               name: nameIn.value.trim(),
-              parentDir: parentIn.value.trim(),
+              path: parentIn.value.trim(),
               initGit: gitCb.checked,
             });
             await openTarget(res.workspaceDir || res.workspaceId, `Created ${res.workspaceName || nameIn.value.trim()}`);
@@ -84,9 +84,9 @@ export function openAddProjectModal(ctx, initialTab = 'open') {
           ev.preventDefault();
           void runSubmit(ctx, submitBtn, async () => {
             const res = await ctx.invokeIpc('project:openOrCreate', {
-              mode: 'clone',
-              gitUrl: urlIn.value.trim(),
-              workspaceDir: destIn.value.trim(),
+              mode: 'REMOTE',
+              remoteUrl: urlIn.value.trim(),
+              path: destIn.value.trim(),
             });
             await openTarget(res.workspaceDir || res.workspaceId, `Cloned ${res.workspaceName || 'repository'}`);
           });

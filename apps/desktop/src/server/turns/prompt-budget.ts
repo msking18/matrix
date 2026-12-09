@@ -104,7 +104,10 @@ export function selectEligibleHistory(history: PersistedTurnView[]): Array<{ rol
       && t.status !== 'STREAMING'
       && t.status !== 'WARNING'
       && t.status !== 'FAILED'
-      && t.status !== 'ABORTED');
+      && (t.status !== 'ABORTED' || t.role === 'assistant'))
+    .map((t) => (t.status === 'ABORTED' && t.role === 'assistant'
+      ? { role: t.role, content: `${t.content.trimEnd()}\n\n[Interrupted by user before completion]`, createdAt: t.createdAt }
+      : { role: t.role, content: t.content, createdAt: t.createdAt }));
 }
 
 /**

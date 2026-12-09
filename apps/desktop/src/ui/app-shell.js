@@ -1,4 +1,4 @@
-/** @fileoverview Matrix UI application shell, authenticated IPC/SSE bridge, live telemetry, and perspective router. */
+/** @fileoverview Matrix v3 UI application shell, authenticated IPC/SSE bridge, live telemetry, and perspective router. */
 import { mountLaunchpadView } from './views/launchpad.view.js';
 import { mountDagCanvasView } from './views/dag-canvas.view.js';
 import { mountProvenanceBlameView } from './views/provenance-blame.view.js';
@@ -9,10 +9,10 @@ import { mountSwarmControlView } from './views/swarm-control.view.js';
 import { applyAppearanceSettings, mountSettingsView } from './views/settings.view.js';
 import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
 import { mountAutomationsStudioView } from './views/automations-studio.view.js';
-import { mountLlmSwitcher, openCommandPalette } from './components/llm-switcher.js';
+import { openCommandPalette } from './components/command-palette.js';
 import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
 import { mountSidebarBackgroundTasks, renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
-import { openAddProjectModal, openWorkspaceSwitcherModal } from './components/workspace-modals.js';
+import { openAddProjectModal } from './components/workspace-modals.js';
 import { mountWindowControls } from './components/window-controls.js';
 import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } from './components/auth-client.js';
 import { mountProjectBar } from './components/project-bar.js';
@@ -20,10 +20,13 @@ import { loadLastModelSelection } from './components/harness-draft-store.js';
 import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
+import { mountShellDock } from './components/shell-dock.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
-const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms'];
+const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
+const CONV_PANEL_VIEWS = new Set(['dag', 'harness', 'swarms']);
 const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
+const VIEW_TITLES = { launchpad: 'Home', dag: 'Graph', provenance: 'Provenance', finops: 'Usage', vault: 'Tools', swarms: 'Swarms', automations: 'Automations', settings: 'Settings', 'workspace-settings': 'Settings' };
 
 /** Invokes a typed control-plane IPC channel over `POST /api/ipc` with Bearer/cookie auth. */
 export const invokeIpc = authedInvokeIpc;
@@ -41,28 +44,36 @@ export function createAppController() {
   const lastSel = loadLastModelSelection(), state = {
     activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [], isPopout: false, vcsKind: 'git', recentWorkspaces: [], workspaceFiles: [], workspaceFolders: [], openWorkspaces: [], pendingApprovals: [],
     settings: null, highlightedNodeId: null, hardware: null, finops: null, activeProvider: lastSel?.provider || 'gemini', activeModelId: lastSel?.modelId || 'gemini-2.5-pro', activeModel: lastSel?.activeModel || 'Gemini 2.5 Pro', thinkingLevel: lastSel?.thinkingLevel || 'auto', orchestration: null,
-    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null,
+    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null, vaultTab: null,
   };
-  let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null;
+  let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null, dockCtrl = null, manualPanelOverride = null;
   const els = Object.fromEntries([
-    'main-view', 'project-bar', 'hardware-pill', 'spend-ticker', 'spend-bar-fill', 'workspace-badge', 'vcs-badge', 'sidebar-conversations',
+    'main-view', 'project-bar', 'hardware-pill', 'spend-ticker', 'workspace-badge', 'vcs-badge', 'sidebar-conversations',
     'sidebar-quick-chats', 'sidebar-tasks-list', 'clear-tasks-btn', 'new-quick-chat-btn', 'automations-rail-btn', 'refresh-telemetry-btn', 'workspace-switcher-btn', 'workspace-settings-btn', 'new-conversation-btn',
-    'settings-btn', 'sidebar-rail', 'sidebar-collapse-btn', 'cmdk-btn', 'crumb-workspace', 'crumb-node', 'crumb-phase',
-    'sidebar-runtime-label', 'sidebar-runtime-sub', 'os-latency', 'os-engine-status', 'llm-switcher-mount',
+    'settings-btn', 'keys-rail-btn', 'dock-toggle-btn', 'sidebar-rail', 'sidebar-collapse-btn', 'conversations-panel', 'bottom-dock', 'cmdk-btn', 'crumb-workspace', 'crumb-node', 'crumb-phase',
+    'sidebar-runtime-label', 'os-latency', 'os-engine-status', 'os-engine-dot', 'sb-engine-btn', 'sb-hw-btn', 'sb-spend-btn',
   ].map((id) => [id, document.getElementById(id)]));
-  const railButtons = Array.from(document.querySelectorAll('.rail-btn[data-view]'));
+  const railButtons = Array.from(document.querySelectorAll('#sidebar-rail [data-view]'));
   const setText = (id, text) => { if (els[id]) els[id].textContent = String(text); };
-  const safe = async (fn, errMsg) => { try { await fn(); } catch (err) { if (errMsg) showToast(err instanceof Error ? err.message : errMsg, 'error'); } };
+  const safe = async (fn, errMsg) => { try { await fn(); } catch (err) { if (errMsg) showToast(err instanceof Error ? errMsg.message : errMsg, 'error'); } };
   const scopedIpc = (ch, pl, wsId) => authedInvokeIpc(ch, pl, wsId === null ? undefined : (wsId ?? (GLOBAL_IPC_NO_WS.has(ch) ? undefined : state.workspaceId || undefined)));
+
+  function syncConvPanelVisibility(viewName) {
+    const panel = els['conversations-panel'];
+    if (!panel) return;
+    const shouldShow = manualPanelOverride !== null ? manualPanelOverride : CONV_PANEL_VIEWS.has(viewName);
+    panel.hidden = !shouldShow;
+    els['sidebar-collapse-btn']?.setAttribute('aria-expanded', String(shouldShow));
+  }
 
   function syncCrumbs() {
     const parts = String(state.workspaceDir || '').split(/[\\/]/).filter(Boolean);
     const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'impromptu';
     const conv = isImp ? state.impromptuConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
     setText('crumb-workspace', state.workspaceName || parts[parts.length - 1] || 'No Project');
-    const isWsSet = state.activeView === 'workspace-settings', isSwarms = state.activeView === 'swarms', isAuto = state.activeView === 'automations';
-    setText('crumb-node', isWsSet ? 'Workspace Settings' : isSwarms ? 'Swarm Mission Control' : isAuto ? 'Automation Studio' : state.activeView === 'settings' ? 'Settings' : isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Workspace Graph'));
-    setText('crumb-phase', (state.activeView === 'settings' || isWsSet) ? 'CONFIG' : isSwarms ? 'SWARM' : isAuto ? 'STUDIO' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
+    const nodeText = state.activeView === 'harness' ? (isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Chat')) : state.activeView === 'vault' && state.vaultTab === 'vault' ? 'Keys' : (VIEW_TITLES[state.activeView] || 'Home');
+    setText('crumb-node', nodeText);
+    setText('crumb-phase', (state.activeView === 'settings' || state.activeView === 'workspace-settings') ? 'CONFIG' : state.activeView === 'swarms' ? 'SWARM' : state.activeView === 'automations' ? 'STUDIO' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
   }
 
   const renderSidebarConversations = () => renderConversationsList(els['sidebar-conversations'], { state, ctx, openNodeHarness, loadHealth, switchView });
@@ -95,14 +106,19 @@ export function createAppController() {
     if (state.activeViewCleanup) { state.activeViewCleanup(); state.activeViewCleanup = null; }
     const targetView = VIEW_MOUNTERS[viewName] ? viewName : 'launchpad';
     state.activeView = targetView;
-    for (const btn of railButtons) btn.classList.toggle('is-active', btn.dataset.view === targetView);
-    renderSidebarQuickChats(); syncCrumbs();
+    const isKeys = targetView === 'vault' && state.vaultTab === 'vault';
+    for (const btn of railButtons) {
+      const dv = btn.dataset.view;
+      btn.dataset.active = String(isKeys ? dv === 'keys' : (dv === targetView && !isKeys));
+    }
+    syncConvPanelVisibility(targetView); renderSidebarQuickChats(); syncCrumbs();
     if (!els['main-view']) return;
     if (targetView === 'harness' && chatTabs && state.harnessTarget) { await chatTabs.openTab({ workspaceId: state.workspaceId, ...state.harnessTarget }); return; }
     els['main-view'].replaceChildren();
     await VIEW_MOUNTERS[targetView](els['main-view'], ctx);
   }
 
+  const openVaultTab = (tabId) => { state.vaultTab = tabId || 'mcp'; return switchView('vault'); };
   const setSelectedNodeInfo = (info) => { Object.assign(state, { selectedNodeId: info?.id || null, selectedNodeLabel: info?.label || info?.title || '', selectedNodePhase: info?.phase || 'IDLE' }); syncCrumbs(); };
   const jumpToDagNode = (nodeId) => { state.highlightedNodeId = nodeId || null; void switchView('dag'); };
   const openNodeHarness = (nodeId) => { if (state.selectedNodeId !== nodeId) Object.assign(state, { selectedNodeLabel: '', selectedNodePhase: 'EXECUTE' }); Object.assign(state, { harnessTarget: { mode: 'project', nodeId }, selectedNodeId: nodeId }); renderSidebarConversations(); return switchView('harness'); };
@@ -127,7 +143,6 @@ export function createAppController() {
   }, 'Failed to load workspace context');
 
   const switchWorkspace = (dirOrId, opts = {}) => safe(() => workspaceNav.switchWorkspace(dirOrId, opts), 'Failed to switch workspace');
-
   const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('impromptu:list', { includeArchived: false }); state.impromptuConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
   const openSettingsDrawer = () => switchView('settings');
   const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
@@ -136,15 +151,18 @@ export function createAppController() {
     const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel });
     await loadHealth(); if (res?.node?.id) await openNodeHarness(res.node.id);
   }, 'Failed to create conversation');
+  const toggleConvPanel = () => { const p = els['conversations-panel']; if (!p) return; manualPanelOverride = p.hidden; syncConvPanelVisibility(state.activeView); };
 
   const ctx = {
     invokeIpc: scopedIpc, authedFetch, state, jumpToDagNode, refreshTopTelemetry, syncTelemetryInterval, showToast, switchView, switchWorkspace, setSelectedNodeInfo,
     applyWorkspaceContext, loadWorkspaceContext, refreshWorkspaceHealth: () => Promise.all([loadHealth(), syncPooledActivity(ctx, projectBar)]),
-    openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation, createQuickChat,
+    openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation, createQuickChat, openVaultTab,
+    toggleDock: () => dockCtrl?.toggle?.(), toggleConvPanel,
     openAutomationsModal: (nodeId) => openAutomationsDialog(ctx, nodeId ?? state.selectedNodeId, () => (state.activeView === 'dag' ? switchView('dag') : undefined)), refreshQuickChats,
   };
 
-  mountWindowControls(); if (els['llm-switcher-mount']) mountLlmSwitcher(els['llm-switcher-mount'], ctx);
+  mountWindowControls();
+  dockCtrl = mountShellDock(els['bottom-dock'], { ctx });
   chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
   const sidebarTasks = mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   workspaceNav = createWorkspaceNavController({
@@ -152,27 +170,35 @@ export function createAppController() {
     refreshTopTelemetry, refreshSidebarTasks: () => sidebarTasks?.refresh?.(), switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
   });
   projectBar = mountProjectBar(els['project-bar'], {
-    state,
-    onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir),
-    onOpenNew: () => openAddProjectModal(ctx),
-    onPopoutWorkspace: (w) => openPopoutWindowForWorkspace(w),
-    onCloseWorkspace: (w) => safe(() => workspaceNav.closeWorkspace(w), 'Failed to close workspace'),
+    state, onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir), onOpenNew: () => openAddProjectModal(ctx),
+    onPopoutWorkspace: (w) => openPopoutWindowForWorkspace(w), onCloseWorkspace: (w) => safe(() => workspaceNav.closeWorkspace(w), 'Failed to close workspace'),
     onShowApprovals: (list) => showCrossProjectApprovalsModal(ctx, list, { onJumpToApproval: (ap) => (ap.workspaceId && ap.workspaceId !== state.workspaceId ? switchWorkspace(ap.workspaceId, { nodeId: ap.nodeId }) : openNodeHarness(ap.nodeId)) }),
   });
-  for (const btn of railButtons) btn.addEventListener('click', () => void switchView(btn.dataset.view || 'launchpad'));
+
+  for (const btn of railButtons) btn.addEventListener('click', () => {
+    const v = btn.dataset.view || 'launchpad';
+    if (v === 'keys') { void openVaultTab('vault'); return; }
+    if (v === 'vault') { state.vaultTab = 'mcp'; }
+    void switchView(v);
+  });
   for (const [id, fn] of [
-    ['refresh-telemetry-btn', refreshTopTelemetry], ['workspace-switcher-btn', () => openWorkspaceSwitcherModal(ctx)], ['workspace-settings-btn', () => switchView('workspace-settings')],
-    ['new-conversation-btn', createNewConversation], ['settings-btn', openSettingsDrawer],
-    ['automations-rail-btn', () => switchView('automations')], ['new-quick-chat-btn', createQuickChat], ['cmdk-btn', () => openCommandPalette(ctx)],
-    ['sidebar-collapse-btn', () => els['sidebar-collapse-btn'].setAttribute('aria-expanded', String(!els['sidebar-rail']?.classList.toggle('is-collapsed')))],
+    ['refresh-telemetry-btn', refreshTopTelemetry], ['workspace-switcher-btn', () => openCommandPalette(ctx, { initialPrefix: '#' })],
+    ['workspace-settings-btn', () => { state.settingsScope = 'project'; state.settingsTab = 'workspace-policy'; return switchView('settings'); }], ['new-conversation-btn', createNewConversation],
+    ['new-quick-chat-btn', createQuickChat], ['cmdk-btn', () => openCommandPalette(ctx)],
+    ['dock-toggle-btn', () => dockCtrl?.toggle?.()], ['sidebar-collapse-btn', toggleConvPanel],
+    ['sb-engine-btn', () => openVaultTab('vault')], ['sb-hw-btn', () => switchView('finops')], ['sb-spend-btn', () => switchView('finops')],
   ]) els[id]?.addEventListener('click', () => { void fn(); });
+
   window.addEventListener('keydown', (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openCommandPalette(ctx); return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'k') { ev.preventDefault(); void openCommandPalette(ctx); return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'b') { ev.preventDefault(); toggleConvPanel(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === '`') { ev.preventDefault(); dockCtrl?.toggle?.(); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === ',') { ev.preventDefault(); void switchView('settings'); return; }
     if (!ev.ctrlKey || ev.altKey || ev.shiftKey) return;
     if (ev.key === '0') { ev.preventDefault(); void switchView('launchpad'); return; }
+    if (ev.key === '7') { ev.preventDefault(); void openVaultTab('vault'); return; }
     const idx = Number(ev.key) - 1;
-    if (idx >= 0 && idx < VIEW_ORDER.length) { ev.preventDefault(); void switchView(VIEW_ORDER[idx]); }
+    if (idx >= 0 && idx < VIEW_ORDER.length) { ev.preventDefault(); if (VIEW_ORDER[idx] === 'vault') state.vaultTab = 'mcp'; void switchView(VIEW_ORDER[idx]); }
   });
 
   void initAuthClient().then(async () => {
@@ -187,6 +213,7 @@ export function createAppController() {
     }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated', 'swarm.*', 'automation.*']);
     const init = parseInitialUrlParams(typeof window !== 'undefined' ? window.location.search : '');
     state.isPopout = Boolean(init.popout);
+    if (state.isPopout && typeof document !== 'undefined') document.documentElement.dataset.popout = 'true';
     if (init.workspaceId) await switchWorkspace(init.workspaceId, { skipViewSwitch: true });
     await Promise.all([...(init.workspaceId ? [] : [loadHealth(), loadWorkspaceContext()]), refreshQuickChats(), syncPooledActivity(ctx, projectBar)]);
     syncTelemetryInterval();

@@ -1,0 +1,41 @@
+/* theme-mochi.css: Sakura Mochi (light). Rice-paper white with a faint blush; plum-black ink. Softer radii.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root.
+   Contrast (WCAG): ink-1 13.6:1, ink-2 7.3:1, ink-3 5.2:1 (worst of canvas/panel/raised),
+   control border 3.8:1 (worst of panel/raised), provider hues >= 4.5:1 on panel. */
+:root[data-theme="mochi"] {
+  color-scheme: light;
+
+  --mx-canvas:  #F6EFEC;
+  --mx-panel:   #FBF7F5;
+  --mx-raised:  #FFFFFF;
+  --mx-overlay: #FFFFFF;
+  --mx-line-subtle: #EADFDB;
+  --mx-line:        #DACBC6;
+  --mx-line-strong: #B09E99;
+  --mx-line-control: #8E7B76;  /* borders of inputs and buttons: >= 3:1 */
+
+  --mx-ink-1: #2A2226;
+  --mx-ink-2: #5B4F54;
+  --mx-ink-3: #6F6165;
+  --mx-ink-inverse: #FBF6F4;
+
+  --mx-sel: #F3D6DC;          /* selected row / active nav item background */
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #B4592F;
+  --mx-prov-gemini:     #2F66D9;
+  --mx-prov-openai:     #0E7F78;
+  --mx-prov-openrouter: #7650D1;
+  --mx-prov-local:      #7C7348;
+
+  --mx-ok:     #3F7F2A;
+  --mx-warn:   #8F6700;
+  --mx-danger: #C73344;
+  --mx-tint-warn:   rgb(143 103 0 / 0.12);
+  --mx-tint-danger: rgb(199 51 68 / 0.10);
+
+  --mx-shadow-float: 0 6px 20px rgb(60 35 40 / 0.14), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 3px;
+  --mx-r-control: 8px;
+  --mx-r-float: 14px;
+}

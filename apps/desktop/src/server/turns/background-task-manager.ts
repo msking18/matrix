@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve, sep } from 'node:path';
+import { resolveSandboxSpawnSpec } from '../../../../../packages/sandbox/src/index.ts';
 import type { BackgroundTaskFilter, BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
 import {
   appendTail, buildSanitizedTaskEnv, combineAndScrubOutput, DEFAULT_SHELL_TIMEOUT_MS,
@@ -75,10 +76,16 @@ export class BackgroundTaskManager {
     }
     const rec = this.createShellRecord(taskId, opts);
     const timeoutMs = opts.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS;
+    const spec = resolveSandboxSpawnSpec({
+      command: opts.command,
+      cwd: rec.cwd,
+      requestedMode: opts.sandboxMode,
+      allowNetwork: Boolean(opts.bypassSandbox),
+    });
 
     return new Promise((resolveRun) => {
       let stdout = '', stderr = '', timedOut = false, aborted = false, killed = false, settled = false;
-      const proc = spawn(opts.command, { cwd: rec.cwd, shell: true, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const proc = spawn(spec.file, spec.args, { cwd: rec.cwd, shell: spec.shell, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       if (typeof proc.pid === 'number') rec.pid = proc.pid;
 
       const terminate = (asKilled: boolean): void => { if (asKilled) killed = true; terminateChildProcess(proc); setTimeout(() => finish(null), 200).unref?.(); };
@@ -105,7 +112,7 @@ export class BackgroundTaskManager {
         const ok = exitCode === 0 && !timedOut && !aborted && !killed;
         rec.status = (killed || aborted) ? 'killed' : (ok ? 'completed' : 'failed');
         this.persist(); this.emitChange();
-        resolveRun({ taskId, ok, stdout: scrubbed.stdout, stderr: scrubbed.stderr, output: scrubbed.output, exitCode, ...(timedOut ? { timedOut: true } : {}), ...(aborted ? { aborted: true } : {}) });
+        resolveRun({ taskId, ok, stdout: scrubbed.stdout, stderr: scrubbed.stderr, output: scrubbed.output, exitCode, actualTier: spec.actualTier, ...(timedOut ? { timedOut: true } : {}), ...(aborted ? { aborted: true } : {}) });
       };
       proc.once('error', (err) => finish(null, err.message));
       proc.once('close', (code) => finish(code));
@@ -180,6 +187,15 @@ export class BackgroundTaskManager {
     }
     if (cleared > 0) { this.persist(); this.emitChange(); }
     return cleared;
+  }
+
+  /** Terminates all currently running background shell tasks for `nodeId`. */
+  killForNode(nodeId: string): number {
+    let count = 0;
+    for (const [id, task] of this.tasks) {
+      if (task.nodeId === nodeId && task.status === 'running' && this.kill(id)) count++;
+    }
+    return count;
   }
 
   /** Terminates all currently running background shell tasks. */

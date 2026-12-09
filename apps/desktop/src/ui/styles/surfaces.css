@@ -1,0 +1,104 @@
+/* surfaces.css: panels, cards, provider chips, sandbox badges, survival bars, empty states, progress. */
+.mx-panel {
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line-subtle);
+  padding: var(--mx-s4);
+}
+.mx-card {
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line-subtle);
+  border-radius: var(--mx-r-float);
+  padding: var(--mx-s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s3);
+}
+
+.mx-provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  padding-left: 9px;
+  color: var(--mx-ink-1);
+  font-size: var(--mx-fs-small);
+  white-space: nowrap;
+}
+.mx-provider-chip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  background: var(--mx-spine, var(--mx-ink-3));
+}
+.mx-gateway-tag { color: var(--mx-ink-3); font-size: var(--mx-fs-small); }
+
+.mx-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px var(--mx-s2);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-data);
+  font-size: var(--mx-fs-small);
+  color: var(--mx-ink-2);
+  white-space: nowrap;
+}
+.mx-sandbox-badge[data-tone="warn"] {
+  color: var(--mx-warn);
+  border-color: var(--mx-warn);
+  background: var(--mx-tint-warn);
+}
+
+/* Survival bar (6px: solid provider fill + hatched wasted segment) */
+.mx-survival { display: flex; align-items: center; gap: var(--mx-s2); min-width: 120px; }
+.mx-survival-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: var(--mx-r-data);
+  background: repeating-linear-gradient(135deg, var(--mx-line-strong) 0 2px, transparent 2px 5px);
+  overflow: hidden;
+}
+.mx-survival-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--mx-pct, 0%);
+  background: var(--mx-spine, var(--mx-ink-1));
+}
+.mx-survival-num { font-size: var(--mx-fs-small); font-variant-numeric: tabular-nums; color: var(--mx-ink-2); white-space: nowrap; }
+
+/* Left-aligned empty state */
+.mx-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mx-s2);
+  padding: var(--mx-s5);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line-subtle);
+  border-radius: var(--mx-r-float);
+}
+.mx-empty-actions { display: flex; align-items: center; gap: var(--mx-s2); margin-top: var(--mx-s1); flex-wrap: wrap; }
+
+/* Progress line (2px indeterminate or determinate) */
+.mx-progress {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background: var(--mx-line-subtle);
+  overflow: hidden;
+}
+.mx-progress-fill { height: 100%; width: var(--mx-pct, 0%); background: var(--mx-ink-1); }
+.mx-progress[data-indeterminate="true"] .mx-progress-fill {
+  width: 32%;
+  animation: mx-indet 1.3s var(--mx-ease) infinite;
+}
+@keyframes mx-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+@media (prefers-reduced-motion: reduce) {
+  .mx-progress[data-indeterminate="true"] .mx-progress-fill { animation: none; width: 100%; opacity: 0.45; }
+}

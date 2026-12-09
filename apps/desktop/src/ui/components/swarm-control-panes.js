@@ -1,8 +1,9 @@
 /** @fileoverview Pure pane renderers for the 3-pane Swarm Mission Control (Roster, IPC Board, Worker Inspector). */
+import { h } from './dom.js';
+import { mxButton, mxEmptyState, mxProviderChip, mxStatus } from './mx-primitives.js';
 import { openSwarmArtifactModal } from './swarm-artifact-modal.js';
-import { formatSwarmStatusBadge, mk } from './inspector-swarm-card.js';
+import { formatSwarmStatusBadge } from './inspector-swarm-card.js';
 
-const dotCls = (st) => `swarm-dot is-${String(st || 'running').toLowerCase()}`;
 const runAct = async (ctx, btn, fn) => {
   if (btn) btn.disabled = true;
   try { await fn(); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
@@ -11,19 +12,21 @@ const runAct = async (ctx, btn, fn) => {
 
 /** Left pane: optional workspace swarm switcher + workers grouped by live status. */
 export function renderSwarmRosterPane(el, { swarms = [], selectedSwarmId, workers = [], selectedWorkerId, showSwarmPicker, onSelectSwarm, onSelectWorker }) {
-  const frag = document.createDocumentFragment();
-  const hdr = mk('div', 'swarm-mc-pane-hdr');
-  hdr.append(mk('span', null, 'Workers'), mk('span', 'swarm-roster-meta mono', `${workers.length}`));
-  frag.append(hdr);
+  const hdr = h('div', { className: 'mx-swarm-pane-hdr' },
+    h('span', null, 'Workers'),
+    h('span', { className: 'mx-tag mx-tabular' }, String(workers.length)),
+  );
 
-  const scroll = mk('div', 'swarm-mc-scroll');
-  if (showSwarmPicker && swarms.length > 0) {
-    const pick = mk('select', 'select mono', null, { 'data-role': 'swarm-picker', 'aria-label': 'Select swarm session' }, { width: '100%', fontSize: '11.5px', flexShrink: '0' });
-    for (const s of swarms) pick.append(mk('option', null, `${s.session.title || s.session.id} (${s.session.status})`, { value: s.session.id }));
-    pick.value = selectedSwarmId || swarms[0]?.session?.id || '';
-    pick.addEventListener('change', () => onSelectSwarm?.(pick.value));
-    scroll.append(pick);
-  }
+  const pick = (showSwarmPicker && swarms.length > 0) ? (() => {
+    const sEl = h('select', {
+      className: 'mx-select mx-mono',
+      'data-role': 'swarm-picker',
+      'aria-label': 'Select swarm session',
+      onChange: () => onSelectSwarm?.(sEl.value),
+    }, swarms.map((s) => h('option', { value: s.session.id }, `${s.session.title || s.session.id} (${s.session.status})`)));
+    sEl.value = selectedSwarmId || swarms[0]?.session?.id || '';
+    return sEl;
+  })() : null;
 
   const groups = [
     ['Active', (w) => ['RUNNING', 'QUEUED'].includes(String(w.status).toUpperCase())],
@@ -31,38 +34,52 @@ export function renderSwarmRosterPane(el, { swarms = [], selectedSwarmId, worker
     ['Needs attention', (w) => ['PAUSED', 'FAILED', 'ABORTED'].includes(String(w.status).toUpperCase())],
     ['Completed', (w) => String(w.status).toUpperCase() === 'COMPLETED'],
   ];
+
+  const groupNodes = [];
   for (const [label, pred] of groups) {
     const items = workers.filter(pred);
     if (!items.length) continue;
-    const grp = mk('div', 'swarm-roster-group');
-    grp.append(mk('div', 'swarm-roster-label', label));
-    for (const w of items) {
-      const btn = mk('button', `swarm-roster-item${w.id === selectedWorkerId ? ' is-selected' : ''}`, null, { type: 'button', 'data-roster-worker': w.id });
-      const left = mk('div', 'swarm-roster-item-main');
-      left.append(mk('span', dotCls(w.status)), mk('span', 'swarm-roster-name mono', `@${w.name}`));
-      const right = mk('span', 'swarm-roster-meta mono', `${Number(w.totalTokens || 0).toLocaleString()} tok`);
-      btn.append(left, right);
-      btn.addEventListener('click', () => onSelectWorker?.(w.id));
-      grp.append(btn);
-    }
-    scroll.append(grp);
+    groupNodes.push(
+      h('div', { className: 'mx-field-label' }, label),
+      items.map((w) => {
+        const st = formatSwarmStatusBadge(w.status);
+        return h('button', {
+          className: 'mx-swarm-roster-item',
+          type: 'button',
+          'data-roster-worker': w.id,
+          dataset: { selected: String(w.id === selectedWorkerId) },
+          onClick: () => onSelectWorker?.(w.id),
+        },
+          h('div', { className: 'mx-tool-meta' },
+            mxStatus(st.stateKey, { text: `@${w.name}` }),
+          ),
+          h('span', { className: 'mx-meta-line mx-tabular' }, `${Number(w.totalTokens || 0).toLocaleString()} tok`),
+        );
+      }),
+    );
   }
-  if (!workers.length) scroll.append(mk('div', 'muted', 'No workers registered in this swarm.', null, { fontSize: '12px', padding: '8px 4px' }));
-  frag.append(scroll);
-  el.replaceChildren(frag);
+
+  const scroll = h('div', { className: 'mx-swarm-scroll' },
+    pick,
+    workers.length ? groupNodes : mxEmptyState({ title: 'No workers', description: 'No workers registered in this swarm.' }),
+  );
+  el.replaceChildren(hdr, scroll);
 }
 
 /** Center pane: filterable IPC Message Board + bottom human-to-worker composer. */
 export function renderSwarmBoardPane(el, { session, workers = [], messages = [], filter = 'all', selectedWorker, draftTarget, draftText, ctx, onFilterChange, onDraftChange, onRefresh }) {
-  const hdr = mk('div', 'swarm-mc-pane-hdr');
-  hdr.append(mk('span', null, 'IPC Message Board'));
-  const filters = mk('div', 'swarm-board-filters');
-  for (const [id, lbl] of [['all', 'All'], ['worker', 'Selected worker'], ['blockers', 'Blockers']]) {
-    const b = mk('button', `btn btn-xs ${filter === id ? 'btn-primary' : 'btn-ghost'}`, lbl, { type: 'button', 'data-board-filter': id });
-    b.addEventListener('click', () => onFilterChange?.(id));
-    filters.append(b);
-  }
-  hdr.append(filters);
+  const filters = h('div', { className: 'mx-seg', role: 'group', 'aria-label': 'Board filter' },
+    [['all', 'All'], ['worker', 'Selected worker'], ['blockers', 'Blockers']].map(([id, lbl]) => h('button', {
+      className: 'mx-seg-btn',
+      type: 'button',
+      'data-board-filter': id,
+      'aria-pressed': String(filter === id),
+      textContent: lbl,
+      onClick: () => onFilterChange?.(id),
+    })),
+  );
+
+  const hdr = h('div', { className: 'mx-swarm-pane-hdr' }, h('span', null, 'IPC Message Board'), filters);
 
   const visible = messages.filter((m) => {
     if (filter === 'blockers') return m.kind === 'blocker';
@@ -73,40 +90,34 @@ export function renderSwarmBoardPane(el, { session, workers = [], messages = [],
     return true;
   });
 
-  const scroll = mk('div', 'swarm-mc-scroll', null, { 'data-role': 'board-feed' });
-  if (!visible.length) {
-    scroll.append(mk('div', 'muted', filter === 'all' ? 'No IPC messages yet. Workers post contract, question, and blocker envelopes here.' : 'No messages match the active filter.', null, { fontSize: '12px', padding: '12px 6px' }));
-  }
-  for (const m of visible) {
-    const item = mk('div', 'swarm-msg-item');
-    const mh = mk('div', 'swarm-msg-item-head');
-    const st = formatSwarmStatusBadge(m.kind === 'blocker' ? 'FAILED' : m.kind === 'handoff' ? 'COMPLETED' : 'WAITING');
-    mh.append(mk('span', 'mono swarm-msg-route', `${m.fromName || m.fromAgentId} → ${m.toTarget}`), mk('span', st.cls, m.kind || 'status'));
-    item.append(mh, mk('div', 'swarm-msg-item-body', m.summary || ''));
-    if (Array.isArray(m.artifactIds) && m.artifactIds.length > 0) {
-      const row = mk('div', 'inspector-sub-actions');
-      for (const aid of m.artifactIds) {
-        const ab = mk('button', 'btn btn-xs btn-ghost mono', `Artifact ${String(aid).slice(0, 8)}`, { type: 'button', 'data-action': 'open-msg-artifact' });
-        ab.addEventListener('click', () => openSwarmArtifactModal({ ctx, artifactId: aid, title: `Artifact ${aid}` }));
-        row.append(ab);
-      }
-      item.append(row);
-    }
-    scroll.append(item);
-  }
+  const scroll = h('div', { className: 'mx-swarm-scroll', 'data-role': 'board-feed' },
+    visible.length ? visible.map((m) => {
+      const msgSt = m.kind === 'blocker' ? 'failed' : m.kind === 'handoff' ? 'done' : 'waiting';
+      return h('div', { className: 'mx-swarm-msg' },
+        h('div', { className: 'mx-tool-head' },
+          h('span', { className: 'mx-mono' }, `${m.fromName || m.fromAgentId} → ${m.toTarget}`),
+          mxStatus(msgSt, { text: m.kind || 'status' }),
+        ),
+        h('div', { className: 'mx-small' }, m.summary || ''),
+        Array.isArray(m.artifactIds) && m.artifactIds.length > 0 ? h('div', { className: 'mx-inline-actions' }, m.artifactIds.map((aid) => {
+          const ab = mxButton({ label: `Artifact ${String(aid).slice(0, 8)}`, variant: 'ghost', size: 'sm', onClick: () => openSwarmArtifactModal({ ctx, artifactId: aid, title: `Artifact ${aid}` }) });
+          ab.setAttribute('data-action', 'open-msg-artifact');
+          return ab;
+        })) : null,
+      );
+    }) : h('div', { className: 'mx-small' }, filter === 'all' ? 'No IPC messages yet. Workers post contract, question, and blocker envelopes here.' : 'No messages match the active filter.'),
+  );
 
-  const parts = [hdr, scroll];
   const stUp = String(session?.status || '').toUpperCase();
-  if (workers.length > 0 && ['RUNNING', 'WAITING', 'PAUSED', 'CONFLICT'].includes(stUp)) {
-    const compose = mk('div', 'swarm-board-compose');
-    const sel = mk('select', 'select mono', null, { 'data-role': 'mc-msg-target', 'aria-label': 'Target worker' });
-    for (const w of workers) sel.append(mk('option', null, `@${w.name}`, { value: w.name }));
+  const compose = (workers.length > 0 && ['RUNNING', 'WAITING', 'PAUSED', 'CONFLICT'].includes(stUp)) ? (() => {
+    const sel = h('select', { className: 'mx-select mx-mono', 'data-role': 'mc-msg-target', 'aria-label': 'Target worker' }, workers.map((w) => h('option', { value: w.name }, `@${w.name}`)));
     if (draftTarget && workers.some((w) => w.name === draftTarget)) sel.value = draftTarget;
     else if (selectedWorker?.name) sel.value = selectedWorker.name;
-    const inp = mk('input', 'input', null, { type: 'text', placeholder: 'Send guidance to worker...', value: draftText || '', 'data-role': 'mc-msg-input' });
+    const inp = h('input', { className: 'mx-input', type: 'text', placeholder: 'Send guidance to worker...', value: draftText || '', 'data-role': 'mc-msg-input' });
     sel.addEventListener('change', () => onDraftChange?.(sel.value, inp.value));
     inp.addEventListener('input', () => onDraftChange?.(sel.value, inp.value));
-    const sendBtn = mk('button', 'btn btn-xs btn-primary', 'Send message', { type: 'button', 'data-action': 'mc-send-message' });
+    const sendBtn = mxButton({ label: 'Send message', variant: 'primary', size: 'sm', onClick: () => submit() });
+    sendBtn.setAttribute('data-action', 'mc-send-message');
     const submit = () => {
       const text = inp.value.trim(), target = sel.value;
       if (!text || !target) return;
@@ -118,63 +129,58 @@ export function renderSwarmBoardPane(el, { session, workers = [], messages = [],
       });
     };
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
-    sendBtn.addEventListener('click', submit);
-    compose.append(sel, inp, sendBtn);
-    parts.push(compose);
-  }
-  el.replaceChildren(...parts);
+    return h('div', { className: 'mx-swarm-compose' }, sel, inp, sendBtn);
+  })() : null;
+
+  el.replaceChildren(...[hdr, scroll, compose].filter(Boolean));
 }
 
 /** Right pane: selected worker controls, worktree/files metadata, and inline lossless output preview. */
 export function renderSwarmWorkerPane(el, { session, worker, ctx, onRefresh }) {
-  const hdr = mk('div', 'swarm-mc-pane-hdr');
   if (!worker) {
-    hdr.append(mk('span', null, 'Worker Inspector'));
-    el.replaceChildren(hdr, mk('div', 'muted', 'Select a worker from the roster to inspect its controls and output.', null, { fontSize: '12px', padding: '14px 12px' }));
+    el.replaceChildren(
+      h('div', { className: 'mx-swarm-pane-hdr' }, h('span', null, 'Worker Inspector')),
+      mxEmptyState({ title: 'No worker selected', description: 'Select a worker from the roster to inspect its controls and output.' }),
+    );
     return;
   }
+
   const st = formatSwarmStatusBadge(worker.status);
-  hdr.append(mk('span', 'mono', `@${worker.name}`), mk('span', st.cls, st.label));
-
-  const scroll = mk('div', 'swarm-mc-scroll');
-  const meta = mk('div', 'swarm-insp-section');
-  meta.append(
-    mk('div', 'swarm-insp-label', 'Role & execution'),
-    mk('div', 'mono', `${worker.role || 'worker'} · ${worker.isolationMode || session?.isolationMode || 'shared'}${worker.vcsBranch ? ` · ${worker.vcsBranch}` : ''}`, null, { fontSize: '11.5px' }),
-    mk('div', 'swarm-roster-meta mono', `${Number(worker.totalTokens || 0).toLocaleString()} tok · $${Number(worker.costUsd || 0).toFixed(4)}${worker.taskId ? ` · task ${worker.taskId}` : ''}`),
-  );
-  if (worker.error) meta.append(mk('div', 'swarm-worker-err', worker.error));
-
-  const acts = mk('div', 'inspector-sub-actions');
-  const addBtn = (lbl, cls, action, fn) => {
-    const b = mk('button', `btn btn-xs ${cls}`.trim(), lbl, { type: 'button', 'data-action': action });
-    b.addEventListener('click', () => void runAct(ctx, b, fn));
+  const acts = h('div', { className: 'mx-inline-actions' });
+  const addBtn = (lbl, variant, action, fn, iconName = null) => {
+    const b = mxButton({ label: lbl, variant, size: 'sm', iconName, onClick: () => void runAct(ctx, b, fn) });
+    b.setAttribute('data-action', action);
     acts.append(b);
   };
-  if (['RUNNING', 'WAITING', 'QUEUED'].includes(st.label)) addBtn('Pause', 'btn-ghost', 'mc-pause-worker', async () => { await ctx.invokeIpc('swarm:pauseWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
-  if (st.label === 'PAUSED') addBtn('Resume', 'btn-primary', 'mc-resume-worker', async () => { await ctx.invokeIpc('swarm:resumeWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
-  if (['QUEUED', 'RUNNING', 'WAITING', 'PAUSED'].includes(st.label)) addBtn('Cancel', 'btn-danger', 'mc-cancel-worker', async () => { await ctx.invokeIpc('swarm:cancelWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
+  if (['RUNNING', 'WAITING', 'QUEUED'].includes(st.label)) addBtn('Pause', 'ghost', 'mc-pause-worker', async () => { await ctx.invokeIpc('swarm:pauseWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
+  if (st.label === 'PAUSED') addBtn('Resume', 'primary', 'mc-resume-worker', async () => { await ctx.invokeIpc('swarm:resumeWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
+  if (['QUEUED', 'RUNNING', 'WAITING', 'PAUSED'].includes(st.label)) addBtn('Cancel', 'danger', 'mc-cancel-worker', async () => { await ctx.invokeIpc('swarm:cancelWorker', { swarmId: session.id, workerId: worker.id }); onRefresh?.(); });
   const files = Array.isArray(worker.editedFiles) ? worker.editedFiles : [];
   if (files.length > 0 || worker.worktreePath || ['COMPLETED', 'FAILED', 'ABORTED'].includes(st.label)) {
-    addBtn('Revert edits', 'btn-ghost', 'mc-revert-worker', async () => { const r = await ctx.invokeIpc('swarm:revertWorker', { swarmId: session.id, workerId: worker.id }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); });
+    addBtn('Revert edits', 'ghost', 'mc-revert-worker', async () => { const r = await ctx.invokeIpc('swarm:revertWorker', { swarmId: session.id, workerId: worker.id }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }, 'rollback');
   }
-  if (worker.outputArtifactId) addBtn('Full output', 'btn-primary', 'mc-view-output', async () => openSwarmArtifactModal({ ctx, artifactId: worker.outputArtifactId, title: `@${worker.name} Output` }));
-  if (acts.children.length > 0) meta.append(acts);
-  scroll.append(meta);
+  if (worker.outputArtifactId) addBtn('Full output', 'primary', 'mc-view-output', async () => openSwarmArtifactModal({ ctx, artifactId: worker.outputArtifactId, title: `@${worker.name} Output` }));
 
-  if (files.length > 0) {
-    const fSec = mk('div', 'swarm-insp-section');
-    fSec.append(mk('div', 'swarm-insp-label', `Edited files (${files.length})`));
-    for (const fp of files) fSec.append(mk('div', 'mono', fp, null, { fontSize: '11px', color: 'var(--text-secondary)', wordBreak: 'break-all' }));
-    scroll.append(fSec);
-  }
+  const pre = h('pre', { className: 'mx-swarm-preview' }, worker.outputArtifactId ? 'Loading output preview...' : 'No artifact output recorded yet.');
+  const scroll = h('div', { className: 'mx-swarm-scroll' },
+    h('div', { className: 'mx-field' },
+      h('div', { className: 'mx-field-label' }, 'Role & execution'),
+      worker.provider ? mxProviderChip(worker.provider, { showGateway: false, modelLabel: `${worker.role || 'worker'} · ${worker.isolationMode || session?.isolationMode || 'shared'}` }) : h('span', { className: 'mx-mono' }, `${worker.role || 'worker'} · ${worker.isolationMode || session?.isolationMode || 'shared'}${worker.vcsBranch ? ` · ${worker.vcsBranch}` : ''}`),
+      h('div', { className: 'mx-meta-line mx-tabular' }, `${Number(worker.totalTokens || 0).toLocaleString()} tok · $${Number(worker.costUsd || 0).toFixed(4)}${worker.taskId ? ` · task ${worker.taskId}` : ''}`),
+      worker.error ? h('div', { className: 'mx-swarm-error' }, worker.error) : null,
+      acts.children.length > 0 ? acts : null,
+    ),
+    files.length > 0 ? h('div', { className: 'mx-field' },
+      h('div', { className: 'mx-field-label' }, `Edited files (${files.length})`),
+      files.map((fp) => h('div', { className: 'mx-meta-line' }, fp)),
+    ) : null,
+    h('div', { className: 'mx-field' }, h('div', { className: 'mx-field-label' }, 'Output preview'), pre),
+  );
 
-  const outSec = mk('div', 'swarm-insp-section');
-  outSec.append(mk('div', 'swarm-insp-label', 'Output preview'));
-  const pre = mk('pre', 'swarm-insp-preview mono', worker.outputArtifactId ? 'Loading output preview...' : 'No artifact output recorded yet.');
-  outSec.append(pre);
-  scroll.append(outSec);
-  el.replaceChildren(hdr, scroll);
+  el.replaceChildren(
+    h('div', { className: 'mx-swarm-pane-hdr' }, h('span', { className: 'mx-mono' }, `@${worker.name}`), mxStatus(st.stateKey, { text: st.label })),
+    scroll,
+  );
 
   if (worker.outputArtifactId && ctx?.invokeIpc) {
     void ctx.invokeIpc('swarm:getArtifact', { artifactId: worker.outputArtifactId, offset: 0, limit: 1500 }).then((res) => {

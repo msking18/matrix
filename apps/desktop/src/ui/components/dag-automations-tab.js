@@ -15,7 +15,7 @@ export function buildAutomationsPane(node, ctx, onMutated) {
   const pane = mk('div', 'card', null, { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px' });
   pane.append(
     mk('div', 'muted', 'Automations & sub-agent macros now open in the full Workspace Automations modal.', { fontSize: '12px' }),
-    mk('button', 'btn btn-sm btn-primary', 'Open Automations ⚡', { alignSelf: 'flex-start' }, {
+    mk('button', 'btn btn-sm btn-primary', 'Open Automations', { alignSelf: 'flex-start' }, {
       type: 'button',
       onclick: () => openAutomationsModal(ctx, node?.id, onMutated),
     }),

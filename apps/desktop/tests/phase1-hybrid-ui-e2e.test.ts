@@ -138,14 +138,13 @@ test('project-bar renders live run/approval badges and triggers switch, popout, 
     });
     const txt = host.textContent;
     assert.match(txt, /Alpha/);
-    assert.match(txt, /●3/);
     assert.match(txt, /Beta/);
-    assert.match(txt, /⚠1/);
-    const pills = host.querySelectorAll('.project-pill-main');
+    assert.match(txt, /1 need you/);
+    const pills = host.querySelectorAll('.mx-project-tab-btn');
     pills[1].click();
-    const pops = host.querySelectorAll('.project-pill-popout');
+    const pops = host.querySelectorAll('.mx-tab-act');
     pops[0].click();
-    const apprBtn = host.querySelectorAll('.project-approvals-btn')[0];
+    const apprBtn = host.querySelectorAll('.mx-attention-btn')[0];
     apprBtn.click();
     assert.deepEqual(events, ['select:ws-b', 'popout:ws-a', 'approvals:1']);
     bar.destroy();

@@ -8,6 +8,7 @@ import { linkNodesWithConfirmation } from './handoff-mode-modal.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SNAP_RADIUS = 36;
+const EXPAND_MARGIN = 140;
 const isAuxNode = (n) => n?.type === 'MemoryADRNode' || n?.type === 'CommitProvenanceNode';
 
 function snapshotHolsters(groups, nodes, posMap) {
@@ -15,8 +16,27 @@ function snapshotHolsters(groups, nodes, posMap) {
     const mem = nodes.filter((n) => n.data?.groupId === g.id && posMap.has(n.id));
     if (!mem.length) return null;
     const xs = mem.map((m) => posMap.get(m.id).x), ys = mem.map((m) => posMap.get(m.id).y);
-    return { groupId: g.id, x0: Math.min(...xs) - 18, y0: Math.min(...ys) - 36, x1: Math.max(...xs) + NODE_W + 18, y1: Math.max(...ys) + NODE_H + 18 };
+    return { groupId: g.id, count: mem.length, x0: Math.min(...xs) - 18, y0: Math.min(...ys) - 36, x1: Math.max(...xs) + NODE_W + 18, y1: Math.max(...ys) + NODE_H + 18 };
   }).filter(Boolean);
+}
+
+function evalGroupDrag(lead, holsters, items, posMap) {
+  const curGid = lead.data?.groupId ?? null;
+  const np = posMap.get(lead.id);
+  if (!np || !holsters?.length) return { targetGid: curGid, feedback: null };
+  const [cx, cy] = [np.x + NODE_W / 2, np.y + NODE_H / 2];
+  const other = holsters.find((hl) => hl.groupId !== curGid && cx >= hl.x0 && cx <= hl.x1 && cy >= hl.y0 && cy <= hl.y1);
+  if (other) return { targetGid: other.groupId, feedback: { groupId: other.groupId, action: 'add' } };
+  if (!curGid) return { targetGid: null, feedback: null };
+  const curHl = holsters.find((hl) => hl.groupId === curGid);
+  if (!curHl) return { targetGid: curGid, feedback: null };
+  if (cx >= curHl.x0 && cx <= curHl.x1 && cy >= curHl.y0 && cy <= curHl.y1) return { targetGid: curGid, feedback: null };
+  const dxOut = Math.max(0, curHl.x0 - cx, cx - curHl.x1);
+  const dyOut = Math.max(0, curHl.y0 - cy, cy - curHl.y1);
+  if (curHl.count <= 1 || Math.hypot(dxOut, dyOut) <= EXPAND_MARGIN) {
+    return { targetGid: curGid, feedback: { groupId: curGid, action: 'expand' } };
+  }
+  return { targetGid: null, feedback: { groupId: curGid, action: 'remove', excludeIds: new Set(items.map((i) => i.node.id)) } };
 }
 
 function snapshotItems(nodes, posMap, ids) {
@@ -55,7 +75,7 @@ export function attachCanvasInteractions(opts) {
       const sourceNodeId = outPort.dataset.nodeId, srcPos = posMap.get(sourceNodeId);
       if (!srcPos) return;
       const wirePath = document.createElementNS(SVG_NS, 'path');
-      for (const [k, v] of [['fill', 'none'], ['stroke', '#F59E0B'], ['stroke-width', 2.2], ['stroke-dasharray', '6 4']]) wirePath.setAttribute(k, String(v));
+      for (const [k, v] of [['fill', 'none'], ['stroke', 'var(--mx-ink-1)'], ['stroke-width', 2.2], ['stroke-dasharray', '6 4']]) wirePath.setAttribute(k, String(v));
       svg.appendChild(wirePath);
       act = { kind: 'wire', id: ev.pointerId, sourceNodeId, sx: srcPos.x + NODE_W / 2, sy: srcPos.y + NODE_H, wirePath };
       viewport.setPointerCapture?.(ev.pointerId);
@@ -107,9 +127,7 @@ export function attachCanvasInteractions(opts) {
       const [dx, dy] = [(ev.clientX - act.x) / view.scale, (ev.clientY - act.y) / view.scale], { posMap } = getState();
       for (const it of act.items) { it.node.position = { x: it.rawX + dx, y: it.rawY + dy }; posMap.set(it.node.id, { x: it.wx + dx, y: it.wy + dy }); }
       if (act.kind === 'node' && act.holsters?.length) {
-        const np = posMap.get(act.items[0].node.id), [cx, cy] = [np.x + NODE_W / 2, np.y + NODE_H / 2];
-        const hit = act.holsters.find((hl) => cx >= hl.x0 && cx <= hl.x1 && cy >= hl.y0 && cy <= hl.y1);
-        for (const f of viewport.querySelectorAll('.dag-group-frame')) f.style.outline = f.dataset.groupId === hit?.groupId ? '2px solid #F59E0B' : '';
+        uiState.groupDrag = evalGroupDrag(act.items[0].node, act.holsters, act.items, posMap).feedback;
       }
       uiState.autoFit = false;
       callbacks.redrawLive();
@@ -155,10 +173,12 @@ export function attachCanvasInteractions(opts) {
       } else if (!cur.shift) clearSel();
       callbacks.onDraw();
     } else if (cancelled) {
+      uiState.groupDrag = null;
       const { posMap } = getState();
       for (const it of cur.items) { it.node.position = { x: it.rawX, y: it.rawY }; posMap.set(it.node.id, { x: it.wx, y: it.wy }); }
       callbacks.onDraw();
     } else if (!cur.moved && cur.kind === 'node') {
+      uiState.groupDrag = null;
       uiState.selectedEdge = null;
       if (cur.shift) {
         if (uiState.selectedIds.has(cur.nodeId)) uiState.selectedIds.delete(cur.nodeId); else uiState.selectedIds.add(cur.nodeId);
@@ -166,12 +186,12 @@ export function attachCanvasInteractions(opts) {
       } else { uiState.selectedIds = new Set([cur.nodeId]); uiState.selectedId = cur.nodeId; }
       callbacks.onDraw();
     } else if (cur.moved) {
+      uiState.groupDrag = null;
       const positions = Object.fromEntries(cur.items.map((it) => [it.node.id, { x: Math.round(it.node.position.x), y: Math.round(it.node.position.y) }]));
       try {
         await ctx.invokeIpc('conversation:saveLayout', { positions });
         if (cur.kind === 'node' && cur.items.length >= 1) {
-          const lead = cur.items[0].node, np = getState().posMap.get(lead.id), [cx, cy] = [np.x + NODE_W / 2, np.y + NODE_H / 2];
-          const hit = cur.holsters.find((hl) => cx >= hl.x0 && cx <= hl.x1 && cy >= hl.y0 && cy <= hl.y1), nextGid = hit ? hit.groupId : null;
+          const nextGid = evalGroupDrag(cur.items[0].node, cur.holsters, cur.items, getState().posMap).targetGid;
           const changed = cur.items.filter((it) => nextGid !== (it.node.data?.groupId ?? null));
           if (changed.length) {
             await Promise.all(changed.map((it) => ctx.invokeIpc('conversation:updateNode', { nodeId: it.node.id, groupId: nextGid })));

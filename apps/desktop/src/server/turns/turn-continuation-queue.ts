@@ -96,6 +96,7 @@ export interface EnqueueSubAgentContinuationsParams {
 export function enqueueSubAgentContinuations(params: EnqueueSubAgentContinuationsParams): void {
   const { evt, queue, getWs, createStore, startTurn, awaitRun, getActiveRunId, awaitActiveRun, emitNodeEvent } = params;
   if (!evt.isBackground || evt.parentTarget.mode !== 'project' || !evt.parentTarget.nodeId) return;
+  if (evt.receipt.status === 'ABORTED') return;
   const nodeId = evt.parentTarget.nodeId;
   const wsId = evt.parentTarget.workspaceId;
   const curWs = getWs(wsId);

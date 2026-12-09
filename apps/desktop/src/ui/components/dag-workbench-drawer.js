@@ -40,7 +40,7 @@ export function renderNodeWorkbenchDrawer(panel, node, handoffMd, ctx, onMutated
   const head = mk('div', 'modal-head', null, { padding: '0 0 8px' });
   const titleWrap = mk('div', null, null, { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' });
   titleWrap.append(
-    mk('strong', null, d.label || d.title || node.id, { fontSize: '13px', color: '#F7F4EF' }),
+    mk('strong', null, d.label || d.title || node.id, { fontSize: '13px', color: 'var(--mx-ink-1)' }),
     mk('span', `badge badge-${prov === 'ollama' ? 'local' : prov}`, prov),
     mk('span', 'badge', d.status || 'IDLE'),
   );
@@ -54,7 +54,7 @@ export function renderNodeWorkbenchDrawer(panel, node, handoffMd, ctx, onMutated
   });
   panel.append(head, openBtn, buildAutomationsPane(node, ctx, onMutated));
   if (handoffMd) {
-    const mdBox = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '8px 10px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
+    const mdBox = mk('div', 'mem-md-body', null, { maxHeight: '160px', overflowY: 'auto', padding: '8px 10px', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' });
     mdBox.append(renderSafeMarkdown(handoffMd));
     panel.appendChild(mdBox);
   }

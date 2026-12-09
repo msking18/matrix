@@ -24,7 +24,7 @@ export function renderComposerChips(chipRow, { attachments, workspaceId, onChang
     const url = buildAttachmentPreviewUrl(a, workspaceId);
     const chip = mk('div', `composer-att-chip${url ? ' is-image' : ''}`);
     if (url) chip.append(mk('img', 'composer-att-thumb', null, { src: url, alt: a.name || 'image' }));
-    const meta = mk('span', 'composer-att-label mono', `${url ? '' : '📎 '}${a.name} (${fmtBytes(a.sizeBytes ?? 0)})`);
+    const meta = mk('span', 'composer-att-label mono', `${a.name} (${fmtBytes(a.sizeBytes ?? 0)})`);
     const rm = mk('button', 'composer-att-rm', '×', { type: 'button', title: 'Remove attachment', 'aria-label': `Remove ${a.name}` });
     rm.addEventListener('click', () => { attachments.splice(idx, 1); onChange?.(); });
     chip.append(meta, rm);
@@ -50,7 +50,7 @@ export function renderChatAttachmentStrip(entry, workspaceId) {
       card.append(mk('img', 'chat-att-img', null, { src: url, alt: a.name || 'image' }), mk('span', 'chat-att-cap mono', a.name || 'image'));
       row.append(card);
     } else {
-      row.append(mk('span', 'wb-chip', `📎 ${a.name}${a.sizeBytes ? ` (${fmtBytes(a.sizeBytes)})` : ''}`, null, { cursor: 'default' }));
+      row.append(mk('span', 'wb-chip', `${a.name}${a.sizeBytes ? ` (${fmtBytes(a.sizeBytes)})` : ''}`, null, { cursor: 'default' }));
     }
   }
   return row;

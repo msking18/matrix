@@ -90,7 +90,7 @@ describe('Phase 1 Tools & Capabilities', () => {
     writeFileSync(join(ws, 'check-env.mjs'), 'process.stdout.write(process.env.OPENAI_API_KEY ? "LEAK" : "CLEAN");\n', 'utf8');
     writeFileSync(join(ws, 'sleep.mjs'), 'setTimeout(() => {}, 4000);\n', 'utf8');
     const btm = new BackgroundTaskManager();
-    const ctx: ToolExecContext = { mode: 'project', workspaceDir: ws, checkpointId: 'ckpt-sh-1', backgroundTaskManager: btm };
+    const ctx: ToolExecContext = { mode: 'project', workspaceDir: ws, checkpointId: 'ckpt-sh-1', backgroundTaskManager: btm, authorizeTool: async () => ({ allowed: true, approvedElevation: true }) };
     const blockedRaw = (await executeAgentTool(ctx, { id: 'sh1', name: 'run_shell', arguments: { command: 'rm -rf /' } })).output;
     const blocked = JSON.parse(blockedRaw) as { ok: boolean; blockedReason?: string; verdict?: string };
     assert.equal(blocked.ok, false);

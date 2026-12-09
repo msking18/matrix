@@ -152,7 +152,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       enclave: liveProxy<VaultEnclave>(() => resolveRuntime().enclave),
       dlpFirewall: liveProxy<DlpSecretFirewall>(() => resolveRuntime().dlpFirewall),
       keyStore: { upsertKey: (r) => resolveRuntime().keysRepo.upsertKey(r), listKeys: () => resolveRuntime().keysRepo.listKeys() },
-      dagController: createBootstrapDagController(resolveRuntime, options.agMemoryDataDir),
+      dagController: createBootstrapDagController(resolveRuntime, options.agMemoryDataDir, { worktreeService, turnRunner }),
       getFinOpsSummary: createFinOpsSummaryHandler(resolveRuntime, globalRegistry, () => pool.listOpen().map((w) => pool.get(w.workspaceId)).filter((r): r is WorkspaceRuntime => Boolean(r))),
       getHardwareTelemetry: sampleHardware,
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),

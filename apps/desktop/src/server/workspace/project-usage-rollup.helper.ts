@@ -6,18 +6,30 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { AgentRole, ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
+import type {
+  AgentRole,
+  AuthorType,
+  ProvenanceSpanRecord,
+  ProvenanceStatus,
+  ProviderId,
+  UsageLedgerRecord,
+} from '../../../../../packages/shared-types/src/index.ts';
 
-/** Grouped usage ledger rows for a single registered or active Matrix workspace. */
+/** Grouped usage ledger and provenance rows for a single registered or active Matrix workspace. */
 export interface ProjectUsageGroup {
   projectId: string;
   projectName: string;
   workspaceDir: string;
   usageRows: UsageLedgerRecord[];
+  provenanceSpans?: ProvenanceSpanRecord[];
 }
 
 type SqlRow = Record<string, unknown>;
-interface UsageCacheEntry { stamp: string; usageRows: UsageLedgerRecord[]; }
+interface UsageCacheEntry {
+  stamp: string;
+  usageRows: UsageLedgerRecord[];
+  provenanceSpans: ProvenanceSpanRecord[];
+}
 const usageCache = new Map<string, UsageCacheEntry>();
 
 function dbStamp(dbPath: string): string | null {
@@ -64,35 +76,74 @@ function mapUsageRow(row: SqlRow): UsageLedgerRecord {
   };
 }
 
-function readWorkspaceUsageRows(workspaceDir: string, normKey: string): UsageLedgerRecord[] {
+function mapSpanRow(row: SqlRow): ProvenanceSpanRecord {
+  const hashesRaw = (row.line_content_hashes as string | null) ?? '[]';
+  const memoryRaw = (row.memory_node_ids as string | null) ?? '[]';
+  return {
+    id: String(row.id),
+    projectId: String(row.project_id),
+    conversationNodeId: String(row.conversation_node_id),
+    turnId: String(row.turn_id),
+    filePath: String(row.file_path),
+    startLine: Number(row.start_line),
+    endLine: Number(row.end_line),
+    astSymbolPath: (row.ast_symbol_path as string | null) ?? null,
+    lineContentHashes: JSON.parse(hashesRaw) as string[],
+    authorType: row.author_type as AuthorType,
+    provider: (row.provider as ProviderId | null) ?? null,
+    requestedModelId: (row.requested_model_id as string | null) ?? null,
+    modelId: (row.model_id as string | null) ?? null,
+    upstreamProvider: (row.upstream_provider as string | null) ?? null,
+    apiKeyId: (row.api_key_id as string | null) ?? null,
+    memoryNodeIds: JSON.parse(memoryRaw) as string[],
+    costUsd: Number(row.cost_usd ?? 0),
+    status: row.status as ProvenanceStatus,
+    vcsRevisionId: (row.vcs_revision_id as string | null) ?? null,
+    createdAt: String(row.created_at),
+  };
+}
+
+function readWorkspaceTelemetry(workspaceDir: string, normKey: string): {
+  usageRows: UsageLedgerRecord[];
+  provenanceSpans: ProvenanceSpanRecord[];
+} {
   const dbPath = join(workspaceDir, '.matrix', 'matrix.db');
   const stamp = dbStamp(dbPath);
-  if (!stamp) { usageCache.delete(normKey); return []; }
+  if (!stamp) { usageCache.delete(normKey); return { usageRows: [], provenanceSpans: [] }; }
   const cached = usageCache.get(normKey);
-  if (cached && cached.stamp === stamp) return cached.usageRows;
-  if (!existsSync(dbPath)) return [];
+  if (cached && cached.stamp === stamp) {
+    return { usageRows: cached.usageRows, provenanceSpans: cached.provenanceSpans };
+  }
+  if (!existsSync(dbPath)) return { usageRows: [], provenanceSpans: [] };
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
-    const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_ledger'").get();
-    if (!hasTable) { usageCache.set(normKey, { stamp, usageRows: [] }); return []; }
-    const rows = (db.prepare('SELECT * FROM usage_ledger ORDER BY timestamp ASC, id ASC').all() as SqlRow[]).map(mapUsageRow);
-    usageCache.set(normKey, { stamp, usageRows: rows });
-    return rows;
+    const tables = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('usage_ledger', 'provenance_spans')").all() as SqlRow[])
+        .map((r) => String(r.name)),
+    );
+    const usageRows = tables.has('usage_ledger')
+      ? (db.prepare('SELECT * FROM usage_ledger ORDER BY timestamp ASC, id ASC').all() as SqlRow[]).map(mapUsageRow)
+      : [];
+    const provenanceSpans = tables.has('provenance_spans')
+      ? (db.prepare('SELECT * FROM provenance_spans ORDER BY file_path ASC, start_line ASC, id ASC').all() as SqlRow[]).map(mapSpanRow)
+      : [];
+    usageCache.set(normKey, { stamp, usageRows, provenanceSpans });
+    return { usageRows, provenanceSpans };
   } catch {
-    return [];
+    return { usageRows: [], provenanceSpans: [] };
   } finally {
     try { db?.close(); } catch { /* ignore close error */ }
   }
 }
 
 /**
- * Collects `usage_ledger` rows for the active workspace and all other registered workspaces.
+ * Collects `usage_ledger` and `provenance_spans` rows for the active workspace and all other registered workspaces.
  */
 export function collectRegisteredProjectUsage(
-  activeWs: { projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[] } | null,
+  activeWs: { projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[]; provenanceSpans?: ProvenanceSpanRecord[] } | null,
   registeredWorkspaces: Array<{ workspaceDir: string; workspaceName: string }>,
-  openWsList: Array<{ projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[] }> = [],
+  openWsList: Array<{ projectId: string; workspaceDir: string; usageRows: UsageLedgerRecord[]; provenanceSpans?: ProvenanceSpanRecord[] }> = [],
 ): ProjectUsageGroup[] {
   const groups: ProjectUsageGroup[] = [];
   const seen = new Set<string>();
@@ -107,6 +158,7 @@ export function collectRegisteredProjectUsage(
       projectName: match?.workspaceName || basename(activeWs.workspaceDir) || activeWs.projectId,
       workspaceDir: activeWs.workspaceDir,
       usageRows: activeWs.usageRows,
+      provenanceSpans: activeWs.provenanceSpans ?? [],
     });
   }
 
@@ -115,13 +167,24 @@ export function collectRegisteredProjectUsage(
     if (seen.has(norm)) continue;
     seen.add(norm);
     const openHit = openMap.get(norm);
-    const usageRows = openHit ? openHit.usageRows : readWorkspaceUsageRows(ws.workspaceDir, norm);
-    if (usageRows.length === 0) continue;
+    let usageRows: UsageLedgerRecord[];
+    let provenanceSpans: ProvenanceSpanRecord[];
+    if (openHit) {
+      usageRows = openHit.usageRows;
+      provenanceSpans = openHit.provenanceSpans ?? readWorkspaceTelemetry(ws.workspaceDir, norm).provenanceSpans;
+    } else {
+      const read = readWorkspaceTelemetry(ws.workspaceDir, norm);
+      usageRows = read.usageRows;
+      provenanceSpans = read.provenanceSpans;
+    }
+    if (usageRows.length === 0 && provenanceSpans.length === 0) continue;
+    const fallbackProjectId = usageRows[0]?.projectId ?? provenanceSpans[0]!.projectId;
     groups.push({
-      projectId: openHit?.projectId ?? usageRows[0]!.projectId,
-      projectName: ws.workspaceName || basename(ws.workspaceDir) || usageRows[0]!.projectId,
+      projectId: openHit?.projectId ?? fallbackProjectId,
+      projectName: ws.workspaceName || basename(ws.workspaceDir) || fallbackProjectId,
       workspaceDir: ws.workspaceDir,
       usageRows,
+      provenanceSpans,
     });
   }
 

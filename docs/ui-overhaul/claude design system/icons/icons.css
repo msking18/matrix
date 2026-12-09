@@ -1,0 +1,13 @@
+/* icons.css: geometry for every icon. Colour always comes from the parent (currentColor). */
+.mx-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* At 16px the 20-unit grid scales by 0.8, so thicken the stroke to keep a 1.4px line. */
+.mx-icon[data-size="16"] { stroke-width: 1.75; }
+/* At 24px it scales by 1.2, so thin the stroke to keep a 1.5px line. */
+.mx-icon[data-size="24"] { stroke-width: 1.25; }

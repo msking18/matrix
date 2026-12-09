@@ -169,20 +169,25 @@ export function createWorkbenchIpcHandlers(
     'impromptu:update': async (req) => ({ conversation: globalRegistry.impromptu.update(req) }),
     'impromptu:setArchived': async (req) => globalRegistry.impromptu.setArchived(req.conversationId, req.archived),
     'impromptu:getTranscript': async (req) => ({ ...globalRegistry.impromptu.getTranscript(req.conversationId), activeRunId: turnRunner.getActiveRunId?.(`impromptu:${req.conversationId}`) }),
-    'impromptu:promoteToProject': async (req) => promoteImpromptuToProject({
-      store: globalRegistry.impromptu, agMemoryDataDir: getRuntime().scanner.getAgMemoryDataDir?.(),
-      rebindWorkspace: async (dir) => {
-        const ws = await activateRebound(dir);
-        const rt = getRuntime();
-        return {
-          workspace: ws as unknown as Record<string, unknown>, projectId: rt.projectId, turnsRepo: rt.turnsRepo, tasksRepo: rt.tasksRepo,
-          createRootNode: (title, prov, modelId) => {
-            const r = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title, phase: 'DESIGN', provider: prov, modelId, nodeType: 'ROOT', role: 'planner' });
-            return { nodeId: r.node.id };
-          },
-        };
-      },
-    }, req),
+    'impromptu:promoteToProject': async (req) => {
+      const gs = globalRegistry.settings.getGlobalSettings();
+      return promoteImpromptuToProject({
+        store: globalRegistry.impromptu,
+        agMemoryDataDir: getRuntime().scanner.getAgMemoryDataDir?.(),
+        skipMemoryInit: (gs.memoryBackend ?? 'builtin') !== 'builtin' || !(gs.agMemoryAutoHydrate ?? true),
+        rebindWorkspace: async (dir) => {
+          const ws = await activateRebound(dir);
+          const rt = getRuntime();
+          return {
+            workspace: ws as unknown as Record<string, unknown>, projectId: rt.projectId, turnsRepo: rt.turnsRepo, tasksRepo: rt.tasksRepo,
+            createRootNode: (title, prov, modelId) => {
+              const r = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title, phase: 'DESIGN', provider: prov, modelId, nodeType: 'ROOT', role: 'planner' });
+              return { nodeId: r.node.id };
+            },
+          };
+        },
+      }, req);
+    },
   };
 
   if (deps.runInWorkspaceScope) {

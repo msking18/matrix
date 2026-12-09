@@ -33,7 +33,7 @@ describe('Debugger Fixes (Bugs 2, 3, 5, 6, 7)', () => {
     ]);
     assert.match(msgs[0].content, /write_file/);
     const contents = msgs.slice(1, -1).map((m) => m.content);
-    assert.deepEqual(contents, ['hi', 'hello back']);
+    assert.deepEqual(contents, ['hi', 'partial aborted\n\n[Interrupted by user before completion]', 'hello back']);
   });
 
   it('write_file, list_capabilities, and search_memory handle snapshots, MCPs, and bogus categories', async () => {

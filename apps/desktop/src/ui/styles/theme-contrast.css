@@ -1,0 +1,48 @@
+/* theme-contrast.css: Contrast (dark, high contrast). Near-black with strong borders; meets WCAG AAA for text.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root. */
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #050505;
+  --mx-panel:   #0D0D0D;
+  --mx-raised:  #171717;
+  --mx-overlay: #202020;
+  --mx-line-subtle: #2E2E2E;
+  --mx-line:        #6B6B6B;
+  --mx-line-strong: #9A9A9A;
+  --mx-line-control: #8C8C8C;
+
+  --mx-ink-1: #FFFFFF;
+  --mx-ink-2: #E2E2E2;
+  --mx-ink-3: #C0C0C0;
+  --mx-ink-inverse: #000000;
+
+  --mx-sel: rgb(255 255 255 / 0.14);
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #FF9B6B;
+  --mx-prov-gemini:     #7EA8FF;
+  --mx-prov-openai:     #4DD6CC;
+  --mx-prov-open:       #BFA6FF;
+  --mx-prov-local:      #E6DFC0;
+
+  --mx-ok:     #7EE081;
+  --mx-warn:   #FFCB47;
+  --mx-danger: #FF7A85;
+  --mx-tint-warn:   rgb(255 203 71 / 0.16);
+  --mx-tint-danger: rgb(255 122 133 / 0.16);
+
+  /* Muted DAG group border palette */
+  --mx-grp-1: #7C92B2;
+  --mx-grp-2: #72A18A;
+  --mx-grp-3: #AD996C;
+  --mx-grp-4: #9983B5;
+  --mx-grp-5: #6A9BA6;
+  --mx-grp-6: #B38181;
+
+  --mx-scrim: rgb(0 0 0 / 0.72);
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.7), 0 0 0 1px var(--mx-line-strong);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}

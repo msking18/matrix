@@ -64,8 +64,8 @@ export function buildCognitiveHandoffCard(rawHandoff, ctx) {
   const title = mk('span', 'badge badge-gold mono', 'COGNITIVE HANDOFF');
   const acts = mk('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '4px' });
   let showRaw = false;
-  const rawBtn = mk('button', 'btn btn-xs btn-ghost', 'Raw', { type: 'button', title: 'Toggle raw handoff packet' });
-  const copyBtn = mk('button', 'btn btn-xs btn-ghost', 'Copy', { type: 'button', title: 'Copy raw handoff' });
+  const rawBtn = mk('button', 'btn btn-xs', 'Raw', { type: 'button', title: 'Toggle raw handoff packet' });
+  const copyBtn = mk('button', 'btn btn-xs', 'Copy', { type: 'button', title: 'Copy raw handoff' });
   copyBtn.addEventListener('click', () => {
     if (!raw) return;
     void navigator.clipboard?.writeText(raw).then(() => ctx?.showToast?.('Handoff copied'));

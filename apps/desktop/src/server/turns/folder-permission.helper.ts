@@ -5,7 +5,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import type { NormalizedToolCall } from '../../../../../packages/shared-types/src/index.ts';
+import { classifyShellCommand } from '../../../../../packages/sandbox/src/index.ts';
 import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../../packages/security-vault/src/index.ts';
+import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { WorkspaceFolderConfig, WorkspacePermissions } from '../workspace/workspace-settings-store.ts';
 import type { PermissionScope, ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
 import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
@@ -123,12 +125,20 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     }
 
     if (capability === 'terminalExec') {
+      const cmd = String(((call.arguments ?? {}) as Record<string, unknown>).command ?? '');
+      const cls = classifyShellCommand(cmd, DEFAULT_APPROVED_SHELL_PREFIXES);
+      if (cls.decision === 'BLOCK') {
+        return { allowed: false, reason: cls.reason };
+      }
+      const isDestructive = cls.decision === 'REQUIRE_ELEVATION' && Boolean(cls.matchedRule?.startsWith('destructive-'));
       const blanketShell = Boolean(liveSettings?.agentPermissions?.allowShellExec) || explicitMode === 'allow' || sessionShellAllowed;
-      if (blanketShell) return { allowed: true, approvedElevation: true };
+      if (!isDestructive && blanketShell) return { allowed: true, approvedElevation: true };
       const res = await promptUser({ capability, toolName: call.name, targetPreview: summarizeTarget(call), folderPath: rootAbs, permissionScope: 'shell' });
       if (!res.approved) return { allowed: false, reason: res.reason || 'User denied shell execution.' };
-      sessionShellAllowed = true;
-      if (res.alwaysAllow) params.onPersistShellExec?.();
+      if (!isDestructive && res.alwaysAllow) {
+        sessionShellAllowed = true;
+        params.onPersistShellExec?.();
+      }
       return { allowed: true, approvedElevation: true };
     }
 
@@ -146,14 +156,17 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     }
 
     if (isInsideDir(targetPath, rootAbs)) {
+      if (capability === 'fileRead' && explicitMode === 'allow') return { allowed: true };
       const rootBlanket = Boolean(liveSettings?.agentPermissions?.allowRootReadWrite)
         || (perms?.fileRead === 'allow' && perms?.fileWrite === 'allow')
         || sessionRootAllowed;
       if (rootBlanket) return { allowed: true };
       const res = await promptUser({ capability, toolName: call.name, targetPreview: rootAbs, folderPath: rootAbs, permissionScope: 'workspace' });
       if (!res.approved) return { allowed: false, reason: res.reason || `User denied Read+Write access to "${rootAbs}".` };
-      sessionRootAllowed = true;
-      if (res.alwaysAllow) params.onPersistRootReadWrite?.();
+      if (res.alwaysAllow) {
+        sessionRootAllowed = true;
+        params.onPersistRootReadWrite?.();
+      }
       return { allowed: true };
     }
 

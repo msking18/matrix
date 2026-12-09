@@ -56,12 +56,12 @@ function buildShellOutputBlock(sh, args, ok) {
   const wrap = mk('div', 'shell-output-block', null, { style: 'margin-top:6px;display:flex;flex-direction:column;gap:4px;' });
   const hdr = mk('div', 'topbar-left', null, { style: 'gap:6px;flex-wrap:wrap;font-size:11px;' });
   const code = sh.exitCode ?? (ok ? 0 : 1);
-  hdr.append(mk('code', 'mono', `$ ${sh.command || args?.command || ''}`, { style: 'color:var(--text-primary);word-break:break-all;' }));
+  hdr.append(mk('code', 'mono', `$ ${sh.command || args?.command || ''}`, { style: 'color:var(--mx-ink-1);word-break:break-all;' }));
   if (sh.cwd) hdr.append(mk('span', 'muted mono', `(${sh.cwd})`, { style: 'font-size:10px;' }));
   hdr.append(mk('span', code === 0 && !sh.timedOut ? 'badge badge-openai mono' : 'badge badge-danger mono', sh.timedOut ? `TIMEOUT (${code})` : `EXIT ${code}`));
   wrap.append(hdr);
   if (sh.stdout) wrap.append(mk('pre', 'wb-terminal-out', String(sh.stdout), { style: 'max-height:240px;overflow:auto;white-space:pre-wrap;margin:0;' }));
-  if (sh.stderr) wrap.append(mk('pre', 'wb-terminal-out', String(sh.stderr), { style: 'max-height:180px;overflow:auto;white-space:pre-wrap;margin:0;color:var(--danger,#f87171);border-color:rgba(248,113,113,0.35);' }));
+  if (sh.stderr) wrap.append(mk('pre', 'wb-terminal-out', String(sh.stderr), { style: 'max-height:180px;overflow:auto;white-space:pre-wrap;margin:0;color:var(--mx-danger);border-color:var(--mx-danger);' }));
   if (!sh.stdout && !sh.stderr) wrap.append(mk('div', 'muted mono', '(no output)', { style: 'font-size:11px;' }));
   return wrap;
 }

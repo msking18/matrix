@@ -23,7 +23,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'vault:listAvailableModels', 'vault:listKeyModels', 'vault:setModelPreferences', 'vault:bulkSetModelVisibility',
   'vault:setSecret', 'vault:listSecrets', 'vault:deleteSecret', 'workspace:getTrust', 'workspace:setTrust', 'workspace:setVaultAllowlist', 'mcp:migratePlaintextSecrets',
   'mcp:startOAuth', 'mcp:getOAuthStatus', 'mcp:disconnectOAuth',
-  'dag:getWorkspaceGraph', 'dag:hotSwapNodeModel', 'dag:forkArena',
+  'dag:getWorkspaceGraph', 'dag:hotSwapNodeModel', 'dag:forkArena', 'dag:promoteArenaWinner',
   'conversation:createNode', 'conversation:updateNode', 'conversation:linkNodes', 'conversation:unlinkNodes',
   'conversation:upsertGroup', 'conversation:deleteGroup', 'conversation:purgeTempNodes', 'conversation:saveLayout',
   'conversation:listExternalSources', 'conversation:importExternal', 'conversation:forkNode',
@@ -63,6 +63,10 @@ export interface MatrixPreloadApi {
   forkArena(
     input: DesktopIpcChannelMap['dag:forkArena']['req'],
   ): Promise<DesktopIpcChannelMap['dag:forkArena']['res']>;
+  /** Promotes an arena winner, merges its worktree, and cleans up losing contenders. */
+  promoteArenaWinner(
+    input: DesktopIpcChannelMap['dag:promoteArenaWinner']['req'],
+  ): Promise<DesktopIpcChannelMap['dag:promoteArenaWinner']['res']>;
   /** Loads aggregated FinOps spend, quota, and Code Survival ROI metrics. */
   getFinOpsSummary(
     req: DesktopIpcChannelMap['dashboard:getFinOpsSummary']['req'],
@@ -121,6 +125,8 @@ export function createMatrixPreloadApi(
       forward('dag:hotSwapNodeModel', input),
     forkArena: (input: DesktopIpcChannelMap['dag:forkArena']['req']) =>
       forward('dag:forkArena', input),
+    promoteArenaWinner: (input: DesktopIpcChannelMap['dag:promoteArenaWinner']['req']) =>
+      forward('dag:promoteArenaWinner', input),
     getFinOpsSummary: (req: DesktopIpcChannelMap['dashboard:getFinOpsSummary']['req']) =>
       forward('dashboard:getFinOpsSummary', req),
     getHardwareTelemetry: () => forward('dashboard:getHardwareTelemetry', undefined),

@@ -1,0 +1,56 @@
+/* states.css: unified 12-state indicator and Decision Card cross-cutting pattern. */
+.mx-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mx-fs-small);
+  color: var(--mx-ink-2);
+  white-space: nowrap;
+}
+.mx-status[data-tone="muted"] { color: var(--mx-ink-3); }
+.mx-status[data-tone="active"] { color: var(--mx-ink-1); }
+.mx-status[data-tone="warn"], .mx-status[data-tone="warn"] .mx-icon { color: var(--mx-warn); }
+.mx-status[data-tone="danger"], .mx-status[data-tone="danger"] .mx-icon { color: var(--mx-danger); }
+.mx-status[data-tone="ok"], .mx-status[data-tone="ok"] .mx-icon { color: var(--mx-ok); }
+
+.mx-status[data-state="running"] .mx-icon { animation: mx-state-pulse 2s ease-in-out infinite; }
+@keyframes mx-state-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+  .mx-status[data-state="running"] .mx-icon { animation: none; }
+}
+
+/* Decision card */
+.mx-decision-card {
+  background: var(--mx-overlay);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-float);
+  padding: var(--mx-s3) var(--mx-s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+}
+.mx-decision-card[data-tone="danger"] { border-color: var(--mx-danger); }
+.mx-decision-head {
+  display: flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  font-size: var(--mx-fs-body);
+  font-weight: 600;
+  color: var(--mx-ink-1);
+}
+.mx-decision-head .mx-icon { color: var(--mx-warn); }
+.mx-decision-card[data-tone="danger"] .mx-decision-head .mx-icon { color: var(--mx-danger); }
+.mx-decision-detail { font-size: var(--mx-fs-small); color: var(--mx-ink-2); line-height: var(--mx-lh-body); }
+.mx-decision-consequence { font-size: var(--mx-fs-small); color: var(--mx-ink-3); }
+.mx-decision-actions { display: flex; align-items: center; gap: var(--mx-s2); flex-wrap: wrap; margin-top: var(--mx-s1); }
+.mx-decision-resolved {
+  display: flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  padding: var(--mx-s2) var(--mx-s3);
+  border: 1px solid var(--mx-line-subtle);
+  border-radius: var(--mx-r-control);
+  background: var(--mx-panel);
+  color: var(--mx-ink-3);
+  font-size: var(--mx-fs-small);
+}

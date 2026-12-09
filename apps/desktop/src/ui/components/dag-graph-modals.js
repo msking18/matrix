@@ -4,7 +4,7 @@ import { getOtherUpstreamParents } from './handoff-mode-modal.js';
 import { buildUnifiedModelPicker } from './model-picker-select.js';
 
 const GROUP_COLORS = ['amber', 'emerald', 'violet', 'cyan', 'indigo'];
-const COLOR_HEX = { amber: '#F59E0B', emerald: '#34D399', violet: '#C084FC', cyan: '#38BDF8', indigo: '#F59E0B' };
+const COLOR_HEX = { amber: 'var(--mx-grp-3)', emerald: 'var(--mx-grp-2)', violet: 'var(--mx-grp-4)', cyan: 'var(--mx-grp-5)', indigo: 'var(--mx-grp-1)' };
 let activeClose = null;
 
 const field = (label, ctrl) => { const w = mk('div'); w.append(mk('label', 'field-label', label), ctrl); return w; };
@@ -116,9 +116,9 @@ export function openLinkConversationsModal(ctx, graph, onMutated) {
       edgeList.replaceChildren();
       if (!edges.length) { edgeList.appendChild(mk('div', 'muted', 'No active conversation edges.')); return; }
       for (const e of edges) {
-        const row = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', background: 'rgba(20, 18, 16, 0.82)', borderColor: 'var(--border-hairline)' });
+        const row = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', background: 'var(--mx-panel)', borderColor: 'var(--mx-line-subtle)' });
         const info = mk('div', null, null, { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0' });
-        info.append(mk('span', 'mono', `${labelOf(e.source)} → ${labelOf(e.target)}`, { fontSize: '11px', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }), mk('span', 'badge badge-gold', e.edgeKind || 'LINK', { fontSize: '10px' }));
+        info.append(mk('span', 'mono', `${labelOf(e.source)} → ${labelOf(e.target)}`, { fontSize: '11px', color: 'var(--mx-ink-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }), mk('span', 'badge badge-gold', e.edgeKind || 'LINK', { fontSize: '10px' }));
         const unlinkBtn = mk('button', 'btn btn-sm btn-danger', 'Unlink', null, { type: 'button' });
         unlinkBtn.onclick = () => void runAsync(ctx, unlinkBtn, async () => {
           await ctx.invokeIpc('conversation:unlinkNodes', { sourceNodeId: e.source, targetNodeId: e.target });
@@ -143,10 +143,10 @@ export function openGroupManagerModal(ctx, graph, onMutated) {
       listEl.replaceChildren();
       if (!groups.length) { listEl.appendChild(mk('div', 'muted', 'No groups created yet.')); return; }
       for (const g of groups) {
-        const col = COLOR_HEX[g.color] || '#F59E0B';
-        const row = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', background: 'rgba(20, 18, 16, 0.82)', borderColor: 'var(--border-hairline)' });
+        const col = COLOR_HEX[g.color] || 'var(--mx-grp-3)';
+        const row = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 10px', background: 'var(--mx-panel)', borderColor: 'var(--mx-line-subtle)' });
         const left = mk('div', null, null, { display: 'flex', alignItems: 'center', gap: '8px' });
-        left.append(mk('span', 'badge', g.color || 'amber', { borderColor: col, color: col, background: 'rgba(15, 14, 13, 0.78)' }), mk('strong', null, g.name, { color: 'var(--text-primary)' }));
+        left.append(mk('span', 'badge', g.color || 'amber', { borderColor: col, color: col, background: 'var(--mx-panel)' }), mk('strong', null, g.name, { color: 'var(--mx-ink-1)' }));
         const delBtn = mk('button', 'btn btn-sm btn-danger', 'Delete', null, { type: 'button' });
         delBtn.onclick = () => void runAsync(ctx, delBtn, async () => {
           await ctx.invokeIpc('conversation:deleteGroup', { groupId: g.id });

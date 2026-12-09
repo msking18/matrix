@@ -150,6 +150,7 @@ test('AgentTurnRunner tool execution claims file leases and checks shell diff co
   writeFileSync(join(dir, 'shared.ts'), 'export const x = 1;\n', 'utf8');
   const reg = new GlobalRegistryService({ globalDbPath: join(root, 'global.db') });
   const rt = new WorkspaceRuntime({ workspaceDir: dir, seedDemo: false, globalVault: reg.vault, getGlobalSettings: () => reg.settings.getGlobalSettings() });
+  rt.workspaceSettingsStore.updateSettings({ preset: 'autonomous' });
   const bus = new DaemonEventBus();
   const broker = new ToolApprovalBroker(bus);
   const guard = new FileLeaseGuard(broker, bus);

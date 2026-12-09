@@ -66,6 +66,7 @@ test('Fix #2: AgentTurnRunner routes fs/shell to isolatedWorkspacePath and memor
   ensureProjectMemoryInitialized(parentDir, { projectName: 'Parent', dataRoot: agDir });
   const reg = new GlobalRegistryService({ globalDbPath: join(root, 'global.db') });
   const rt = new WorkspaceRuntime({ workspaceDir: parentDir, agMemoryDataDir: agDir, seedDemo: false, globalVault: reg.vault, getGlobalSettings: () => reg.settings.getGlobalSettings() });
+  rt.workspaceSettingsStore.updateSettings({ preset: 'autonomous' });
   try {
     const node = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'WT', phase: 'BUILD', provider: 'ollama', modelId: 'qwen2.5:7b', nodeType: 'ROOT', role: 'coder' }, rt.turnsRepo).node;
     rt.db.raw.prepare('UPDATE conversation_nodes SET isolated_workspace_path = ?, vcs_branch_or_change_id = ? WHERE id = ?').run(wtDir, 'chat-wt', node.id);
@@ -104,6 +105,7 @@ test('Fix #3: FileLeaseGuard emits SSE TOOL_APPROVAL_REQUIRED, IPC forwards acti
   const dir = join(root, 'ws'); mkdirSync(dir); writeFileSync(join(dir, 'shared.ts'), 'export const a = 1;\n', 'utf8');
   const reg = new GlobalRegistryService({ globalDbPath: join(root, 'global.db') });
   const rt = new WorkspaceRuntime({ workspaceDir: dir, seedDemo: false, globalVault: reg.vault, getGlobalSettings: () => reg.settings.getGlobalSettings() });
+  rt.workspaceSettingsStore.updateSettings({ preset: 'autonomous' });
   const bus = new DaemonEventBus(), broker = new ToolApprovalBroker(bus), guard = new FileLeaseGuard(broker, bus);
   try {
     const n1 = rt.projectGraph.createConversationNode(rt.dagRepo, rt.projectId, { title: 'N1', phase: 'BUILD', provider: 'ollama', modelId: 'qwen2.5:7b', nodeType: 'ROOT', role: 'coder' }, rt.turnsRepo).node;

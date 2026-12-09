@@ -125,7 +125,9 @@ export async function mountNodeHarnessView(container, ctx) {
   });
 
   browserPane = buildHarnessBrowserPane({ ctx, onVisibilityChange: (open) => header.setBrowserOpen(open) });
-  if (mode === 'project') { drawer = buildHarnessSideDrawer({ node, handoffMd, ctx, onReload: reloadTx, onVisibilityChange: (open) => header.setDrawerOpen(open), onTaskMutated: () => { void taskBar?.refresh?.(); } }); drawer.seedConversationFiles(hydrateTranscriptFolders(transcript)); header.setDrawerOpen(drawer.isOpen()); }
+  drawer = buildHarnessSideDrawer({ mode, node, conv, handoffMd, ctx, onReload: reloadTx, onVisibilityChange: (open) => header.setDrawerOpen(open), onTaskMutated: () => { void taskBar?.refresh?.(); } });
+  drawer.seedConversationFiles(hydrateTranscriptFolders(transcript));
+  header.setDrawerOpen(drawer.isOpen());
 
   const attachLiveStream = (runId, liveTurn) => {
     activeRunId = runId; isStreamingRef.current = true; composer?.syncStreaming?.();
@@ -138,10 +140,15 @@ export async function mountNodeHarnessView(container, ctx) {
         if (evtName === 'turn_completed') {
           if (p.warning === 'NO_VAULT_KEY') ctx?.showToast?.(`No API keys added to Vault for ${curProvider}. Open Vault & MCP (Ctrl+4).`, 'error');
           else if (p.warning === 'LOCAL_RUNTIME_OFFLINE') ctx?.showToast?.(`Local runtime ${curProvider} is offline.`, 'error');
-          if (mode === 'project') drawer?.refresh?.(); else void ctx?.refreshQuickChats?.();
+          if (mode === 'project') drawer?.refresh?.(); else { void drawer?.refresh?.(); void ctx?.refreshQuickChats?.(); }
           if (queuedPending) { queuedPending = false; setTimeout(() => { if (!disposed && !activeRunId) void reloadTx(); }, 120); }
-        } else if (evtName === 'turn_error') ctx?.showToast?.(formatApiError(p.error || 'Turn failed', { provider: curProvider, modelId: curModelId }).summary, 'error');
-        else ctx?.showToast?.('Turn aborted');
+        } else if (evtName === 'turn_error') {
+          ctx?.showToast?.(formatApiError(p.error || 'Turn failed', { provider: curProvider, modelId: curModelId }).summary, 'error');
+          if (queuedPending) { queuedPending = false; setTimeout(() => { if (!disposed && !activeRunId) void reloadTx(); }, 120); }
+        } else {
+          ctx?.showToast?.('Turn aborted');
+          if (queuedPending) { queuedPending = false; setTimeout(() => { if (!disposed && !activeRunId) void reloadTx(); }, 120); }
+        }
       },
       onDisconnect: () => { stopStream(); liveTurn.finalize({ status: 'FAILED', error: 'Turn stream disconnected.' }); ctx?.showToast?.('Turn stream disconnected', 'error'); },
     });
@@ -174,7 +181,7 @@ export async function mountNodeHarnessView(container, ctx) {
       attachLiveStream(res.runId, trail.beginStreamingTurn(res.turnId, curProvider, curModelId));
     } catch (err) { stopStream(); ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   };
-  const handleAbort = async () => { if (activeRunId) try { await (ctx.authedFetch || fetch)('/api/turns/' + encodeURIComponent(activeRunId) + '/abort', { method: 'POST' }); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } };
+  const handleAbort = async () => { if (!activeRunId) return; try { const r = await (await (ctx.authedFetch || fetch)('/api/turns/' + encodeURIComponent(activeRunId) + '/abort', { method: 'POST' })).json().catch(() => null); if (!r?.aborted) stopStream(); } catch (err) { stopStream(); ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } };
   let footerEl;
   if (isReadOnly) {
     footerEl = buildReadOnlyBanner({ node, ctx }).el;

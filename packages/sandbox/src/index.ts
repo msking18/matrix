@@ -27,6 +27,9 @@ export type { CheckpointSummary, RollbackSummary } from './workspace-checkpointe
 export { SandboxExecutor } from './sandbox-executor.ts';
 export type { SandboxExecutionParams, SandboxExecutionPlan } from './sandbox-executor.ts';
 
+export { probeSandboxCapabilities, resolveSandboxSpawnSpec } from './sandbox-spawn.helper.ts';
+export type { ActualSandboxTier, SandboxCapabilities, SandboxSpawnSpec } from './sandbox-spawn.helper.ts';
+
 export {
   compileGitignoreRule,
   createGitignoreMatcher,

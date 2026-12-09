@@ -100,7 +100,7 @@ export async function runMatrixAgentHeadless(parsed: ParsedCliArgs, io: AgentRun
     const started = await runtime.runner.startTurn({
       mode: target.mode, ...(target.mode === 'project' ? { nodeId: target.nodeId } : { conversationId: target.nodeId }),
       prompt: mentions.cleanPrompt || prompt, provider: target.provider, modelId: target.modelId,
-      ...(parsed.thinkingLevel ? { thinkingLevel: parsed.thinkingLevel } : {}), ...(parsed.noConfidenceGate ? { confidencePct: 100 } : {}),
+      ...(parsed.thinkingLevel ? { thinkingLevel: parsed.thinkingLevel } : {}), ...(parsed.noConfidenceGate ? { confidencePct: 100, disableConfidenceGate: true } : {}),
       ...(filePaths.length ? { filePaths } : {}), ...(folderPaths.length ? { folderPaths } : {}),
       ...(mentions.skillNames.length ? { skillNames: mentions.skillNames } : {}), ...(mentions.mcpServerIds.length ? { mcpServerIds: mentions.mcpServerIds } : {}),
     });

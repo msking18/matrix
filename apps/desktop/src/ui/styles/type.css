@@ -1,0 +1,33 @@
+/* type.css: Matrix v3 typographic roles (sentence case, tabular numerals, sans default). */
+.mx-page-title {
+  margin: 0;
+  font-size: var(--mx-fs-page);
+  font-weight: 600;
+  line-height: var(--mx-lh-tight);
+  color: var(--mx-ink-1);
+}
+.mx-sec-title {
+  margin: 0;
+  font-size: var(--mx-fs-title);
+  font-weight: 600;
+  line-height: var(--mx-lh-tight);
+  color: var(--mx-ink-1);
+}
+.mx-body { font-size: var(--mx-fs-body); line-height: var(--mx-lh-body); color: var(--mx-ink-1); }
+.mx-small { font-size: var(--mx-fs-small); line-height: var(--mx-lh-tight); color: var(--mx-ink-2); }
+.mx-caption { font-size: var(--mx-fs-caption); line-height: var(--mx-lh-tight); color: var(--mx-ink-3); font-weight: 500; }
+.mx-metric {
+  font-size: var(--mx-fs-metric);
+  font-weight: 500;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--mx-ink-1);
+}
+.mx-label {
+  display: block;
+  font-size: var(--mx-fs-small);
+  font-weight: 500;
+  color: var(--mx-ink-2);
+  margin-bottom: var(--mx-s1);
+}
+.mx-muted { color: var(--mx-ink-3); }

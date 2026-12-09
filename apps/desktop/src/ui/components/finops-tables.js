@@ -1,12 +1,7 @@
 /** @fileoverview FinOps breakdown table builders for Provider, Model, Project, Impromptu & Feature Epics. */
+import { h } from './dom.js';
+import { mxButton, mxEmptyState, mxProviderChip } from './mx-primitives.js';
 
-const el = (tag, cls, text, styles, props) => {
-  const n = Object.assign(document.createElement(tag), props || {});
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  if (styles) Object.assign(n.style, styles);
-  return n;
-};
 const fmtUsd = (n) => `$${Number(n || 0).toFixed(4)}`;
 const isLegacyRow = (r) => (
   Number(r?.inputTokens || 0) + Number(r?.outputTokens || 0)
@@ -15,7 +10,7 @@ const isLegacyRow = (r) => (
 );
 const inTotal = (r) => Number(r?.inputTokens || 0) + Number(r?.cachedReadTokens || 0);
 const outTotal = (r) => Number(r?.outputTokens || 0) + Number(r?.reasoningTokens || 0);
-const provBadge = (p, map) => el('span', `badge ${map?.[p] || ''} mono`, p || '-');
+const provBadge = (p) => (p ? mxProviderChip(p, { showGateway: false }) : h('span', { className: 'mx-mono' }, '-'));
 
 /** Formats an Input or Output token + cost table cell, returning `'—'` for legacy backfilled rows. */
 export function fmtInOutCell(tokens, subCount, subLabel, costUsd, isLegacy) {
@@ -28,37 +23,36 @@ export function fmtInOutCell(tokens, subCount, subLabel, costUsd, isLegacy) {
 
 /** Builds a scrollable data table card supporting string or DOM Node cell values. */
 export function buildTableCard(title, badgeText, emptyText, headers, rows) {
-  const [card, head] = [el('div', 'card'), el('div', 'card-header')];
-  head.append(el('h3', 'card-title', title), el('span', 'badge mono', badgeText));
-  card.append(head);
+  const head = h('div', { className: 'mx-tool-head' },
+    h('h3', { className: 'mx-sec-title' }, title),
+    h('span', { className: 'mx-tag' }, badgeText),
+  );
   if (!rows?.length) {
-    card.append(el('div', 'empty-state', emptyText));
-    return card;
+    return h('section', { className: 'mx-tool-card' }, head, mxEmptyState({ title: 'No data yet', description: emptyText }));
   }
-  const [tbl, thead, tbody, hr] = [el('table', 'data-table'), el('thead'), el('tbody'), el('tr')];
-  for (const h of headers) hr.appendChild(el('th', null, h));
-  thead.appendChild(hr);
-  for (const cols of rows) {
-    const tr = el('tr');
-    for (const val of cols) {
-      if (val instanceof Node) {
-        if (val.nodeName === 'TD') tr.appendChild(val);
-        else { const td = el('td', 'mono'); td.appendChild(val); tr.appendChild(td); }
-      } else {
-        tr.appendChild(el('td', 'mono', val));
-      }
+
+  const tbody = h('tbody', null, rows.map((cols) => h('tr', null, cols.map((val) => {
+    const isDom = (typeof Node !== 'undefined' && val instanceof Node) || (typeof val === 'object' && val !== null && typeof val.tagName === 'string');
+    if (isDom) {
+      if (val.nodeName === 'TD' || val.tagName === 'TD') return val;
+      return h('td', { className: 'mx-mono mx-tabular' }, val);
     }
-    tbody.appendChild(tr);
-  }
-  tbl.append(thead, tbody);
-  const scroller = el('div', 'table-scroll');
-  scroller.appendChild(tbl);
-  card.appendChild(scroller);
-  return card;
+    return h('td', { className: 'mx-mono mx-tabular' }, String(val ?? ''));
+  }))));
+
+  return h('section', { className: 'mx-tool-card' },
+    head,
+    h('div', { className: 'mx-table-scroll' },
+      h('table', { className: 'mx-table' },
+        h('thead', null, h('tr', null, headers.map((hdr) => h('th', null, hdr)))),
+        tbody,
+      ),
+    ),
+  );
 }
 
 /** Builds the Usage & Spend by Provider breakdown table card. */
-export function buildProviderUsageCard(providerBreakdown, providerBadgeMap) {
+export function buildProviderUsageCard(providerBreakdown) {
   const list = Array.isArray(providerBreakdown) ? providerBreakdown : [];
   return buildTableCard(
     'Usage & Spend by Provider',
@@ -68,7 +62,7 @@ export function buildProviderUsageCard(providerBreakdown, providerBadgeMap) {
     list.map((r) => {
       const leg = isLegacyRow(r);
       return [
-        provBadge(r.provider, providerBadgeMap),
+        provBadge(r.provider),
         Number(r.turns || 0).toLocaleString(),
         fmtInOutCell(inTotal(r), r.cachedReadTokens, 'cached', r.inputCostUsd, leg),
         fmtInOutCell(outTotal(r), r.reasoningTokens, 'rsn', r.outputCostUsd, leg),
@@ -81,7 +75,7 @@ export function buildProviderUsageCard(providerBreakdown, providerBadgeMap) {
 }
 
 /** Builds the Usage & Spend by Model breakdown table card. */
-export function buildModelUsageCard(modelBreakdown, providerBadgeMap, onEditRate) {
+export function buildModelUsageCard(modelBreakdown, _providerBadgeMap, onEditRate) {
   const list = Array.isArray(modelBreakdown) ? modelBreakdown : [];
   const headers = ['Model', 'Provider', 'Turns', 'Input (Cost)', 'Output (Cost)', 'Total Tokens', 'Total Spend', ...(onEditRate ? ['Rate'] : [])];
   return buildTableCard(
@@ -93,7 +87,7 @@ export function buildModelUsageCard(modelBreakdown, providerBadgeMap, onEditRate
       const leg = isLegacyRow(r);
       const cols = [
         r.modelId || '-',
-        provBadge(r.provider, providerBadgeMap),
+        provBadge(r.provider),
         Number(r.turns || 0).toLocaleString(),
         fmtInOutCell(inTotal(r), r.cachedReadTokens, 'cached', r.inputCostUsd, leg),
         fmtInOutCell(outTotal(r), r.reasoningTokens, 'rsn', r.outputCostUsd, leg),
@@ -101,9 +95,7 @@ export function buildModelUsageCard(modelBreakdown, providerBadgeMap, onEditRate
         fmtUsd(r.totalSpendUsd),
       ];
       if (onEditRate) {
-        const btn = el('button', 'btn btn-xs btn-ghost', 'Edit Rate', null, { type: 'button' });
-        btn.addEventListener('click', () => onEditRate(r));
-        cols.push(btn);
+        cols.push(mxButton({ label: 'Edit Rate', variant: 'ghost', size: 'sm', onClick: () => onEditRate(r) }));
       }
       return cols;
     }),
@@ -134,7 +126,7 @@ export function buildProjectUsageCard(projectBreakdown) {
 }
 
 /** Builds the Impromptu Usage by Chat & Model breakdown table card. */
-export function buildImpromptuUsageCard(impromptuBreakdown, totals, providerBadgeMap) {
+export function buildImpromptuUsageCard(impromptuBreakdown, totals) {
   const list = Array.isArray(impromptuBreakdown) ? impromptuBreakdown : [];
   const badge = `${list.length} chats · ${fmtUsd(totals?.impromptuSpendUsd)}`;
   return buildTableCard(
@@ -146,7 +138,7 @@ export function buildImpromptuUsageCard(impromptuBreakdown, totals, providerBadg
       const leg = isLegacyRow(r);
       return [
         r.conversationTitle || r.conversationId || 'Untitled',
-        provBadge(r.provider, providerBadgeMap),
+        provBadge(r.provider),
         r.modelId || '-',
         Number(r.turns || 0).toLocaleString(),
         fmtInOutCell(inTotal(r), r.cachedReadTokens, 'cached', r.inputCostUsd, leg),
@@ -171,6 +163,6 @@ export function exportFinOpsCsv(finops, timeframe) {
   for (const pr of finops.projectBreakdown || []) lines.push(`Project,${pr.projectName || pr.projectId},${Number(pr.turns || 0)},${Number(pr.totalTokens || 0)},${Number(pr.totalSpendUsd || 0)}`);
   for (const im of finops.impromptuBreakdown || []) lines.push(`Impromptu,${im.conversationTitle || im.conversationId},${im.modelId},${Number(im.totalTokens || 0)},${Number(im.totalSpendUsd || 0)}`);
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `matrix-finops-${new Date().toISOString().slice(0, 10)}.csv` });
-  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  const a = h('a', { href: url, download: `matrix-finops-${new Date().toISOString().slice(0, 10)}.csv` });
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }

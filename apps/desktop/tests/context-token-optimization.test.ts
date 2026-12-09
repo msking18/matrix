@@ -67,7 +67,7 @@ describe('Context & Input Token Optimization', () => {
         writeFileSync(join(d, 'SKILL.md'), `---\nname: ${i === 5 ? 'prisma-expert' : `skill-${i}`}\ndescription: Desc ${i}\n---\nBody`, 'utf8');
       }
       ensureProjectMemoryInitialized(ws, { dataRoot: agDir });
-      const scanner = new CustomizationsScanner(ws, { agMemoryDataDir: agDir, skillsGlobalDir: skDir });
+      const scanner = new CustomizationsScanner(ws, { homeDir: agDir, agMemoryDataDir: agDir, skillsGlobalDir: skDir });
       const ctx = { mode: 'project' as const, workspaceDir: ws, scanner, turnService: { execSandboxCommand: () => ({ command: 'echo', decision: 'AUTO_APPROVE' as const, reason: 'ok', sandboxTier: 'TIER1_KERNEL', executed: true, exitCode: 0, output: 'H'.repeat(18_000) + 'T'.repeat(12_000) }) } };
       const rd = await executeAgentTool(ctx, { id: 'r1', name: 'read_file', arguments: { filePath: 'min.js' } });
       assert.ok(rd.output.length <= 1000 && rd.output.includes('line truncated'), `Expected minified line cap, got ${rd.output.length}`);

@@ -1,51 +1,63 @@
-/** @fileoverview Global workspace switcher, new feature epic modal, and settings/governor drawer. */
-import { attachBrowseButton } from './folder-picker-modal.js';
+/** @fileoverview Global workspace modals, drawers, and form helpers. */
+import { h } from './dom.js';
+import { icon } from './icon.js';
 
-const FEATURE_PROVIDERS = ['anthropic', 'gemini', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama'];
-const ALL_PROVIDERS = [...FEATURE_PROVIDERS, 'lm-studio', 'llama-cpp', 'vllm'];
-const DEFAULT_MODELS = {
-  anthropic: 'claude-sonnet-4-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1', openrouter: 'anthropic/claude-sonnet-4',
-  groq: 'llama-3.3-70b-versatile', deepseek: 'deepseek-chat', xai: 'grok-3', mistral: 'codestral-latest',
-  together: 'Qwen/Qwen2.5-Coder-32B-Instruct', cerebras: 'llama-3.3-70b', ollama: 'qwen2.5-coder:14b',
-  'lm-studio': 'local-model', 'llama-cpp': 'local-model', vllm: 'local-model',
-};
 let activeClose = null;
 
-const el = (tag, cls, text, props) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-export const field = (label, ctrl) => { const w = el('div'); w.append(el('label', 'field-label', label), ctrl); return w; };
-export const mkIn = (type, cls, props) => el('input', cls, null, { type, ...props });
-const mkSel = (opts, val) => { const s = el('select', 'select'); for (const [v, l] of opts) s.appendChild(el('option', null, l, { value: v })); if (val !== undefined) s.value = val; return s; };
-const mkCheck = (label, checked) => { const row = el('label', 'toggle-row'); const cb = mkIn('checkbox', null, { checked: Boolean(checked) }); row.append(el('span', null, label), cb); return { row, cb }; };
+export const field = (label, ctrl) => h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, label), ctrl);
+export const mkIn = (type, cls, props) => h('input', { className: cls ? `mx-input ${cls}` : 'mx-input', type, ...(props || {}) });
+
 export const modalActions = (label, close) => {
-  const [submitBtn, cancelBtn, actions] = [el('button', 'btn btn-primary', label, { type: 'submit' }), el('button', 'btn btn-ghost', 'Cancel', { type: 'button' }), el('div', 'modal-actions')];
-  cancelBtn.addEventListener('click', close);
-  actions.append(cancelBtn, submitBtn);
-  return { actions, submitBtn };
-};
-export const runSubmit = async (ctx, btn, fn) => {
-  btn.disabled = true;
-  try { await fn(); } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); btn.disabled = false; }
+  const submitBtn = h('button', { className: 'mx-btn mx-btn--primary', type: 'submit', textContent: label });
+  const cancelBtn = h('button', { className: 'mx-btn mx-btn--ghost', type: 'button', textContent: 'Cancel', onClick: close });
+  return { actions: h('div', { className: 'mx-dialog-foot' }, cancelBtn, submitBtn), submitBtn };
 };
 
+export const runSubmit = async (ctx, btn, fn) => {
+  btn.disabled = true;
+  try {
+    await fn();
+  } catch (err) {
+    ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+    btn.disabled = false;
+  }
+};
+
+/** Mounts a dialog or right-hand drawer into `#modal-root` using Matrix v3 overlay surfaces. */
 export function mountModal(title, isDrawer, renderBody) {
   const root = document.getElementById('modal-root');
   if (!root) return;
   if (activeClose) activeClose();
-  const bd = el('div', isDrawer ? 'modal-backdrop is-drawer' : 'modal-backdrop');
-  const dlg = el('div', isDrawer ? 'modal-drawer' : 'modal-dialog', null, { role: 'dialog', tabIndex: -1 });
-  dlg.setAttribute('aria-modal', 'true');
-  dlg.setAttribute('aria-labelledby', 'matrix-modal-title');
-  const closeBtn = el('button', 'modal-close', '×', { type: 'button' });
-  closeBtn.setAttribute('aria-label', 'Close');
-  const [head, body] = [el('div', 'modal-head'), el('div', 'modal-body')];
-  head.append(el('h3', null, title, { id: 'matrix-modal-title' }), closeBtn);
-  dlg.append(head, body); bd.appendChild(dlg);
+
+  const closeBtn = h('button', { className: 'mx-icon-btn', type: 'button', 'aria-label': 'Close' }, icon('close', { size: 16 }));
+  const body = h('div', { className: isDrawer ? 'mx-drawer-body' : 'mx-dialog-body' });
+  const head = h('div', { className: isDrawer ? 'mx-drawer-head' : 'mx-dialog-head' },
+    h('h3', { id: 'matrix-modal-title', className: 'mx-sec-title' }, title),
+    closeBtn,
+  );
+  const dlg = h(isDrawer ? 'aside' : 'div', {
+    className: isDrawer ? 'mx-drawer' : 'mx-dialog',
+    role: 'dialog',
+    tabIndex: -1,
+    'aria-modal': 'true',
+    'aria-labelledby': 'matrix-modal-title',
+  }, head, body);
+
+  const bd = h('div', {
+    className: `mx-scrim-backdrop${isDrawer ? ' mx-scrim-backdrop--drawer' : ''}`,
+    onClick: (ev) => { if (ev.target === bd) close(); },
+  }, dlg);
+
   const onKey = (ev) => { if (ev.key === 'Escape') close(); };
-  const close = () => { window.removeEventListener('keydown', onKey); if (activeClose === close) activeClose = null; bd.remove(); };
+  const close = () => {
+    window.removeEventListener('keydown', onKey);
+    if (activeClose === close) activeClose = null;
+    bd.remove();
+  };
   activeClose = close;
   closeBtn.addEventListener('click', close);
-  bd.addEventListener('click', (ev) => { if (ev.target === bd) close(); });
   window.addEventListener('keydown', onKey);
+
   root.replaceChildren(bd);
   renderBody(body, close);
   (body.querySelector('input, select, textarea') || dlg).focus();

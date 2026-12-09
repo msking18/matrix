@@ -69,7 +69,8 @@ export class AgentTurnRunner {
     const activeRunId = this.getActiveRunId(target.scopeKey);
     if (activeRunId) return handleBusyScopeStart({ activeRunId, scopeKey: target.scopeKey, input, prompt, runQueue: this.runQueue });
     this.ensureCompletionSubscription(target.ws);
-    const gateEnabled = wsSettings?.confidenceGateOverride?.enabled ?? settings?.confidenceGateEnabled ?? true, gateThreshold = wsSettings?.confidenceGateOverride?.thresholdPct ?? settings?.confidenceThresholdPct ?? 95;
+    const gateEnabled = input.disableConfidenceGate ? false : (wsSettings?.confidenceGateOverride?.enabled ?? settings?.confidenceGateEnabled ?? true);
+    const gateThreshold = wsSettings?.confidenceGateOverride?.thresholdPct ?? settings?.confidenceThresholdPct ?? 95;
     const scopeId = input.mode === 'project' ? (target.node?.id ?? input.nodeId ?? 'node') : (input.conversationId ?? 'impromptu');
     const persisted = persistTurnAttachments({ mode: input.mode, workspaceDir: target.ws?.workspaceDir, globalDbPath: this.deps.globalRegistry.dbPath, scopeId, attachments: input.attachments });
     const runInput = persisted.hydrated.length ? { ...input, attachments: persisted.hydrated } : input;
@@ -82,7 +83,7 @@ export class AgentTurnRunner {
     const runId = randomUUID(), ckptId = input.mode === 'project' ? `ckpt-${randomUUID().slice(0, 12)}` : undefined, history = target.turnStore.getTranscript();
     const userTurn = target.turnStore.createTurn({ role: 'user', status: 'COMPLETED', provider: target.provider, modelId: target.modelId, content: prompt, attachments: attMeta, skills: input.skillNames, mcpTools: input.mcpServerIds });
     const assistantTurn = target.turnStore.createTurn({ role: 'assistant', status: 'STREAMING', provider: target.provider, modelId: target.modelId, content: '', reasoningText: '', skills: input.skillNames, mcpTools: input.mcpServerIds, checkpointId: ckptId });
-    if (target.node && target.ws) target.ws.dagRepo.updateNodeStatus(target.node.id, 'RUNNING', { activeProvider: target.provider, activeModelId: target.modelId });
+    if (target.node && target.ws && !target.isTemporary) target.ws.dagRepo.updateNodeStatus(target.node.id, 'RUNNING', { activeProvider: target.provider, activeModelId: target.modelId });
     let resolveDone!: () => void;
     const channel: RunChannel = { controller: new AbortController(), replay: [], subscribers: new Set(), done: false, donePromise: new Promise<void>((r) => { resolveDone = r; }), resolveDone, ws: target.ws };
     this.runs.set(runId, channel); this.activeRunByScope.set(target.scopeKey, runId);
@@ -92,14 +93,16 @@ export class AgentTurnRunner {
   subscribe(runId: string, listener: RunEventListener): (() => void) | null { const ch = this.runs.get(runId); if (!ch) return null; for (const evt of ch.replay) listener(evt); if (ch.done) return () => undefined; ch.subscribers.add(listener); return () => { ch.subscribers.delete(listener); }; }
   getActiveRunId(scopeKey: string): string | undefined { const key = resolveActiveScopeKey(this.activeRunByScope, scopeKey); const id = key ? this.activeRunByScope.get(key) : undefined, ch = id ? this.runs.get(id) : undefined; return ch && !ch.done ? id : undefined; }
   getActiveTurnCount(workspaceId?: string): number { let n = 0; for (const ch of this.runs.values()) if (!ch.done && (!workspaceId || ch.ws?.workspaceId === workspaceId)) n += 1; return n; }
-  abortRun(runId: string): boolean { const ch = this.runs.get(runId); if (!ch || ch.done) return false; for (const [sk, id] of this.activeRunByScope) if (id === runId) { this.runQueue.clearScope(sk); if (sk.startsWith('project:')) { const nid = sk.indexOf(':', 8) >= 0 ? sk.slice(sk.lastIndexOf(':') + 1) : sk.slice(8); this.continuationQueue.clearNode(nid); void (ch.ws ?? this.deps.getActiveWorkspace())?.subagentManager?.cancelForParent(nid); } } this.runQueue.drainSteers(runId); ch.controller.abort(Object.assign(new Error('Run aborted by user.'), { name: 'AbortError' })); return true; }
+  abortRun(runId: string): boolean { const ch = this.runs.get(runId); if (!ch || ch.done) return false; for (const [sk, id] of this.activeRunByScope) if (id === runId) { this.runQueue.clearScope(sk); if (sk.startsWith('project:')) { const nid = sk.indexOf(':', 8) >= 0 ? sk.slice(sk.lastIndexOf(':') + 1) : sk.slice(8); this.continuationQueue.clearNode(nid); const ws = ch.ws ?? this.deps.getActiveWorkspace(); void ws?.subagentManager?.cancelForParent(nid); ws?.backgroundTaskManager?.killForNode?.(nid); } } this.runQueue.drainSteers(runId); ch.controller.abort(Object.assign(new Error('Run aborted by user.'), { name: 'AbortError' })); return true; }
   async abortAndAwaitScope(scopeKey: string): Promise<boolean> { const key = resolveActiveScopeKey(this.activeRunByScope, scopeKey); const runId = key ? this.activeRunByScope.get(key) : undefined, ch = runId ? this.runs.get(runId) : undefined; if (!runId || !ch || ch.done) return false; this.abortRun(runId); await Promise.race([ch.donePromise, new Promise<void>((r) => setTimeout(r, 2500))]); return true; }
   abortAll(): void {
     this.approvalBroker.rejectAll();
     const mgrs = new Set<SubAgentManager>(this.subagentManagers);
-    const actMgr = this.deps.getActiveWorkspace()?.subagentManager; if (actMgr) mgrs.add(actMgr);
-    for (const ws of this.deps.getAllWorkspaces?.() ?? []) if (ws.subagentManager) mgrs.add(ws.subagentManager);
-    for (const ch of this.runs.values()) if (ch.ws?.subagentManager) mgrs.add(ch.ws.subagentManager);
+    const actWs = this.deps.getActiveWorkspace();
+    if (actWs?.subagentManager) mgrs.add(actWs.subagentManager);
+    actWs?.backgroundTaskManager?.killAll?.();
+    for (const ws of this.deps.getAllWorkspaces?.() ?? []) { if (ws.subagentManager) mgrs.add(ws.subagentManager); ws.backgroundTaskManager?.killAll?.(); }
+    for (const ch of this.runs.values()) { if (ch.ws?.subagentManager) mgrs.add(ch.ws.subagentManager); ch.ws?.backgroundTaskManager?.killAll?.(); }
     for (const mgr of mgrs) mgr.abortAll();
     for (const [id, ch] of this.runs.entries()) { if (ch.cleanupTimer) clearTimeout(ch.cleanupTimer); if (!ch.done) this.abortRun(id); }
   }
@@ -124,15 +127,16 @@ export class AgentTurnRunner {
       let warningCode: string | undefined;
       if (adapter?.chatStream && !fallbackReason) {
         const toolsEnabled = discModel?.supportsTools !== false;
+        const includeBuiltinMemory = (settings?.memoryBackend ?? 'builtin') === 'builtin';
         let eager = this.sessionEagerToolsByScope.get(target.scopeKey);
         if (toolsEnabled && !eager) { eager = buildSessionEagerMcpTools(mcpRegistry, workspaceSettings); this.sessionEagerToolsByScope.set(target.scopeKey, eager); }
-        let activeTools: NormalizedToolDefinition[] | undefined = toolsEnabled ? [...getModeToolDefinitions(input.mode), ...(eager?.tools ?? [])] : undefined;
+        let activeTools: NormalizedToolDefinition[] | undefined = toolsEnabled ? [...getModeToolDefinitions(input.mode, { includeBuiltinMemory }), ...(eager?.tools ?? [])] : undefined;
         const impromptuDir = input.mode === 'impromptu' && target.conversationId ? (this.deps.globalRegistry.impromptu.get(target.conversationId)?.workingDir || this.deps.globalRegistry.impromptu.getDefaultTempDir(target.conversationId)) : undefined;
         const execDirs = target.ws?.workspaceDir ? this.worktreeService.resolveExecutionDirs(target.ws.workspaceDir, input.mode === 'project' ? target.node?.isolatedWorkspacePath : undefined) : { fsWorkingDir: undefined, memoryWorkspaceDir: undefined };
         const effectiveWsId = target.workspaceId ?? target.ws?.workspaceId;
         const readTasks = () => loadScopeTasks({ mode: input.mode, ws: target.ws, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId });
         const activeTasks = readTasks(); this.taskMutationTracker.consumeUserEdits(target.scopeKey);
-        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), confidenceGate, workspaceSettings, impromptuWorkingDir: impromptuDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, maxHistoryChars: resolveProactiveHistoryCharLimit({ provider: target.provider, isFreeTier: resolvedIsFreeTier }), activeTasks };
+        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), includeBuiltinMemory, confidenceGate, workspaceSettings, impromptuWorkingDir: impromptuDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, maxHistoryChars: resolveProactiveHistoryCharLimit({ provider: target.provider, isFreeTier: resolvedIsFreeTier }), activeTasks };
         const messages = applySmallWindowCompaction(buildAgentMessages(input, history, msgDeps), { contextWindow: discModel?.contextWindow, modelId: target.modelId, title: target.title, prompt: input.prompt });
         const emitStatus = (p: Record<string, unknown>) => emit('status', p);
         const authorizeTool = input.mode === 'impromptu' && target.conversationId ? createImpromptuToolAuthorizer({ runId, conversationId: target.conversationId, workspaceId: effectiveWsId, impromptuStore: this.deps.globalRegistry.impromptu, approvalBroker: this.approvalBroker, signal: sig, emitStatus }) : createToolAuthorizer({ runId, nodeId: target.node?.id ?? target.scopeKey, workspaceId: effectiveWsId, workspaceDir: execDirs.fsWorkingDir, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, approvalBroker: this.approvalBroker, signal: sig, emitStatus });

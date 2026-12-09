@@ -76,7 +76,7 @@ export function mapToolToCapability(toolName: string): ToolCapability | null {
   if (n === 'read_file' || n === 'list_files' || n === 'search_files' || n === 'read_mcp_resource') return 'fileRead';
   if (n === 'write_file' || n === 'edit_file' || n === 'multi_edit' || n === 'move_file' || n === 'delete_file') return 'fileWrite';
   if (n === 'run_shell' || n === 'start_background_command' || n === 'kill_background_task') return 'terminalExec';
-  if (n === 'spawn_subagent' || n === 'cancel_subagent' || n === 'revert_subagent') return 'subAgentSpawn';
+  if (n === 'spawn_subagent' || n === 'cancel_subagent' || n === 'revert_subagent' || n === 'spawn_swarm' || n === 'cancel_swarm' || n === 'resolve_swarm_conflict') return 'subAgentSpawn';
   if (n === 'run_code' || n === 'call_mcp_tool' || n === 'get_mcp_prompt' || n.startsWith('mcp:') || n.includes('__')) return 'codeExec';
   return null;
 }

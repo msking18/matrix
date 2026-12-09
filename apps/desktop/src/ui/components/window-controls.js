@@ -1,4 +1,5 @@
 /** @fileoverview Frameless Electron desktop window controls and titlebar double-click handler. */
+import { icon } from './icon.js';
 
 export function mountWindowControls() {
   const api = typeof window !== 'undefined' ? window.matrixDesktop : null;
@@ -8,14 +9,15 @@ export function mountWindowControls() {
   const minBtn = document.getElementById('win-min-btn');
   const maxBtn = document.getElementById('win-max-btn');
   const closeBtn = document.getElementById('win-close-btn');
-  const chromeEl = document.querySelector('.os-chrome');
+  const chromeEl = document.querySelector('.mx-titlebar') || document.querySelector('.os-chrome');
 
   controlsEl.hidden = false;
 
   const syncMaxState = (isMax) => {
     if (!maxBtn) return;
-    maxBtn.textContent = isMax ? '❐' : '□';
+    maxBtn.replaceChildren(icon(isMax ? 'win-restore' : 'win-max', { size: 16 }));
     maxBtn.title = isMax ? 'Restore' : 'Maximize';
+    maxBtn.setAttribute('aria-label', maxBtn.title);
   };
 
   minBtn?.addEventListener('click', () => { void api.minimizeWindow?.(); });
@@ -25,7 +27,7 @@ export function mountWindowControls() {
   closeBtn?.addEventListener('click', () => { void api.closeWindow?.(); });
 
   const onChromeDblClick = (ev) => {
-    if (ev.target instanceof Element && ev.target.closest('button, input, select, a, .win-controls')) {
+    if (ev.target instanceof Element && ev.target.closest('button, input, select, a, .mx-win-controls')) {
       return;
     }
     void api.toggleMaximizeWindow?.().then((val) => syncMaxState(Boolean(val)));

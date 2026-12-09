@@ -9,6 +9,8 @@ import { listAllProjectMemories, searchDualScopeMemory } from '../../../../../pa
 import { HierarchicalRuleEngine, parseSkillFrontmatter, type RuleScope } from '../../../../../packages/matrix-core/src/index.ts';
 import type { DualScopeMemoryResult, DualScopeMemorySearchInput } from '../../ipc/harness-contracts.ts';
 import { McpRegistryService, type McpServerCatalogItem } from './mcp-registry-service.ts';
+import { syncBuiltinMatrixSkills } from './matrix-skills-sync.helper.ts';
+import { parseRuleFrontmatter, type RuleFrontmatter } from './rule-frontmatter.helper.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import { makeRuleKey, makeSkillKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 
@@ -16,7 +18,7 @@ export type { McpServerCatalogItem };
 /** Discovered skill entry extracted from `SKILL.md` YAML frontmatter. */
 export interface ScannedSkillItem { name: string; description: string; skillPath: string; source: 'global' | 'plugin' | 'builtin' | 'workspace'; enabled?: boolean; }
 /** Discovered hierarchical rule file ordered by `HierarchicalRuleEngine`. */
-export interface ScannedRuleItem { scope: RuleScope; sourceName: string; path: string; preview: string; lineCount: number; content?: string; editable?: boolean; slug?: string; enabled?: boolean; }
+export interface ScannedRuleItem { scope: RuleScope; sourceName: string; path: string; preview: string; lineCount: number; content?: string; body?: string; frontmatter?: RuleFrontmatter; editable?: boolean; slug?: string; enabled?: boolean; }
 /** Architectural memory node displayed in the Customizations Memory Inspector. */
 export interface MemoryNodeView { id: string; slug?: string; category: string; title: string; summary: string; tags: string[]; files: string[]; updatedAt: string; }
 /** Anti-loop dead-end record inspectable and reopenable from the control plane. */
@@ -29,7 +31,7 @@ export interface CustomizationsCatalogPayload {
 /** Configuration overrides for {@link CustomizationsScanner}. */
 export interface CustomizationsScannerOptions {
   homeDir?: string; mcpRegistry?: McpRegistryService; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string; seedDemo?: boolean;
-  getWorkspaceSettings?: () => WorkspaceSettings | null; pluginManager?: PluginManagerService;
+  getWorkspaceSettings?: () => WorkspaceSettings | null; getMemoryBackend?: () => 'builtin' | 'mcp' | 'none'; pluginManager?: PluginManagerService;
 }
 
 const MAX_SKILLS = 250;
@@ -58,6 +60,7 @@ export class CustomizationsScanner {
   private readonly seedDemo: boolean;
   private readonly mcpRegistry: McpRegistryService;
   private readonly getWorkspaceSettings?: () => WorkspaceSettings | null;
+  private readonly getMemoryBackend?: () => 'builtin' | 'mcp' | 'none';
   private readonly pluginManager?: PluginManagerService;
   private readonly deadEndOverrides = new Map<string, DeadEndView>();
   private readonly lastDeadEnds = new Map<string, DeadEndView>();
@@ -67,11 +70,12 @@ export class CustomizationsScanner {
     const opts: CustomizationsScannerOptions = typeof options === 'string' ? { homeDir: options } : (options ?? {});
     this.workspaceDir = workspaceDir;
     this.homeDir = opts.homeDir ?? homedir();
-    this.skillsGlobalDir = resolve(opts.skillsGlobalDir?.trim() || process.env.MATRIX_SKILLS_GLOBAL_DIR?.trim() || join(this.homeDir, '.gemini', 'config', 'skills'));
+    this.skillsGlobalDir = resolve(opts.skillsGlobalDir?.trim() || process.env.MATRIX_SKILLS_GLOBAL_DIR?.trim() || join(this.homeDir, '.matrix', 'skills'));
     this.rulesGlobalDir = resolve(opts.rulesGlobalDir?.trim() || process.env.MATRIX_RULES_GLOBAL_DIR?.trim() || join(this.homeDir, '.matrix', 'rules'));
     this.agMemoryDataDir = opts.agMemoryDataDir;
     this.seedDemo = Boolean(opts.seedDemo);
     this.getWorkspaceSettings = opts.getWorkspaceSettings;
+    this.getMemoryBackend = opts.getMemoryBackend;
     this.pluginManager = opts.pluginManager;
     this.mcpRegistry = opts.mcpRegistry ?? new McpRegistryService(workspaceDir, { homeDir: this.homeDir });
   }
@@ -106,8 +110,11 @@ export class CustomizationsScanner {
       for (const entry of safeReadDir(root)) if (!entry.isFile()) loadSkill(join(root, entry.name, 'SKILL.md'), source);
     };
     scanRoot(this.skillsGlobalDir, 'global');
+    scanRoot(join(this.homeDir, '.gemini', 'config', 'skills'), 'global');
     for (const s of this.pluginManager?.collectTier1Contributions(this.workspaceDir).skills ?? []) loadSkill(s.path, 'plugin');
-    scanRoot(join(this.homeDir, '.gemini', 'antigravity', 'builtin', 'skills'), 'builtin');
+    const matrixBuiltinSkillsDir = join(this.homeDir, '.matrix', 'builtin-skills');
+    syncBuiltinMatrixSkills(matrixBuiltinSkillsDir);
+    scanRoot(matrixBuiltinSkillsDir, 'builtin');
     if (this.workspaceDir) scanRoot(join(this.workspaceDir, '.matrix', 'skills'), 'workspace');
     const dis = new Set(this.getWorkspaceSettings?.()?.disabledSkills ?? []);
     return items.sort((a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)).slice(0, MAX_SKILLS).map((s) => ({ ...s, enabled: !dis.has(makeSkillKey(s.source, s.name)) }));
@@ -121,8 +128,9 @@ export class CustomizationsScanner {
       if (!existsSync(filePath)) return;
       try {
         const content = readFileSync(filePath, 'utf8');
+        const parsed = parseRuleFrontmatter(content);
         engine.addLayer({ scope, sourceName, content });
-        meta.set(`${scope}\0${sourceName}`, { scope, sourceName, path: filePath, preview: makePreview(content), lineCount: countLines(content), content: content.slice(0, 24576), editable, ...(slug ? { slug } : {}) });
+        meta.set(`${scope}\0${sourceName}`, { scope, sourceName, path: filePath, preview: makePreview(parsed.body || content), lineCount: countLines(content), content: content.slice(0, 24576), body: parsed.body.slice(0, 24576), frontmatter: parsed.frontmatter, editable, ...(slug ? { slug } : {}) });
       } catch { /* Ignore unreadable rule files. */ }
     };
     const scanRuleDir = (dir: string, scope: RuleScope): void => {
@@ -145,6 +153,9 @@ export class CustomizationsScanner {
 
   /** Hydrates `.ag-memory-mcp` stores alongside fallback ADRs and dead-end records. */
   readMemoryAndDeadEnds(): CustomizationsCatalogPayload['memory'] {
+    if ((this.getMemoryBackend?.() ?? 'builtin') !== 'builtin') {
+      return { initialized: false, architectureNodes: [], recentSessions: [], deadEnds: [] };
+    }
     if (!this.workspaceDir) return { initialized: false, architectureNodes: [], recentSessions: [], deadEnds: [] };
     const res = listAllProjectMemories(this.workspaceDir, { dataRoot: this.agMemoryDataDir }), initialized = res.initialized;
     const architectureNodes: MemoryNodeView[] = res.nodes.filter((n) => n.category !== 'session').map((n) => ({ ...n, tags: [...n.tags], files: [...n.files] }));
@@ -162,6 +173,9 @@ export class CustomizationsScanner {
 
   /** Searches across both project `.ag-memory-mcp` and global `global.db` knowledge stores. */
   searchAllMemory(input?: DualScopeMemorySearchInput): DualScopeMemoryResult {
+    if ((this.getMemoryBackend?.() ?? 'builtin') !== 'builtin') {
+      return { projectInitialized: false, globalAvailable: false, projectNodes: [], globalNodes: [], deadEnds: [] };
+    }
     const res = searchDualScopeMemory(this.workspaceDir, {
       dataRoot: this.agMemoryDataDir, scope: !this.workspaceDir ? 'global' : input?.scope, category: input?.category, query: input?.query, limit: input?.limit,
     });

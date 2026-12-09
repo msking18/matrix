@@ -4,6 +4,7 @@ import type { AgentRole, ChatMessage, ConversationNodeStatus, NormalizedToolCall
 import type { ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
+import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import { getModeToolDefinitions, type ToolExecContext } from '../turns/agent-tools-executor.ts';
 import { createProjectTurnStore, type TurnStore } from '../turns/turn-store.ts';
 import { computeTurnUsageSummary, hasRecordedUsage, type TurnUsageAccumulator } from '../turns/turn-usage-recorder.ts';
@@ -50,16 +51,17 @@ function formatSubAgentRules(rules: Array<{ scope: string; sourceName: string; c
 }
 
 /** Assembles sub-agent tool definitions, system/user message array, and scoped {@link ToolExecContext}. */
-export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId?: string; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal; isolation?: 'shared' | 'worktree' }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
-  const tools: NormalizedToolDefinition[] = getModeToolDefinitions('project').filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
+export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId?: string; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; includeBuiltinMemory?: boolean; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal; isolation?: 'shared' | 'worktree' }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
+  const includeBuiltinMemory = p.includeBuiltinMemory !== false;
+  const tools: NormalizedToolDefinition[] = getModeToolDefinitions('project', { includeBuiltinMemory }).filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
   const disabledRules = new Set(p.workspaceSettings?.disabledRules ?? []);
   const enabledRules = (p.rt?.scanner?.scanRules() ?? []).filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
   const header = [
     `You are a focused ${p.childRole} sub-agent. Platform: ${process.platform}. Complete the assigned sub-task concisely and accurately.`,
     p.targetFiles?.length ? `Target files: ${p.targetFiles.join(', ')}` : '',
-    'Tools: read_file, list_files, search_files to inspect; prefer edit_file or multi_edit for targeted changes, write_file for new files/rewrites, move_file/delete_file for file ops; run_shell or background task tools for commands; search_memory/get_file_memories/check_dead_ends for context. Never fabricate tool outputs.',
+    `Tools: read_file, list_files, search_files to inspect; prefer edit_file or multi_edit for targeted changes, write_file for new files/rewrites, move_file/delete_file for file ops; run_shell or background task tools for commands${includeBuiltinMemory ? '; search_memory/get_file_memories/check_dead_ends for context' : ''}. Never fabricate tool outputs.`,
   ].filter(Boolean).join('\n');
-  const rulesText = formatSubAgentRules(enabledRules, Math.max(0, SUBAGENT_MAX_SYS_CHARS - header.length - 12));
+  const rulesText = formatScopedRulesContext(enabledRules, { mode: 'project', activePaths: p.targetFiles, maxChars: Math.max(200, SUBAGENT_MAX_SYS_CHARS - header.length - 12) });
   const sysContent = (rulesText ? `${header}\n\nRules:\n${rulesText}` : header).slice(0, SUBAGENT_MAX_SYS_CHARS);
   const sysMsg: ChatMessage = { role: 'system', content: sysContent, cacheBreakpoint: true };
   const messages: ChatMessage[] = p.priorMessages?.length ? [sysMsg, ...p.priorMessages, { role: 'user', content: p.task.trim() }] : [sysMsg, { role: 'user', content: p.task.trim() }];

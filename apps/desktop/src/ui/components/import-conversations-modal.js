@@ -85,14 +85,14 @@ export function openImportConversationsModal(ctx, onImported) {
   modeWrap.append(mk('span', 'muted', 'Mode:', { fontSize: '11px' }), modeSel);
   topBar.append(tabBar, modeWrap);
 
-  const feedbackEl = mk('div', 'mono', '', { display: 'none', fontSize: '11.5px', padding: '7px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(52, 211, 153, 0.4)', background: 'rgba(52, 211, 153, 0.1)', color: '#6EE7B7' });
+  const feedbackEl = mk('div', 'mono', '', { display: 'none', fontSize: '11.5px', padding: '7px 10px', borderRadius: 'var(--mx-r-data)', border: '1px solid color-mix(in srgb, var(--mx-ok) 40%, transparent)', background: 'color-mix(in srgb, var(--mx-ok) 10%, transparent)', color: 'var(--mx-ok)' });
   const showFeedback = (msg, isError = false) => {
     feedbackEl.textContent = msg;
     Object.assign(feedbackEl.style, {
       display: 'block',
-      borderColor: isError ? 'rgba(251, 113, 133, 0.5)' : 'rgba(52, 211, 153, 0.4)',
-      background: isError ? 'rgba(251, 113, 133, 0.12)' : 'rgba(52, 211, 153, 0.1)',
-      color: isError ? '#FECDD3' : '#6EE7B7',
+      borderColor: isError ? 'color-mix(in srgb, var(--mx-danger) 50%, transparent)' : 'color-mix(in srgb, var(--mx-ok) 40%, transparent)',
+      background: isError ? 'color-mix(in srgb, var(--mx-danger) 12%, transparent)' : 'color-mix(in srgb, var(--mx-ok) 10%, transparent)',
+      color: isError ? 'var(--mx-danger)' : 'var(--mx-ok)',
     });
   };
 
@@ -142,13 +142,13 @@ export function openImportConversationsModal(ctx, onImported) {
       return;
     }
     for (const s of visible) {
-      const card = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '9px 12px', background: 'rgba(20, 18, 16, 0.86)', borderColor: 'var(--border-hairline)' });
+      const card = mk('div', 'card', null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '9px 12px', background: 'var(--mx-panel)', borderColor: 'var(--mx-line-subtle)' });
       const left = mk('div', null, null, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0', flex: '1 1 auto' });
       const titleRow = mk('div', null, null, { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' });
       const [bCls, bTxt] = SRC_BADGE[s.source] || ['badge', String(s.source || 'EXTERNAL').toUpperCase()];
       titleRow.append(mk('span', bCls, bTxt, { fontSize: '9.5px', padding: '1px 6px' }));
       if (s.matchesWorkspace) titleRow.append(mk('span', 'badge badge-gold', 'This Workspace', { fontSize: '9.5px', padding: '1px 6px' }));
-      titleRow.append(mk('strong', null, s.title || s.externalId || 'Untitled Session', { fontSize: '12.5px', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }, { title: s.title || s.externalId || '' }));
+      titleRow.append(mk('strong', null, s.title || s.externalId || 'Untitled Session', { fontSize: '12.5px', color: 'var(--mx-ink-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }, { title: s.title || s.externalId || '' }));
 
       const metaParts = [`${Number(s.turnCount || 0)} turns`];
       if (s.modelId) metaParts.push(s.modelId);

@@ -68,6 +68,10 @@ export function resolveMcpCallTarget(
     const args = call.arguments ?? {};
     serverId = String(args.serverId ?? '').trim();
     toolName = String(args.toolName ?? '').trim();
+  } else if (call.name === 'read_mcp_resource' || call.name === 'get_mcp_prompt') {
+    const args = call.arguments ?? {};
+    serverId = String(args.serverId ?? '').trim();
+    toolName = call.name;
   } else if (call.name.startsWith('mcp__')) {
     const mapped = eagerMap?.get(call.name);
     if (mapped) {
@@ -169,5 +173,6 @@ export async function authorizeToolWithMcpPolicy(params: {
     return { approvedElevation: Boolean(auth.approvedElevation), extraExternalFolder: auth.extraExternalFolder };
   }
   if (liveWs?.permissions?.[cap] === 'deny') throw new Error(`Permission denied: "${cap}" is disabled in Workspace Settings.`);
+  if (liveWs?.permissions?.[cap] === 'ask') throw new Error(`Permission required: "${cap}" requires interactive approval.`);
   return { approvedElevation: false };
 }

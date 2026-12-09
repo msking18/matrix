@@ -1,4 +1,7 @@
-/** @fileoverview Live MCP health badges, plaintext/trust banners, and diagnostics/restart/OAuth row actions. */
+/** @fileoverview Live MCP health badges, Decision Card trust/plaintext banners, and diagnostics/restart/OAuth row actions. */
+import { h } from './dom.js';
+import { mxButton, mxStatus } from './mx-primitives.js';
+import { createDecisionCard } from './mx-decision-card.js';
 import { openMcpDiagnosticsModal } from './mcp-diagnostics-modal.js';
 import { openMcpVaultSecretsModal } from './mcp-vault-secrets-modal.js';
 
@@ -10,18 +13,11 @@ export const HEALTH_BADGE = {
 };
 
 const VALID_HEALTH = new Set(['connected', 'auth_required', 'error', 'stopped']);
-
-const el = (tag, cls, text, props, styles) => {
-  const n = Object.assign(document.createElement(tag), props || {});
-  if (cls) n.className = cls;
-  if (text != null) n.textContent = String(text);
-  if (styles) Object.assign(n.style, styles);
-  return n;
-};
-const mkBtn = (label, cls, onClick) => {
-  const b = el('button', `btn btn-sm ${cls || ''}`.trim(), label, { type: 'button' });
-  b.addEventListener('click', () => { void onClick(b); });
-  return b;
+const HEALTH_STATE = {
+  connected: 'done',
+  auth_required: 'needs-you',
+  error: 'failed',
+  stopped: 'paused',
 };
 
 /** Resolves normalized health status (`connected | auth_required | error | stopped`) for `server`. */
@@ -32,76 +28,98 @@ export function resolveServerHealth(server, diagMap) {
   return { status, lastError: d?.lastError || server?.lastProbeError || '' };
 }
 
-/** Renders plaintext-secret migration and workspace-trust warning banners into `bannerHost`. */
+/** Renders plaintext-secret migration and workspace-trust Decision Cards into `bannerHost`. */
 export function renderRegistryBanners(bannerHost, { servers, hasWs, trustState, hasPlaintext, ctx, onTrustChanged, onMigrated, refresh }) {
   const banners = [];
   if (hasPlaintext) {
-    const card = el('div', 'posture-card card-header', null, null, {
-      marginBottom: '0', padding: '8px 10px', minHeight: '0', flexWrap: 'wrap', gap: '8px',
-      borderColor: 'rgba(251, 191, 36, 0.5)', background: 'rgba(251, 191, 36, 0.08)',
+    const card = createDecisionCard({
+      title: 'Plaintext secrets in mcp.json',
+      detail: 'Legacy plaintext secrets found in mcp.json. Migrate them to encrypted Vault (${vault:KEY_NAME}).',
+      tone: 'warn',
+      actions: [{
+        label: 'Migrate Plaintext Secrets',
+        primary: true,
+        resolveText: false,
+        onClick: async () => {
+          try {
+            const res = await ctx.invokeIpc('mcp:migratePlaintextSecrets');
+            onMigrated?.(Boolean(res?.hasPlaintext));
+            ctx.showToast?.(`Migrated ${res?.migratedCount ?? 0} MCP server secret(s) into Vault`);
+            await refresh();
+          } catch (err) {
+            ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+          }
+        },
+      }],
     });
-    const left = el('div', 'topbar-left', null, null, { flexWrap: 'wrap', gap: '6px' });
-    left.append(el('span', 'badge badge-gold mono', 'PLAINTEXT SECRETS'), el('span', 'secondary', 'Legacy plaintext secrets found in mcp.json. Migrate them to encrypted Vault (${vault:KEY_NAME}).'));
-    const migBtn = mkBtn('Migrate Plaintext Secrets', 'btn-primary', async (b) => {
-      b.disabled = true;
-      try {
-        const res = await ctx.invokeIpc('mcp:migratePlaintextSecrets');
-        onMigrated?.(Boolean(res?.hasPlaintext));
-        ctx.showToast?.(`Migrated ${res?.migratedCount ?? 0} MCP server secret(s) into Vault`);
-        await refresh();
-      } catch (err) {
-        ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error');
-        if (b.isConnected !== false) b.disabled = false;
-      }
-    });
-    card.append(left, migBtn);
-    banners.push(card);
+    banners.push(card.element);
   }
 
   const hasUntrustedWs = servers.some((s) => s.scope === 'workspace' && (s.untrusted === true || s.trusted === false || s.requiresTrust === true));
   if (hasWs && (trustState?.trusted === false || hasUntrustedWs)) {
-    const card = el('div', 'posture-card card-header', null, null, {
-      marginBottom: '0', padding: '8px 10px', minHeight: '0', flexWrap: 'wrap', gap: '8px',
-      borderColor: 'rgba(248, 113, 113, 0.48)', background: 'rgba(248, 113, 113, 0.08)',
+    const card = createDecisionCard({
+      title: 'Untrusted workspace',
+      detail: 'Workspace .matrix/mcp.json servers and Vault secrets are blocked until you trust this workspace.',
+      tone: 'danger',
+      actions: [
+        {
+          label: 'Trust Workspace',
+          primary: true,
+          resolveText: false,
+          onClick: async () => {
+            try {
+              const next = await ctx.invokeIpc('workspace:setTrust', { trusted: true });
+              onTrustChanged?.(next || { trusted: true, allowlist: [] });
+              ctx.showToast?.('Workspace trusted for MCP execution');
+              await refresh();
+            } catch (err) {
+              ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+            }
+          },
+        },
+        {
+          label: 'Vault & Allowlist',
+          resolveText: false,
+          onClick: () => openMcpVaultSecretsModal(ctx, refresh),
+        },
+      ],
     });
-    const left = el('div', 'topbar-left', null, null, { flexWrap: 'wrap', gap: '6px' });
-    left.append(el('span', 'badge badge-danger mono', 'UNTRUSTED WORKSPACE'), el('span', 'secondary', 'Workspace .matrix/mcp.json servers and Vault secrets are blocked until you trust this workspace.'));
-    const right = el('div', 'topbar-right', null, null, { gap: '6px' });
-    const trustBtn = mkBtn('Trust Workspace', 'btn-primary', async (b) => {
-      b.disabled = true;
-      try {
-        const next = await ctx.invokeIpc('workspace:setTrust', { trusted: true });
-        onTrustChanged?.(next || { trusted: true, allowlist: [] });
-        ctx.showToast?.('Workspace trusted for MCP execution');
-        await refresh();
-      } catch (err) {
-        ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error');
-        if (b.isConnected !== false) b.disabled = false;
-      }
-    });
-    right.append(trustBtn, mkBtn('Vault & Allowlist', null, () => openMcpVaultSecretsModal(ctx, refresh)));
-    card.append(left, right);
-    banners.push(card);
+    banners.push(card.element);
   }
 
-  bannerHost.style.display = banners.length ? '' : 'none';
+  bannerHost.hidden = banners.length === 0;
   bannerHost.replaceChildren(...banners);
 }
 
-/** Appends live health status pill and Restart / Logs / OAuth controls to a server row. */
+/** Appends live health status indicator and Restart / Logs / OAuth controls to a server row. */
 export function attachServerDiagnosticsControls({ s, sLeft, sRight, diagMap, ctx, safeAct, onDiagUpdated, refresh }) {
   const { status, lastError } = resolveServerHealth(s, diagMap);
-  const pill = el('span', `badge ${HEALTH_BADGE[status] || ''} mono`, status, lastError ? { title: lastError } : undefined);
-  sLeft.append(pill);
+  const statusEl = mxStatus(HEALTH_STATE[status] || 'paused', { text: status });
+  if (lastError) statusEl.title = lastError;
+  sLeft.append(statusEl);
 
-  sRight.append(mkBtn('Restart', null, (b) => safeAct(b, ctx, async () => {
-    const res = await ctx.invokeIpc('mcp:restartServer', { serverId: s.serverId });
-    onDiagUpdated?.(s.serverId, { serverId: s.serverId, status: res?.status || 'stopped', poolKey: res?.poolKey || 'global', logCount: 0 });
-    ctx.showToast?.(`Restarted MCP server ${s.serverId}`);
-    if (b.isConnected !== false) b.disabled = false;
-  })));
-  sRight.append(mkBtn('Logs', null, () => openMcpDiagnosticsModal(ctx, s, refresh)));
+  const restartBtn = mxButton({
+    label: 'Restart',
+    size: 'sm',
+    onClick: () => safeAct(restartBtn, ctx, async () => {
+      const res = await ctx.invokeIpc('mcp:restartServer', { serverId: s.serverId });
+      onDiagUpdated?.(s.serverId, { serverId: s.serverId, status: res?.status || 'stopped', poolKey: res?.poolKey || 'global', logCount: 0 });
+      ctx.showToast?.(`Restarted MCP server ${s.serverId}`);
+      if (restartBtn.isConnected !== false) restartBtn.disabled = false;
+    }),
+  });
+  sRight.append(restartBtn);
+  sRight.append(mxButton({
+    label: 'Logs',
+    size: 'sm',
+    onClick: () => openMcpDiagnosticsModal(ctx, s, refresh),
+  }));
   if (s.transport !== 'stdio' || Boolean(s.oauth) || status === 'auth_required') {
-    sRight.append(mkBtn('OAuth', status === 'auth_required' ? 'btn-primary' : null, () => openMcpDiagnosticsModal(ctx, s, refresh)));
+    sRight.append(mxButton({
+      label: 'OAuth',
+      size: 'sm',
+      variant: status === 'auth_required' ? 'primary' : 'secondary',
+      onClick: () => openMcpDiagnosticsModal(ctx, s, refresh),
+    }));
   }
 }

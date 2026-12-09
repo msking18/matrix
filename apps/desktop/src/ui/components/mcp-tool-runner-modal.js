@@ -2,7 +2,7 @@
 import { field, mkIn, mountModal } from './workspace-modals.js';
 
 const DRIFT_RE = /rug-pull|hash[\s_-]*drift|schema.*(hash|mismatch|changed|drift)|pinned\s+hash/i;
-const PRE_CSS = { margin: '0', padding: '10px', maxHeight: '190px', overflow: 'auto', fontSize: '11px', whiteSpace: 'pre-wrap', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.6)', border: '1px solid rgba(247, 244, 239, 0.08)' };
+const PRE_CSS = { margin: '0', padding: '10px', maxHeight: '190px', overflow: 'auto', fontSize: '11px', whiteSpace: 'pre-wrap', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' };
 
 const el = (tag, cls, text, props, styles) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -78,7 +78,7 @@ export function openMcpToolRunnerModal(ctx, server, tool, onReapproved) {
       const msg = ann.destructiveHint === true
         ? 'Caution: This tool is marked destructive and may irreversibly mutate or delete state.'
         : 'Caution: This tool is not marked read-only and may modify external or workspace state.';
-      const banner = el('div', 'posture-card', msg, null, { borderColor: 'rgba(248, 113, 113, 0.45)', background: 'rgba(248, 113, 113, 0.08)', fontSize: '12px' });
+      const banner = el('div', 'posture-card', msg, null, { borderColor: 'var(--mx-danger)', background: 'var(--mx-tint-danger)', fontSize: '12px' });
       const row = el('label', 'toggle-row');
       confirmCb = mkIn('checkbox', null, { checked: false });
       confirmCb.addEventListener('change', () => { runBtn.disabled = !confirmCb.checked; });
@@ -87,7 +87,7 @@ export function openMcpToolRunnerModal(ctx, server, tool, onReapproved) {
     }
 
     const renderDrift = (message) => {
-      const box = el('div', 'posture-card view-stack', null, null, { gap: '8px', borderColor: 'rgba(251, 191, 36, 0.5)', background: 'rgba(251, 191, 36, 0.08)' });
+      const box = el('div', 'posture-card view-stack', null, null, { gap: '8px', borderColor: 'var(--mx-line-strong)', background: 'var(--mx-sel)' });
       const reBtn = el('button', 'btn btn-sm btn-primary', 'Re-Inspect & Re-Approve', { type: 'button' });
       reBtn.addEventListener('click', async () => {
         reBtn.disabled = true;

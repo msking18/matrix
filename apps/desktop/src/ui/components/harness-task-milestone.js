@@ -1,13 +1,7 @@
 /** @fileoverview Subtle inline transcript milestone row renderer for Agent Task System events. */
 
-const STATUS_ICONS = {
-  pending: '○',
-  in_progress: '◐',
-  blocked: '⊘',
-  completed: '✓',
-  skipped: '⏭',
-  failed: '✕',
-};
+import { icon } from './icon.js';
+const STATUS_ICONS = { pending: 'queued', in_progress: 'running', blocked: 'blocked', completed: 'done', skipped: 'skipped', failed: 'failed' };
 
 const mk = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -24,14 +18,14 @@ const mk = (tag, cls, text) => {
 export function createTaskMilestoneRow(task) {
   const st = String(task?.status || 'pending');
   const title = String(task?.title || 'Untitled task');
-  const icon = STATUS_ICONS[st] || '○';
+  const iconName = STATUS_ICONS[st] || 'queued';
 
   const row = mk('div', `harness-task-milestone is-${st}`);
   if (task?.id) row.dataset.taskId = String(task.id);
   row.append(
-    mk('span', 'harness-task-milestone-icon', icon),
+    (() => { const s = mk('span', 'harness-task-milestone-icon'); s.append(icon(iconName)); return s; })(),
     mk('span', 'harness-task-milestone-title', `Task: ${title}`),
-    mk('span', 'muted', '→'),
+    mk('span', 'muted', '\u2192'),
     mk('span', `harness-task-pill is-${st} mono`, st),
   );
   return row;

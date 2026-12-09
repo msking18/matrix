@@ -1,4 +1,8 @@
-/** @fileoverview Provider-grouped submenu & flyout renderer for the top-bar Multi-LLM Switcher. */
+/** @fileoverview Provider-grouped submenu & flyout renderer for the Multi-LLM Switcher. */
+import { h } from './dom.js';
+import { icon } from './icon.js';
+import { providerToken } from './provider.js';
+import { mxButton, mxProviderChip, mxSegmented } from './mx-primitives.js';
 
 export const PROVIDER_ORDER = ['anthropic', 'openai', 'gemini', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
 export const PROVIDER_LABELS = {
@@ -6,19 +10,8 @@ export const PROVIDER_LABELS = {
   groq: 'Groq', deepseek: 'DeepSeek', xai: 'xAI', mistral: 'Mistral', together: 'Together', cerebras: 'Cerebras',
   ollama: 'Ollama', 'lm-studio': 'LM Studio', 'llama-cpp': 'llama.cpp', vllm: 'vLLM',
 };
-export const PROVIDER_COLORS = {
-  anthropic: '#D97757', openai: '#10A37F', gemini: '#4285F4', openrouter: '#A855F7',
-  groq: '#F97316', deepseek: '#3B82F6', xai: '#E2E8F0', mistral: '#F59E0B', together: '#2DD4BF', cerebras: '#F472B6',
-  ollama: '#F59E0B', 'lm-studio': '#38BDF8', 'llama-cpp': '#94A3B8', vllm: '#22D3EE',
-};
 const ROLE_TARGETS = [['active', 'Active Chat'], ['orchestrator', 'Orchestrator'], ['subAgent', 'Sub-Agent']];
 const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
-
-const el = (tag, cls, text, props, css) => {
-  const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-  if (css) Object.assign(n.style, css);
-  return n;
-};
 
 function targetModelFor(roleTarget, state) {
   const orch = state?.orchestration || state?.settings?.orchestration;
@@ -29,21 +22,28 @@ function targetModelFor(roleTarget, state) {
 
 function buildModelItem(m, curTarget, showProviderBadge, onSelect) {
   const isAct = m.modelId === curTarget.modelId && m.provider === curTarget.provider;
-  const item = el('button', `llm-flyout-item${isAct ? ' is-active' : ''}`, null, { type: 'button' });
-  const left = el('div', null, null, null, { minWidth: '0', flex: '1' });
-  const top = el('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' });
-  top.append(el('span', null, m.displayName || m.modelId, null, { fontSize: '12px', fontWeight: '600' }));
-  if (showProviderBadge) top.append(el('span', 'badge mono', PROVIDER_LABELS[m.provider] || m.provider));
   const ctxLbl = m.contextWindow ? ` · ${Math.round(Number(m.contextWindow) / 1000)}k` : '';
-  left.append(top, el('div', 'muted mono', `${m.modelId}${ctxLbl}`, null, { fontSize: '10.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }));
-
-  const right = el('div', 'wb-chip-row', null, null, { flexShrink: '0', alignItems: 'center' });
-  if (m.supportsThinking) right.append(el('span', 'badge badge-openrouter mono', 'thinking'));
-  if (m.isLoadedInVram) right.append(el('span', 'badge badge-local mono', 'VRAM'));
-  if (isAct) right.append(el('span', 'mono', '✓', null, { color: 'var(--accent-primary)', fontWeight: '700', fontSize: '12px' }));
-  item.append(left, right);
-  item.addEventListener('click', (ev) => { ev.stopPropagation(); onSelect(m); });
-  return item;
+  return h('button', {
+    className: `llm-flyout-item${isAct ? ' is-active' : ''}`,
+    type: 'button',
+    onClick: (ev) => { ev.stopPropagation(); onSelect(m); },
+  },
+    h('div', { className: 'llm-flyout-main' },
+      h('div', { className: 'mx-tool-meta' },
+        h('strong', null, m.displayName || m.modelId),
+        showProviderBadge ? mxProviderChip(m.provider, { showGateway: false, compact: true }) : null,
+      ),
+      h('div', { className: 'mx-meta-line llm-flyout-sub' },
+        h('span', { className: 'llm-flyout-id' }, m.modelId),
+        ctxLbl ? h('span', { className: 'llm-flyout-ctx' }, ctxLbl) : null,
+      ),
+    ),
+    h('div', { className: 'mx-inline-actions' },
+      m.supportsThinking ? h('span', { className: 'mx-tag' }, 'thinking') : null,
+      m.isLoadedInVram ? h('span', { className: 'mx-tag', dataset: { tone: 'ok' } }, 'VRAM') : null,
+      isAct ? icon('done', { size: 16 }) : null,
+    ),
+  );
 }
 
 /** Creates and manages the provider-grouped popover body and nested flyout menu. */
@@ -52,35 +52,48 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
   const cancelClose = () => { if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; } };
   const scheduleClose = () => { cancelClose(); closeTimer = setTimeout(() => { if (!pinnedProvider) hideFlyout(); }, 220); };
 
-  const head = el('div', 'modal-head');
-  const fbBadge = el('span', 'mono muted', 'Auto-Fallback: ON • ESC', null, { fontSize: '10.5px' });
-  head.append(el('h3', 'mono', 'Model Routing Hub'), fbBadge);
+  const fbBadge = h('span', { className: 'mx-meta-line' }, 'Auto-Fallback: ON · ESC');
+  const head = h('div', { className: 'llm-pop-head' }, h('h3', { className: 'mx-sec-title' }, 'Model Routing Hub'), fbBadge);
 
-  const roleWrap = el('div', 'llm-role-bar');
-  const roleTabs = el('div', 'subtab-bar');
+  const roleHint = h('div', { className: 'llm-role-hint mx-mono' });
+  const roleThinkSel = h('select', {
+    className: 'mx-select mx-mono',
+    title: 'Default Thinking Mode',
+    'aria-label': 'Role Default Thinking Mode',
+    onClick: (ev) => ev.stopPropagation(),
+    onChange: (ev) => { ev.stopPropagation(); onSelectThinking?.(roleTarget, roleThinkSel.value); },
+  }, THINKING_LEVELS.map(([val, lbl]) => h('option', { value: val }, lbl)));
+  const roleThinkWrap = h('label', { className: 'mx-inline-actions', hidden: true }, h('span', { className: 'mx-small' }, 'Think:'), roleThinkSel);
+
   const roleBtns = new Map();
-  const roleMetaRow = el('div', null, null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
-  const roleHint = el('div', 'llm-role-hint mono');
-  const roleThinkWrap = el('label', 'muted mono', null, null, { display: 'none', alignItems: 'center', gap: '4px', fontSize: '10.5px', flexShrink: '0' });
-  const roleThinkSel = el('select', 'topbar-thinking-sel', null, { title: 'Default Thinking Mode', 'aria-label': 'Role Default Thinking Mode' });
-  for (const [val, lbl] of THINKING_LEVELS) roleThinkSel.append(el('option', null, lbl, { value: val }));
-  roleThinkSel.addEventListener('click', (ev) => ev.stopPropagation());
-  roleThinkSel.addEventListener('change', (ev) => { ev.stopPropagation(); onSelectThinking?.(roleTarget, roleThinkSel.value); });
-  roleThinkWrap.append(el('span', null, 'Think:'), roleThinkSel);
-  roleMetaRow.append(roleHint, roleThinkWrap);
-  roleWrap.append(roleTabs, roleMetaRow);
+  const roleTabs = mxSegmented({
+    ariaLabel: 'Routing role',
+    value: roleTarget,
+    items: ROLE_TARGETS,
+    onChange: (id) => { roleTarget = id; pinnedProvider = null; hideFlyout(); paint(); },
+  });
+  roleTabs.querySelectorAll?.('button')?.forEach((b, idx) => {
+    const id = ROLE_TARGETS[idx]?.[0];
+    if (id) roleBtns.set(id, b);
+  });
 
-  const searchWrap = el('div', 'llm-search-wrap');
-  const search = el('input', 'input mono', null, { type: 'text', placeholder: 'Search enabled models across providers...' });
-  searchWrap.append(search);
+  const roleWrap = h('div', { className: 'llm-role-bar' },
+    roleTabs,
+    h('div', { className: 'mx-tool-head' }, roleHint, roleThinkWrap),
+  );
 
-  const bodyList = el('div', 'llm-provider-list');
-  const flyout = el('div', 'llm-submenu-flyout is-hidden');
-
-  const footer = el('div', 'llm-switcher-footer');
-  const hotSwapBtn = el('button', 'btn btn-primary btn-sm', '⚡ Hot-Swap', { type: 'button' });
-  const arenaBtn = el('button', 'btn btn-sm', '⚔️ Fork Arena', { type: 'button' });
-  footer.append(hotSwapBtn, arenaBtn);
+  const search = h('input', {
+    className: 'mx-input mx-mono',
+    type: 'text',
+    placeholder: 'Search enabled models across providers...',
+    onInput: () => { query = search.value; pinnedProvider = null; paint(); },
+  });
+  const searchWrap = h('div', { className: 'llm-search-wrap' }, search);
+  const bodyList = h('div', { className: 'llm-provider-list' });
+  const flyout = h('div', { className: 'llm-submenu-flyout is-hidden' });
+  const footer = h('div', { className: 'llm-switcher-footer' },
+    mxButton({ label: 'Fork Arena', iconName: 'split', variant: 'primary', size: 'sm', onClick: onForkArena }),
+  );
 
   pop.append(head, roleWrap, searchWrap, bodyList, flyout, footer);
 
@@ -97,39 +110,46 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
     const curTarget = targetModelFor(roleTarget, ctx?.state);
     for (const r of bodyList.querySelectorAll('.llm-provider-row')) r.classList.toggle('is-hovered', r === rowEl);
 
-    const flyHead = el('div', 'llm-flyout-head');
-    flyHead.append(el('span', null, `${PROVIDER_LABELS[prov] || prov} Models`), el('span', 'muted mono', `${provModels.length} enabled`));
-    flyout.replaceChildren(flyHead, ...provModels.map((m) => buildModelItem(m, curTarget, false, (sel) => {
-      pinnedProvider = null;
-      hideFlyout();
-      onSelectModel(sel, roleTarget);
-    })));
+    flyout.replaceChildren(
+      h('div', { className: 'llm-flyout-head' },
+        h('span', null, `${PROVIDER_LABELS[prov] || prov} Models`),
+        h('span', { className: 'mx-meta-line' }, `${provModels.length} enabled`),
+      ),
+      ...provModels.map((m) => buildModelItem(m, curTarget, false, (sel) => {
+        pinnedProvider = null;
+        hideFlyout();
+        onSelectModel(sel, roleTarget);
+      })),
+    );
     flyout.classList.remove('is-hidden', 'flip-left');
     const popRect = pop.getBoundingClientRect();
     const rowRect = rowEl.getBoundingClientRect();
-    const relTop = rowRect.top - popRect.top;
-    const maxTop = Math.max(8, window.innerHeight - popRect.top - 240);
-    flyout.style.top = `${Math.max(8, Math.min(relTop - 4, maxTop))}px`;
-    if (popRect.right + 350 > window.innerWidth) flyout.classList.add('flip-left');
+    const margin = 12;
+    flyout.style.maxHeight = `${Math.min(340, window.innerHeight - margin * 2)}px`;
+    const flyHeight = flyout.offsetHeight || 260;
+    // Clamp in viewport space so the flyout never runs off the top or bottom edge.
+    const viewportTop = Math.max(margin, Math.min(rowRect.top - 4, window.innerHeight - flyHeight - margin));
+    flyout.style.top = `${viewportTop - popRect.top - (pop.clientTop || 0)}px`;
+    if (popRect.right + 340 > window.innerWidth) flyout.classList.add('flip-left');
   };
 
   const paint = () => {
     const s = ctx?.state?.settings || {};
-    fbBadge.textContent = `Auto-Fallback: ${(s.autoFallbackEnabled ?? true) ? 'ON' : 'OFF'} • ESC`;
+    fbBadge.textContent = `Auto-Fallback: ${(s.autoFallbackEnabled ?? true) ? 'ON' : 'OFF'} · ESC`;
     const curTarget = targetModelFor(roleTarget, ctx?.state);
     const lbl = ROLE_TARGETS.find(([id]) => id === roleTarget)?.[1] || 'Active';
     roleHint.textContent = `${lbl}: ${curTarget.provider || '—'} / ${curTarget.modelId || 'unset'}`;
     const isRole = roleTarget === 'orchestrator' || roleTarget === 'subAgent';
-    roleThinkWrap.style.display = isRole ? 'flex' : 'none';
+    roleThinkWrap.hidden = !isRole;
     if (isRole) roleThinkSel.value = curTarget.thinkingLevel || 'auto';
-    for (const [id, b] of roleBtns) b.classList.toggle('is-active', id === roleTarget);
+    for (const [id, b] of roleBtns) b.classList?.toggle?.('is-active', id === roleTarget);
 
     const q = query.trim().toLowerCase();
     bodyList.replaceChildren();
     if (q) {
       hideFlyout();
       const hits = models.filter((m) => `${m.provider} ${m.modelId} ${m.displayName}`.toLowerCase().includes(q));
-      if (!hits.length) { bodyList.append(el('div', 'muted mono', 'No matching enabled models.', null, { fontSize: '11px', padding: '8px 4px' })); return; }
+      if (!hits.length) { bodyList.append(h('div', { className: 'mx-small' }, 'No matching enabled models.')); return; }
       for (const m of hits) bodyList.append(buildModelItem(m, curTarget, true, (sel) => onSelectModel(sel, roleTarget)));
       return;
     }
@@ -142,48 +162,43 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
     const orderedProvs = [...PROVIDER_ORDER.filter((p) => grouped.has(p)), ...[...grouped.keys()].filter((p) => !PROVIDER_ORDER.includes(p))];
     if (!orderedProvs.length) {
       hideFlyout();
-      bodyList.append(el('div', 'muted mono', 'No enabled models. Enable models in Vault (Ctrl+4).', null, { fontSize: '11px', padding: '8px 4px' }));
+      bodyList.append(h('div', { className: 'mx-small' }, 'No enabled models. Enable models in Keys (Ctrl+7).'));
       return;
     }
 
     for (const prov of orderedProvs) {
       const provModels = grouped.get(prov);
       const isProvActive = curTarget.provider === prov;
-      const row = el('button', `llm-provider-row${isProvActive ? ' is-active' : ''}${hoveredProv === prov ? ' is-hovered' : ''}`, null, { type: 'button' });
-      const left = el('div', 'llm-prov-left');
-      left.append(el('span', 'llm-prov-dot', null, null, { background: PROVIDER_COLORS[prov] || '#94A3B8' }), el('span', null, PROVIDER_LABELS[prov] || prov, null, { fontWeight: '600' }));
-      const right = el('div', 'llm-prov-right');
-      if (isProvActive) right.append(el('span', 'mono', '●', null, { color: 'var(--accent-primary)', fontSize: '10px' }));
-      right.append(el('span', 'llm-count-pill mono', String(provModels.length)), el('span', 'muted', '▸'));
-      row.append(left, right);
-      row.addEventListener('mouseenter', () => {
-        cancelClose();
-        if (pinnedProvider && pinnedProvider !== prov) pinnedProvider = prov;
-        showFlyout(prov, provModels, row);
-      });
-      row.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (pinnedProvider === prov) { pinnedProvider = null; hideFlyout(); return; }
-        pinnedProvider = prov;
-        showFlyout(prov, provModels, row);
-      });
+      const tok = providerToken(prov);
+      const row = h('button', {
+        className: `llm-provider-row${isProvActive ? ' is-active' : ''}${hoveredProv === prov ? ' is-hovered' : ''}`,
+        type: 'button',
+        vars: tok.cssVar ? { 'mx-spine': `var(${tok.cssVar})` } : null,
+        onMouseenter: () => { cancelClose(); if (pinnedProvider && pinnedProvider !== prov) pinnedProvider = prov; showFlyout(prov, provModels, row); },
+        onClick: (ev) => {
+          ev.stopPropagation();
+          if (pinnedProvider === prov) { pinnedProvider = null; hideFlyout(); return; }
+          pinnedProvider = prov;
+          showFlyout(prov, provModels, row);
+        },
+      },
+        h('div', { className: 'llm-prov-left' },
+          h('span', { className: 'llm-prov-spine' }),
+          h('strong', null, PROVIDER_LABELS[prov] || prov),
+        ),
+        h('div', { className: 'llm-prov-right' },
+          isProvActive ? icon('done', { size: 16 }) : null,
+          h('span', { className: 'mx-tag mx-tabular' }, String(provModels.length)),
+          icon('chevron-right', { size: 16 }),
+        ),
+      );
       bodyList.append(row);
     }
   };
 
-  for (const [id, lbl] of ROLE_TARGETS) {
-    const b = el('button', `subtab-btn${id === roleTarget ? ' is-active' : ''}`, lbl, { type: 'button' });
-    b.addEventListener('click', (ev) => { ev.stopPropagation(); roleTarget = id; pinnedProvider = null; hideFlyout(); paint(); });
-    roleBtns.set(id, b);
-    roleTabs.append(b);
-  }
-
-  search.addEventListener('input', () => { query = search.value; pinnedProvider = null; paint(); });
   flyout.addEventListener('mouseenter', cancelClose);
   flyout.addEventListener('mouseleave', scheduleClose);
   pop.addEventListener('mouseleave', scheduleClose);
-  hotSwapBtn.addEventListener('click', onHotSwap);
-  arenaBtn.addEventListener('click', onForkArena);
 
   return {
     setModels: (next) => { models = Array.isArray(next) ? next : []; paint(); },

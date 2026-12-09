@@ -8,7 +8,9 @@ import { basename, join, resolve } from 'node:path';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { WorkspaceContextPayload, WorkspaceService } from '../workspace/workspace-service.ts';
 
-function initProjectMemorySafe(workspaceDir: string, projectName?: string, dataRoot?: string): void {
+function initProjectMemorySafe(workspaceService: WorkspaceService, workspaceDir: string, projectName?: string, dataRoot?: string): void {
+  const s = workspaceService.getSettings();
+  if ((s.memoryBackend ?? 'builtin') !== 'builtin' || !(s.agMemoryAutoHydrate ?? true)) return;
   try {
     ensureProjectMemoryInitialized(workspaceDir, { projectName, dataRoot });
   } catch (err) {
@@ -37,7 +39,7 @@ export async function openOrCreateProjectWorkspace(
 ): Promise<WorkspaceContextPayload> {
   if (input.mode === 'LOCAL') {
     const ctx = await workspaceService.switchWorkspace(input.path);
-    initProjectMemorySafe(ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
+    initProjectMemorySafe(workspaceService, ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
     onWorkspaceActivated?.(ctx.workspaceDir);
     return ctx;
   }
@@ -48,7 +50,7 @@ export async function openOrCreateProjectWorkspace(
       try { execSync('git init', { cwd: targetDir, timeout: 3000, stdio: 'ignore' }); } catch { /* ignore */ }
     }
     const ctx = await workspaceService.switchWorkspace(targetDir);
-    initProjectMemorySafe(ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
+    initProjectMemorySafe(workspaceService, ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
     onWorkspaceActivated?.(ctx.workspaceDir);
     return ctx;
   }
@@ -66,7 +68,7 @@ export async function openOrCreateProjectWorkspace(
     );
   }
   const ctx = await workspaceService.switchWorkspace(targetDir);
-  initProjectMemorySafe(ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
+  initProjectMemorySafe(workspaceService, ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
   onWorkspaceActivated?.(ctx.workspaceDir);
   return ctx;
 }

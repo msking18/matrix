@@ -36,12 +36,14 @@ describe('read_parent_context water-filling and pagination', () => {
 });
 
 describe('selectEligibleHistory abort/failure exclusion', () => {
-  it('excludes ABORTED and FAILED turns from replay history', () => {
+  it('retains non-empty ABORTED assistant turns with interruption marker and excludes FAILED/empty ABORTED turns', () => {
     const res = selectEligibleHistory([
       { id: 'u1', turnIndex: 0, role: 'user', status: 'COMPLETED', content: 'Build app', provider: 'gemini', modelId: 'gemini-4', attachments: [], skills: [], mcpTools: [], costUsd: 0, totalTokens: 0, createdAt: '' },
       { id: 'a1', turnIndex: 1, role: 'assistant', status: 'ABORTED', content: 'partial aborted', provider: 'gemini', modelId: 'gemini-4', attachments: [], skills: [], mcpTools: [], costUsd: 0, totalTokens: 0, createdAt: '' },
+      { id: 'a2', turnIndex: 2, role: 'assistant', status: 'FAILED', content: 'error', provider: 'gemini', modelId: 'gemini-4', attachments: [], skills: [], mcpTools: [], costUsd: 0, totalTokens: 0, createdAt: '' },
     ]);
-    assert.equal(res.length, 1);
+    assert.equal(res.length, 2);
     assert.equal(res[0].content, 'Build app');
+    assert.match(res[1].content, /partial aborted[\s\S]*Interrupted by user before completion/);
   });
 });

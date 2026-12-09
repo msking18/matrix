@@ -1,0 +1,35 @@
+/* aliases.css: MIGRATION ONLY. Maps the legacy "Warm Obsidian Glass" token names to --mx-* so
+   unmigrated views keep working while they are converted one by one. Delete this file when
+   `npm run check:design-tokens` reports zero legacy token uses. Do not use these in new code. */
+:root {
+  --bg-canvas: var(--mx-canvas);
+  --bg-surface-lowest: var(--mx-canvas);
+  --bg-surface-low: var(--mx-panel);
+  --bg-surface: var(--mx-panel);
+  --bg-glass: var(--mx-panel);            /* glass retired: solid surfaces */
+  --bg-glass-elevated: var(--mx-overlay);
+  --bg-elevated: var(--mx-raised);
+  --bg-hover: var(--mx-raised);
+  --border-hairline: var(--mx-line-subtle);
+  --border-specular: var(--mx-line);
+  --border-focus: var(--mx-focus);
+  --blur-glass: none;
+  --shadow-glass: none;
+  --shadow-amber: none;                    /* glows retired */
+  --text-primary: var(--mx-ink-1);
+  --text-secondary: var(--mx-ink-2);
+  --text-muted: var(--mx-ink-3);
+  --accent-primary: var(--mx-ink-1);       /* amber accent retired: chrome is neutral */
+  --accent-primary-bright: var(--mx-ink-1);
+  --accent-gemini: var(--mx-prov-gemini);
+  --accent-anthropic: var(--mx-prov-anthropic);
+  --accent-openai: var(--mx-prov-openai);
+  --accent-openrouter: var(--mx-prov-openrouter);
+  --accent-local: var(--mx-prov-local);
+  --accent-danger: var(--mx-danger);
+  --font-sans: var(--mx-font-sans);
+  --font-mono: var(--mx-font-mono);
+  --radius-sm: var(--mx-r-data);
+  --radius-md: var(--mx-r-control);
+  --radius-lg: var(--mx-r-float);
+}

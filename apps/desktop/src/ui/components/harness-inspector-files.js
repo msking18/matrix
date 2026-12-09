@@ -146,7 +146,7 @@ export function renderInspectorFilesTab(host, { ctx, modifiedFiles, scope = 'cha
     }
     if (!items.length) {
       const empty = mk('div', 'muted mono', q ? 'No matching files in this chat.' : 'No files referenced or modified in this chat yet.', null, { fontSize: '11px', padding: '8px 2px', lineHeight: '1.5' });
-      const browseBtn = mk('button', 'btn btn-xs btn-ghost', 'Browse Workspace Files →', { type: 'button' }, { alignSelf: 'flex-start', marginTop: '4px' });
+      const browseBtn = mk('button', 'btn btn-xs', 'Browse Workspace Files →', { type: 'button' }, { alignSelf: 'flex-start', marginTop: '4px' });
       browseBtn.addEventListener('click', () => onScopeChange?.('workspace'));
       listBox.replaceChildren(empty, ...(q ? [] : [browseBtn]));
       return;

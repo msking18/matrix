@@ -1,0 +1,43 @@
+/* tokens.css: theme-independent tokens. Colours live in theme-*.css, never here. */
+:root {
+  /* Spacing scale (4px base). Nothing off-scale. */
+  --mx-s1: 4px;  --mx-s2: 8px;  --mx-s3: 12px; --mx-s4: 16px;
+  --mx-s5: 24px; --mx-s6: 32px; --mx-s7: 48px;
+
+  /* Type */
+  --mx-font-sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mx-font-mono: "Commit Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* Root font-size is the user's base size setting (default 13px), so 1rem = 13px by default.
+     Sizes below are rem multiples and scale with that setting. */
+  --mx-fs-caption: 0.846rem;   /* 11px: graph captions only */
+  --mx-fs-small:   0.923rem;   /* 12px: the floor for all other text */
+  --mx-fs-body:    1rem;       /* 13px */
+  --mx-fs-title:   1.077rem;   /* 14px */
+  --mx-fs-page:    1.538rem;   /* 20px */
+  --mx-fs-metric:  2.154rem;   /* 28px: one per page */
+  --mx-lh-tight: 1.35; --mx-lh-body: 1.5;
+
+  /* Row heights, driven by html[data-density] */
+  --mx-row: 32px;
+
+  /* Motion */
+  --mx-dur-quick: 90ms;
+  --mx-dur-base: 140ms;
+  --mx-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout */
+  --mx-titlebar-h: 36px;
+  --mx-rail-w: 56px;
+  --mx-panel-w: 248px;
+  --mx-inspector-w: 380px;
+  --mx-statusbar-h: 26px;
+  --mx-dock-h: 240px;
+
+  /* Layers */
+  --mx-z-sticky: 10; --mx-z-float: 100; --mx-z-modal: 200; --mx-z-toast: 300;
+}
+:root[data-density="compact"]     { --mx-row: 28px; }
+:root[data-density="comfortable"] { --mx-row: 40px; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --mx-dur-quick: 0ms; --mx-dur-base: 0ms; }
+}

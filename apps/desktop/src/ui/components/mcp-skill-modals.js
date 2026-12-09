@@ -60,7 +60,7 @@ export async function openSkillModal(ctx, existingSkill, onSaved) {
       badges.append(el('span', 'badge badge-openrouter mono', skillData.source), el('span', 'badge badge-gold mono', 'Read-Only'));
       closeBtn.addEventListener('click', close);
       actions.append(closeBtn);
-      const mdBox = el('div', 'mem-md-body', null, null, { maxHeight: '55vh', overflowY: 'auto', padding: '12px 14px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
+      const mdBox = el('div', 'mem-md-body', null, null, { maxHeight: '55vh', overflowY: 'auto', padding: '12px 14px', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' });
       mdBox.append(renderSafeMarkdown(skillData.body || '_Empty SKILL.md body._'));
       body.append(badges, el('div', 'mono muted', skillData.skillPath, null, { fontSize: '11px', wordBreak: 'break-all' }), el('div', 'secondary', skillData.description || 'No description provided.'), mdBox, actions);
     });
@@ -69,7 +69,7 @@ export async function openSkillModal(ctx, existingSkill, onSaved) {
 
   mountModal(skillData ? `Edit Skill: ${skillData.name}` : 'New Skill (SKILL.md)', false, (body, close) => {
     const form = el('form', 'view-stack');
-    const scopeSel = mkSel([['workspace', 'Workspace (.matrix/skills)'], ['global', 'Global (~/.gemini/config/skills)']], skillData?.source === 'global' ? 'global' : 'workspace');
+    const scopeSel = mkSel([['workspace', 'Workspace (.matrix/skills)'], ['global', 'Global (~/.matrix/skills)']], skillData?.source === 'global' ? 'global' : 'workspace');
     lockWsScope(scopeSel, ctx);
     const slugIn = mkIn('text', 'input mono', { value: skillData ? deriveSkillSlug(skillData.skillPath, skillData.name) : '', required: true, placeholder: 'e.g. api-contract-audit', pattern: '^[a-z0-9-]+$' });
     const nameIn = mkIn('text', 'input', { value: skillData?.name || '', placeholder: 'Display name (optional)' });
@@ -77,7 +77,7 @@ export async function openSkillModal(ctx, existingSkill, onSaved) {
     const bodyIn = el('textarea', 'textarea mono', null, { rows: 7, placeholder: '## Instructions\nWrite step-by-step agent guidance...' });
     bodyIn.value = skillData?.body || '';
     const [tabs, writeBtn, previewBtn] = [el('div', 'subtab-bar skill-editor-tabs'), el('button', 'subtab-btn is-active', 'Write', { type: 'button' }), el('button', 'subtab-btn', 'Preview', { type: 'button' })];
-    const previewHost = el('div', 'mem-md-body', null, null, { display: 'none', maxHeight: '240px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' });
+    const previewHost = el('div', 'mem-md-body', null, null, { display: 'none', maxHeight: '240px', overflowY: 'auto', padding: '10px 12px', borderRadius: '8px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' });
     const setMode = (isPrev) => { writeBtn.classList.toggle('is-active', !isPrev); previewBtn.classList.toggle('is-active', isPrev); bodyIn.style.display = isPrev ? 'none' : ''; previewHost.style.display = isPrev ? '' : 'none'; if (isPrev) previewHost.replaceChildren(renderSafeMarkdown(bodyIn.value || '_Nothing to preview yet._')); };
     writeBtn.addEventListener('click', () => setMode(false)); previewBtn.addEventListener('click', () => setMode(true)); tabs.append(writeBtn, previewBtn);
     const bodyWrap = el('div', 'view-stack', null, null, { gap: '6px', minHeight: '0' }); bodyWrap.append(tabs, bodyIn, previewHost);

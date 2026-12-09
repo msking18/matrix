@@ -43,7 +43,9 @@ export function buildGeminiPayload(request: LLMChatRequest): Record<string, unkn
           parts.push({ inlineData: { mimeType: att.mimeType, data: att.contentBase64 } });
         }
       }
-      contents.push({ role: 'user', parts });
+      const last = contents[contents.length - 1];
+      if (last?.role === 'user' && !last.parts.some((p) => 'functionResponse' in p)) last.parts.push(...parts);
+      else contents.push({ role: 'user', parts });
     }
   }
 

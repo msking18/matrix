@@ -1,0 +1,144 @@
+/** @fileoverview Unified Command Palette (`Ctrl+K`) with `>` actions, `@` conversations, and `#` projects. */
+import { h } from './dom.js';
+import { icon } from './icon.js';
+import { openAddProjectModal } from './add-project-modal.js';
+
+const NAV_ITEMS = [
+  ['launchpad', 'Home', 'home', 'Ctrl+0'],
+  ['dag', 'Graph', 'graph', 'Ctrl+1'],
+  ['swarms', 'Swarms', 'swarm', 'Ctrl+5'],
+  ['automations', 'Automations', 'automation', 'Ctrl+6'],
+  ['provenance', 'Provenance', 'provenance', 'Ctrl+2'],
+  ['finops', 'Usage', 'usage', 'Ctrl+3'],
+  ['vault', 'Tools & MCP', 'tools', 'Ctrl+4'],
+  ['keys', 'Keys', 'keys', 'Ctrl+7'],
+  ['settings', 'Settings', 'settings', 'Ctrl+,'],
+];
+
+async function collectItems(ctx) {
+  const items = [];
+  for (const [view, label, ic, kbd] of NAV_ITEMS) {
+    items.push({
+      group: 'Navigate', prefix: '', title: label, ic, kbd,
+      run: () => void (view === 'keys' ? ctx.openVaultTab?.('vault') : view === 'vault' ? ctx.openVaultTab?.('mcp') : ctx.switchView?.(view)),
+    });
+  }
+  try {
+    const reg = await ctx.invokeIpc('workspace:listRegistry', { includeArchived: false });
+    const list = [...(reg?.recent || reg?.workspaces || []), ...(ctx?.state?.openWorkspaces || [])];
+    const seen = new Set();
+    for (const w of list) {
+      const key = w.workspaceDir || w.workspaceId;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const name = w.workspaceName || String(key).split(/[\\/]/).filter(Boolean).pop() || key;
+      items.push({
+        group: 'Projects', prefix: '#', title: name, sub: w.workspaceDir || '', ic: 'folder',
+        kbd: key === ctx?.state?.workspaceDir ? 'Active' : '',
+        run: () => void ctx.switchWorkspace?.(w.workspaceId || w.workspaceDir),
+      });
+    }
+  } catch { /* non-fatal */ }
+
+  for (const n of ctx?.state?.conversations || []) {
+    items.push({
+      group: 'Conversations', prefix: '@', title: n.data?.label || n.id, sub: n.data?.modelId || '', ic: 'chat',
+      run: () => void ctx.openNodeHarness?.(n.id),
+    });
+  }
+  for (const c of ctx?.state?.impromptuConversations || []) {
+    items.push({
+      group: 'Conversations', prefix: '@', title: c.title || c.id, sub: 'Quick chat', ic: 'chat',
+      run: () => void ctx.openImpromptuHarness?.(c.id),
+    });
+  }
+
+  items.push(
+    { group: 'Actions', prefix: '>', title: 'New conversation', ic: 'add', run: () => void ctx.createNewConversation?.() },
+    { group: 'Actions', prefix: '>', title: 'New quick chat', ic: 'chat', run: () => void ctx.createQuickChat?.() },
+    { group: 'Actions', prefix: '>', title: 'Add or open project', ic: 'folder', run: () => openAddProjectModal(ctx) },
+    { group: 'Actions', prefix: '>', title: 'Toggle bottom dock', ic: 'dock-toggle', kbd: 'Ctrl+`', run: () => ctx.toggleDock?.() },
+    { group: 'Actions', prefix: '>', title: 'Toggle conversations panel', ic: 'panel-toggle', kbd: 'Ctrl+B', run: () => ctx.toggleConvPanel?.() },
+    { group: 'Actions', prefix: '>', title: 'Refresh telemetry', ic: 'refresh', run: () => void ctx.refreshTopTelemetry?.() },
+  );
+  return items;
+}
+
+/** Opens the unified Command Palette overlay (`Ctrl+K` or `#` for project switcher). */
+export async function openCommandPalette(ctx, { initialPrefix = '' } = {}) {
+  const modalRoot = document.getElementById('modal-root');
+  if (!modalRoot) return;
+
+  const input = h('input', {
+    className: 'mx-palette-input',
+    type: 'text',
+    value: initialPrefix,
+    placeholder: 'Search or jump to... (> actions, @ conversations, # projects)',
+    'aria-label': 'Command palette search',
+  });
+  const listEl = h('div', { className: 'mx-palette-list', role: 'listbox' });
+  const backdrop = h('div', { className: 'mx-palette-backdrop' },
+    h('div', { className: 'mx-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
+      h('div', { className: 'mx-palette-input-row' }, icon('search', { size: 16 }), input),
+      listEl,
+      h('div', { className: 'mx-palette-foot' },
+        h('span', null, '> actions · @ conversations · # projects'),
+        h('span', { className: 'mx-kbd' }, 'Esc to close'),
+      ),
+    ),
+  );
+
+  const close = () => { modalRoot.replaceChildren(); window.removeEventListener('keydown', onKey); };
+  const allItems = await collectItems(ctx);
+  let filtered = [];
+  let selectedIdx = 0;
+
+  const renderList = () => {
+    const raw = input.value.trim();
+    const pfx = ['>', '@', '#'].includes(raw[0]) ? raw[0] : '';
+    const q = (pfx ? raw.slice(1) : raw).trim().toLowerCase();
+    filtered = allItems.filter((it) => {
+      if (pfx && it.prefix !== pfx) return false;
+      if (!q) return true;
+      return `${it.title} ${it.sub || ''} ${it.group}`.toLowerCase().includes(q);
+    });
+    if (selectedIdx >= filtered.length) selectedIdx = Math.max(0, filtered.length - 1);
+    listEl.replaceChildren();
+    if (!filtered.length) {
+      listEl.append(h('div', { className: 'mx-conv-empty' }, 'No matching commands, projects, or conversations.'));
+      return;
+    }
+    let lastGroup = '';
+    filtered.forEach((it, idx) => {
+      if (it.group !== lastGroup) { lastGroup = it.group; listEl.append(h('div', { className: 'mx-palette-grp' }, it.group)); }
+      const row = h('button', {
+        className: 'mx-palette-item', type: 'button', role: 'option',
+        'data-selected': String(idx === selectedIdx),
+        onClick: () => { close(); it.run(); },
+      },
+        h('span', { className: 'mx-palette-item-left' },
+          icon(it.ic, { size: 16 }),
+          h('span', { className: 'mx-palette-item-title' }, it.title),
+          it.sub ? h('span', { className: 'mx-mono mx-ink-3' }, it.sub) : null,
+        ),
+        it.kbd ? h('span', { className: 'mx-kbd' }, it.kbd) : null,
+      );
+      listEl.append(row);
+    });
+  };
+
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); return; }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); selectedIdx = Math.min(filtered.length - 1, selectedIdx + 1); renderList(); return; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); selectedIdx = Math.max(0, selectedIdx - 1); renderList(); return; }
+    if (ev.key === 'Enter' && filtered[selectedIdx]) { ev.preventDefault(); const pick = filtered[selectedIdx]; close(); pick.run(); }
+  };
+
+  backdrop.addEventListener('click', (ev) => { if (ev.target === backdrop) close(); });
+  input.addEventListener('input', () => { selectedIdx = 0; renderList(); });
+  window.addEventListener('keydown', onKey);
+  modalRoot.replaceChildren(backdrop);
+  renderList();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}

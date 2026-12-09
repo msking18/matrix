@@ -1,7 +1,7 @@
 /** @fileoverview MCP Registry detail tabs: Tools (schemas + per-tool toggle), Resources, and Prompts panes. */
 import { openMcpToolRunnerModal } from './mcp-tool-runner-modal.js';
 
-const PRE_CSS = { margin: '0', padding: '8px', maxHeight: '170px', overflow: 'auto', fontSize: '10.5px', whiteSpace: 'pre-wrap', borderRadius: '6px', background: 'rgba(11, 10, 9, 0.55)', border: '1px solid rgba(247, 244, 239, 0.08)' };
+const PRE_CSS = { margin: '0', padding: '8px', maxHeight: '170px', overflow: 'auto', fontSize: '10.5px', whiteSpace: 'pre-wrap', borderRadius: '6px', background: 'var(--mx-panel)', border: '1px solid color-mix(in srgb, var(--mx-ink-1) 8%, transparent)' };
 
 const el = (tag, cls, text, props, styles) => {
   const n = Object.assign(document.createElement(tag), props || {});

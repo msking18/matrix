@@ -28,6 +28,11 @@ const OBFUSCATION_RULES: ReadonlyArray<{ pattern: RegExp; rule: string; reason: 
     reason: 'Encoded PowerShell command payloads (-EncodedCommand / -enc) are blocked',
   },
   {
+    pattern: /\b(?:powershell|pwsh)(?:\.exe)?\b[\s\S]*\s-(?:EncodedCommand|encoded|enc|ec|e)(?=\s|$)/i,
+    rule: 'obfuscation-pwsh-encoded',
+    reason: 'Encoded PowerShell command payloads (-e / -ec / -encoded / -EncodedCommand) are blocked',
+  },
+  {
     pattern: /(?:^|[;\s|&])eval(?:\s|\()/i,
     rule: 'obfuscation-eval',
     reason: 'Dynamic shell eval execution is blocked',
@@ -69,7 +74,7 @@ const ELEVATED_DESTRUCTIVE_RULES: ReadonlyArray<{ pattern: RegExp; rule: string;
     reason: 'Hard git reset requires explicit user elevation',
   },
   {
-    pattern: /\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*(?=\s|$)/i,
+    pattern: /\brm\b(?=[\s\S]*\s(?:-[a-z]*r[a-z]*|--recursive)(?=\s|$))(?=[\s\S]*\s(?:-[a-z]*f[a-z]*|--force)(?=\s|$))/i,
     rule: 'destructive-rm-rf',
     reason: 'Recursive forced file removal (rm -rf) requires explicit user elevation',
   },
@@ -79,9 +84,24 @@ const ELEVATED_DESTRUCTIVE_RULES: ReadonlyArray<{ pattern: RegExp; rule: string;
     reason: 'Recursive forced Remove-Item requires explicit user elevation',
   },
   {
-    pattern: /\brmdir\s+\/s\s+\/q\b/i,
+    pattern: /\b(?:rmdir|rd)\b(?=[\s\S]*\s\/s(?=\s|$))(?=[\s\S]*\s\/q(?=\s|$))/i,
     rule: 'destructive-rmdir-sq',
-    reason: 'Silent recursive rmdir (/s /q) requires explicit user elevation',
+    reason: 'Silent recursive rmdir/rd (/s /q) requires explicit user elevation',
+  },
+  {
+    pattern: /\b(?:del|erase)\b(?=[\s\S]*\s\/s(?=\s|$))(?=[\s\S]*\s\/[qf](?=\s|$))/i,
+    rule: 'destructive-del-sq',
+    reason: 'Recursive forced del/erase (/s /q or /f) requires explicit user elevation',
+  },
+  {
+    pattern: /\b(?:Format-Volume|Clear-Disk)\b/i,
+    rule: 'destructive-disk-format',
+    reason: 'Disk formatting or clearing cmdlets require explicit user elevation',
+  },
+  {
+    pattern: /\bfind\b[\s\S]*\s-(?:exec|execdir|delete)(?=\s|$)/i,
+    rule: 'destructive-find-exec',
+    reason: 'find with -exec/-execdir/-delete requires explicit user elevation',
   },
   {
     pattern: /\bTRUNCATE\s+TABLE\b/i,

@@ -1,6 +1,7 @@
 /** @fileoverview Pinned collapsible checklist bar for Project and Impromptu Node Harness views. */
 
-const ICONS = { pending: '○', in_progress: '◐', blocked: '⊘', completed: '✓', skipped: '⏭', failed: '✕' };
+import { icon } from './icon.js';
+const STATUS_ICON = { pending: 'queued', in_progress: 'running', blocked: 'blocked', completed: 'done', skipped: 'skipped', failed: 'failed' };
 const NEXT_STATUS = { pending: 'in_progress', in_progress: 'completed', completed: 'pending', skipped: 'pending', blocked: 'pending', failed: 'pending' };
 
 const mk = (tag, cls, text, props) => {
@@ -47,10 +48,11 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
   const renderRow = (t, idx) => {
     const st = String(t.status || 'pending');
     const row = mk('div', `harness-task-row is-${st}`, null, { 'data-task-id': t.id });
-    const stBtn = mk('button', 'harness-task-status-btn', ICONS[st] || '○', {
+    const stBtn = mk('button', 'harness-task-status-btn', null, {
       type: 'button', title: `Cycle status (${st})`, disabled: Boolean(readOnly), 'data-action': 'cycle-status',
     });
     stBtn.addEventListener('click', () => { if (!readOnly) void runIpc('agentTasks:update', { taskId: t.id, status: NEXT_STATUS[st] || 'pending' }); });
+    stBtn.append(icon(STATUS_ICON[st] || 'queued'));
     row.append(stBtn);
 
     if (editingId === t.id && !readOnly) {
@@ -79,24 +81,26 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
       const acts = mk('div', 'harness-task-actions');
       const addBtn = (lbl, act, title, disabled, fn) => {
         const b = mk('button', 'btn btn-xs btn-ghost', lbl, { type: 'button', title, disabled: Boolean(disabled), 'data-action': act });
+        const gi = lbl.startsWith('@') ? lbl.slice(1) : null;
+        if (gi) { b.textContent = ''; b.append(icon(gi)); b.setAttribute('aria-label', title); }
         b.addEventListener('click', fn);
         acts.append(b);
       };
-      addBtn('✎', 'edit', 'Edit title', false, () => { editingId = t.id; render(); el.querySelector('.harness-task-edit-input')?.focus?.(); });
+      addBtn('@edit', 'edit', 'Edit title', false, () => { editingId = t.id; render(); el.querySelector('.harness-task-edit-input')?.focus?.(); });
       addBtn(st === 'skipped' ? 'Unskip' : 'Skip', 'skip', st === 'skipped' ? 'Restore to pending' : 'Skip task', false, () => {
         void runIpc('agentTasks:update', { taskId: t.id, status: st === 'skipped' ? 'pending' : 'skipped' });
       });
-      addBtn('↑', 'move-up', 'Move up', idx === 0, () => {
+      addBtn('@chevron-up', 'move-up', 'Move up', idx === 0, () => {
         const ids = tasks.map((x) => x.id);
         [ids[idx - 1], ids[idx]] = [ids[idx], ids[idx - 1]];
         void runIpc('agentTasks:reorder', { orderedIds: ids });
       });
-      addBtn('↓', 'move-down', 'Move down', idx === tasks.length - 1, () => {
+      addBtn('@chevron-down', 'move-down', 'Move down', idx === tasks.length - 1, () => {
         const ids = tasks.map((x) => x.id);
         [ids[idx], ids[idx + 1]] = [ids[idx + 1], ids[idx]];
         void runIpc('agentTasks:reorder', { orderedIds: ids });
       });
-      addBtn('✕', 'delete', 'Delete task', false, () => { void runIpc('agentTasks:delete', { taskId: t.id }); });
+      addBtn('@delete', 'delete', 'Delete task', false, () => { void runIpc('agentTasks:delete', { taskId: t.id }); });
       row.append(acts);
     }
     return row;

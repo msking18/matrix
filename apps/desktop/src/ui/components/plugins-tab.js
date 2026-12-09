@@ -1,87 +1,94 @@
-/** @fileoverview Plugins tab in Perspective 4: install, Import Wizard, Permission/Integrity Review & iframe panels. */
-const el = (tag, cls, text, props, css) => {
-  const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-  if (css) Object.assign(n.style, css);
-  return n;
-};
-const TEXT_SUB = { fontSize: '12.5px', color: 'var(--text-secondary, #cbd5e1)', lineHeight: '1.4' };
-const TEXT_META = { fontSize: '11.5px', color: 'var(--text-secondary, #94a3b8)' };
+/** @fileoverview Plugins tab in Tools: install, Import Wizard, Permission/Integrity Review & iframe panels. */
+import { h } from './dom.js';
+import { mxButton, mxEmptyState, mxStatus } from './mx-primitives.js';
 
 function renderImportWizard(host, pane, ctx) {
-  host.replaceChildren(el('div', '', 'Scanning Antigravity, Claude Code, Codex & Cursor...', null, TEXT_SUB));
+  host.replaceChildren(h('div', { className: 'mx-small' }, 'Scanning Antigravity, Claude Code, Codex & Cursor...'));
   void ctx.invokeIpc('plugins:scanExternal').then((res) => {
     const candidates = res?.candidates || [];
-    const box = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', borderColor: 'var(--accent-gold, #f59e0b)' });
-    const top = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center' });
-    top.append(el('strong', '', 'Import Plugins from External Harnesses'), el('button', 'btn btn-sm', 'Close', { type: 'button' }));
-    top.lastChild.addEventListener('click', () => host.replaceChildren());
-    box.append(top);
+    const header = h('div', { className: 'mx-tool-head' },
+      h('strong', null, 'Import Plugins from External Harnesses'),
+      mxButton({ label: 'Close', variant: 'ghost', size: 'sm', onClick: () => host.replaceChildren() }),
+    );
     if (!candidates.length) {
-      box.append(el('div', '', 'No external plugins found in Antigravity, Claude Code, Codex, or Cursor.', null, TEXT_SUB));
-      host.replaceChildren(box);
+      host.replaceChildren(h('section', { className: 'mx-tool-card' },
+        header,
+        h('div', { className: 'mx-small' }, 'No external plugins found in Antigravity, Claude Code, Codex, or Cursor.'),
+      ));
       return;
     }
+
     const selected = new Set(candidates.map((c) => c.candidateId));
     const itemChks = [];
-    const allRow = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer', paddingBottom: '6px', borderBottom: '1px solid var(--border-subtle)', ...TEXT_SUB });
-    const allChk = el('input', '', null, { type: 'checkbox', checked: true });
-    allChk.addEventListener('change', () => {
-      for (const { chk, id } of itemChks) {
-        chk.checked = allChk.checked;
-        if (allChk.checked) selected.add(id);
-        else selected.delete(id);
-      }
+    const allChk = h('input', {
+      type: 'checkbox',
+      checked: true,
+      onChange: () => {
+        for (const { chk, id } of itemChks) {
+          chk.checked = allChk.checked;
+          if (allChk.checked) selected.add(id); else selected.delete(id);
+        }
+      },
     });
-    allRow.append(allChk, el('strong', '', `Select / Deselect All (${candidates.length})`));
-    box.append(allRow);
-    for (const c of candidates) {
-      const row = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer', padding: '4px 0' });
-      const chk = el('input', '', null, { type: 'checkbox', checked: true });
-      chk.addEventListener('change', () => {
-        if (chk.checked) selected.add(c.candidateId);
-        else selected.delete(c.candidateId);
-        allChk.checked = selected.size === candidates.length;
+
+    const rows = candidates.map((c) => {
+      const chk = h('input', {
+        type: 'checkbox',
+        checked: true,
+        onChange: () => {
+          if (chk.checked) selected.add(c.candidateId); else selected.delete(c.candidateId);
+          allChk.checked = selected.size === candidates.length;
+        },
       });
       itemChks.push({ chk, id: c.candidateId });
-      const info = el('div', '', null, null, { display: 'flex', flexDirection: 'column', gap: '2px' });
-      info.append(
-        el('span', 'mono', `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)${c.mcpCount ? `, ${c.mcpCount} MCP (${c.mcpServerNames.join(', ')})` : ''}`, null, { fontSize: '12px', color: 'var(--text-primary, #f1f5f9)' }),
-        el('span', '', c.description, null, TEXT_SUB),
+      return h('label', { className: 'mx-tool-row' },
+        h('div', { className: 'mx-tool-meta' },
+          chk,
+          h('strong', { className: 'mx-mono' }, `[${c.sourceHost}] ${c.name} — ${c.skillsCount} skill(s), ${c.rulesCount} rule(s)${c.mcpCount ? `, ${c.mcpCount} MCP (${c.mcpServerNames.join(', ')})` : ''}`),
+        ),
+        h('span', { className: 'mx-small' }, c.description),
+        c.skippedWarnings?.length ? h('span', { className: 'mx-tag', dataset: { tone: 'warn' } }, `Skipped: ${c.skippedWarnings.join('; ')}`) : null,
       );
-      if (c.skippedWarnings?.length) info.append(el('span', 'mono', `Skipped: ${c.skippedWarnings.join('; ')}`, null, { fontSize: '11px', color: '#fbbf24' }));
-      row.append(chk, info);
-      box.append(row);
-    }
-    const mcpOpt = el('label', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer', ...TEXT_SUB });
-    const mcpChk = el('input', '', null, { type: 'checkbox', checked: true });
-    mcpOpt.append(mcpChk, el('span', '', 'Also import companion MCP servers (.mcp.json, secrets sealed in Vault)'));
-    const goBtn = el('button', 'btn btn-sm btn-primary', 'Import Selected Plugins', { type: 'button' }, { alignSelf: 'flex-start' });
-    goBtn.addEventListener('click', async () => {
-      const imp = await ctx.invokeIpc('plugins:importLegacy', { candidateIds: [...selected], importMcp: mcpChk.checked });
-      const items = imp?.imported || [];
-      const mcpCnt = imp?.mcpImportedCount || 0;
-      const warns = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
-      if (ctx?.state) { ctx.state.customizations = null; ctx.state.mcpServers = null; }
-      const base = `Imported ${items.length} plugin(s)${mcpCnt ? ` & ${mcpCnt} MCP server(s)` : ''}`;
-      ctx?.showToast?.(warns.length ? `${base}. Skipped: ${warns.join(' | ')}` : base, warns.length ? 'warn' : undefined);
-      await renderPluginsTab(pane, ctx);
     });
-    box.append(mcpOpt, goBtn);
-    host.replaceChildren(box);
+
+    const mcpChk = h('input', { type: 'checkbox', checked: true });
+    const goBtn = mxButton({
+      label: 'Import Selected Plugins',
+      variant: 'primary',
+      size: 'sm',
+      onClick: async () => {
+        const imp = await ctx.invokeIpc('plugins:importLegacy', { candidateIds: [...selected], importMcp: mcpChk.checked });
+        const items = imp?.imported || [];
+        const mcpCnt = imp?.mcpImportedCount || 0;
+        const warns = items.flatMap((i) => (i.skippedWarnings || []).map((w) => `${i.id}: ${w}`));
+        if (ctx?.state) { ctx.state.customizations = null; ctx.state.mcpServers = null; }
+        const base = `Imported ${items.length} plugin(s)${mcpCnt ? ` & ${mcpCnt} MCP server(s)` : ''}`;
+        ctx?.showToast?.(warns.length ? `${base}. Skipped: ${warns.join(' | ')}` : base, warns.length ? 'warn' : undefined);
+        await renderPluginsTab(pane, ctx);
+      },
+    });
+
+    host.replaceChildren(h('section', { className: 'mx-tool-card' },
+      header,
+      h('label', { className: 'mx-inline-actions' }, allChk, h('strong', null, `Select / Deselect All (${candidates.length})`)),
+      rows,
+      h('label', { className: 'mx-inline-actions' }, mcpChk, h('span', { className: 'mx-small' }, 'Also import companion MCP servers (.mcp.json, secrets sealed in Vault)')),
+      h('div', { className: 'mx-inline-actions' }, goBtn),
+    ));
   }).catch((err) => {
     const msg = err instanceof Error ? err.message : String(err);
-    const errBox = el('div', 'card', null, null, { padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderColor: '#ef4444' });
-    errBox.append(el('span', 'mono', `Scan failed: ${msg} (restart Matrix if daemon was not restarted)`, null, { fontSize: '12px', color: '#fca5a5' }));
-    const closeBtn = el('button', 'btn btn-sm', 'Dismiss', { type: 'button' });
-    closeBtn.addEventListener('click', () => host.replaceChildren());
-    errBox.append(closeBtn);
-    host.replaceChildren(errBox);
+    host.replaceChildren(h('section', { className: 'mx-tool-card' },
+      h('div', { className: 'mx-tool-head' },
+        h('span', { className: 'mx-tag', dataset: { tone: 'danger' } }, `Scan failed: ${msg}`),
+        mxButton({ label: 'Dismiss', size: 'sm', onClick: () => host.replaceChildren() }),
+      ),
+    ));
   });
 }
 
 /** Renders the Matrix Plugins manager & sandboxed UI panel host into `pane`. */
 export async function renderPluginsTab(pane, ctx) {
-  pane.replaceChildren(el('div', '', 'Loading Matrix plugins...', null, TEXT_SUB));
+  pane.replaceChildren(h('div', { className: 'mx-small' }, 'Loading Matrix plugins...'));
   const wsId = ctx?.state?.workspaceId;
   const [listRes, panelsRes] = await Promise.allSettled([
     ctx.invokeIpc('plugins:list', wsId ? { workspaceId: wsId } : undefined),
@@ -90,78 +97,96 @@ export async function renderPluginsTab(pane, ctx) {
   const plugins = listRes.status === 'fulfilled' ? listRes.value?.plugins || [] : [];
   const panels = panelsRes.status === 'fulfilled' ? panelsRes.value?.panels || [] : [];
 
-  const root = el('div', 'view-stack', null, null, { gap: '12px' });
-  const wizardHost = el('div');
+  const wizardHost = h('div');
+  const srcInput = h('input', { className: 'mx-input', type: 'text', placeholder: 'Local path, Git URL, .tar.gz/.zip, or registry://...' });
+  const scopeSel = h('select', { className: 'mx-select' },
+    h('option', { value: 'global' }, 'Global'),
+    h('option', { value: 'workspace', disabled: !wsId }, 'Workspace'),
+  );
 
-  const bar = el('div', 'card', null, null, { padding: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' });
-  const srcInput = el('input', 'input', null, { type: 'text', placeholder: 'Local path, Git URL, .tar.gz/.zip, or registry://...' }, { flex: '1', minWidth: '240px' });
-  const scopeSel = el('select', 'input', null, {}, { width: '130px' });
-  scopeSel.append(el('option', null, 'Global', { value: 'global' }), el('option', null, 'Workspace', { value: 'workspace', disabled: !wsId }));
-  const installBtn = el('button', 'btn btn-sm btn-primary', 'Install Plugin', { type: 'button' });
-  installBtn.addEventListener('click', async () => {
-    try {
-      await ctx.invokeIpc('plugins:install', { source: srcInput.value.trim(), scope: scopeSel.value, workspaceId: wsId });
-      ctx?.showToast?.('Plugin installed (review permissions to activate)');
-      await renderPluginsTab(pane, ctx);
-    } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-  });
-  const importBtn = el('button', 'btn btn-sm', 'Import from Harnesses...', { type: 'button' });
-  importBtn.addEventListener('click', () => renderImportWizard(wizardHost, pane, ctx));
-  bar.append(srcInput, scopeSel, installBtn, importBtn);
-  root.append(bar, wizardHost);
+  const bar = h('section', { className: 'mx-tool-card' },
+    h('div', { className: 'mx-filter-bar' },
+      srcInput,
+      scopeSel,
+      mxButton({
+        label: 'Install Plugin',
+        variant: 'primary',
+        size: 'sm',
+        onClick: async () => {
+          try {
+            await ctx.invokeIpc('plugins:install', { source: srcInput.value.trim(), scope: scopeSel.value, workspaceId: wsId });
+            ctx?.showToast?.('Plugin installed (review permissions to activate)');
+            await renderPluginsTab(pane, ctx);
+          } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
+        },
+      }),
+      mxButton({ label: 'Import from Harnesses...', size: 'sm', onClick: () => renderImportWizard(wizardHost, pane, ctx) }),
+    ),
+  );
 
-  if (!plugins.length) root.append(el('div', 'card empty-state', 'No Matrix plugins installed yet.'));
-  for (const p of plugins) {
-    const card = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px' });
-    const head = el('div', '', null, null, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
-    head.append(el('div', '', null, null, { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }), el('div', '', null, null, { display: 'flex', gap: '6px' }));
-    head.firstChild.append(
-      el('strong', '', p.name),
-      ...(p.id !== p.name ? [el('span', 'badge mono', p.id)] : []),
-      el('span', 'badge mono', `v${p.version} · Tier ${p.tier} · ${p.scope}`),
-      el('span', `badge ${p.status === 'ACTIVE' ? 'badge-openai' : p.status === 'TAMPERED' || p.status === 'ERROR' ? 'badge-danger' : 'badge-gold'} mono`, p.status),
-    );
+  const pluginNodes = plugins.length ? plugins.map((p) => {
+    const acts = h('div', { className: 'mx-tool-actions' });
     if (p.status !== 'ACTIVE') {
-      const appBtn = el('button', 'btn btn-sm btn-primary', p.status === 'TAMPERED' ? 'Re-Approve & Enable' : 'Approve & Enable', { type: 'button' });
-      appBtn.addEventListener('click', async () => {
-        await ctx.invokeIpc('plugins:approveEnable', { pluginKey: p.key, approvedPermissions: p.requestedPermissions, workspaceId: wsId });
-        if (ctx?.state) ctx.state.customizations = null;
-        await renderPluginsTab(pane, ctx);
-      });
-      head.lastChild.append(appBtn);
+      acts.append(mxButton({
+        label: p.status === 'TAMPERED' ? 'Re-Approve & Enable' : 'Approve & Enable',
+        variant: 'primary',
+        size: 'sm',
+        onClick: async () => {
+          await ctx.invokeIpc('plugins:approveEnable', { pluginKey: p.key, approvedPermissions: p.requestedPermissions, workspaceId: wsId });
+          if (ctx?.state) ctx.state.customizations = null;
+          await renderPluginsTab(pane, ctx);
+        },
+      }));
     } else {
-      const disBtn = el('button', 'btn btn-sm', 'Disable', { type: 'button' });
-      disBtn.addEventListener('click', async () => {
-        await ctx.invokeIpc('plugins:disable', { pluginKey: p.key, workspaceId: wsId });
+      acts.append(mxButton({
+        label: 'Disable',
+        size: 'sm',
+        onClick: async () => {
+          await ctx.invokeIpc('plugins:disable', { pluginKey: p.key, workspaceId: wsId });
+          if (ctx?.state) ctx.state.customizations = null;
+          await renderPluginsTab(pane, ctx);
+        },
+      }));
+    }
+    acts.append(mxButton({
+      label: 'Uninstall',
+      variant: 'danger',
+      size: 'sm',
+      onClick: async () => {
+        await ctx.invokeIpc('plugins:uninstall', { pluginKey: p.key, workspaceId: wsId });
         if (ctx?.state) ctx.state.customizations = null;
         await renderPluginsTab(pane, ctx);
-      });
-      head.lastChild.append(disBtn);
-    }
-    const rmBtn = el('button', 'btn btn-sm btn-danger', 'Uninstall', { type: 'button' });
-    rmBtn.addEventListener('click', async () => {
-      await ctx.invokeIpc('plugins:uninstall', { pluginKey: p.key, workspaceId: wsId });
-      if (ctx?.state) ctx.state.customizations = null;
-      await renderPluginsTab(pane, ctx);
-    });
-    head.lastChild.append(rmBtn);
+      },
+    }));
 
-    card.append(head);
-    if (p.description) card.append(el('div', '', p.description, null, TEXT_SUB));
-    card.append(el('div', 'mono', `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} | SHA-256: ${p.currentDigest.slice(0, 16)}...`, null, TEXT_META));
-    if (p.errorMessage) card.append(el('div', 'badge badge-danger mono', p.errorMessage));
-    root.append(card);
-  }
+    const stKey = p.status === 'ACTIVE' ? 'done' : p.status === 'TAMPERED' || p.status === 'ERROR' ? 'failed' : 'needs-you';
+    return h('section', { className: 'mx-tool-card' },
+      h('div', { className: 'mx-tool-head' },
+        h('div', { className: 'mx-tool-meta' },
+          h('strong', null, p.name),
+          p.id !== p.name ? h('span', { className: 'mx-tag' }, p.id) : null,
+          h('span', { className: 'mx-tag' }, `v${p.version} · Tier ${p.tier} · ${p.scope}`),
+          mxStatus(stKey, { text: p.status }),
+        ),
+        acts,
+      ),
+      p.description ? h('div', { className: 'mx-small' }, p.description) : null,
+      h('div', { className: 'mx-meta-line' }, `Permissions: ${p.requestedPermissions.length ? p.requestedPermissions.join(', ') : '(none)'} · SHA-256: ${p.currentDigest.slice(0, 16)}...`),
+      p.errorMessage ? h('span', { className: 'mx-tag', dataset: { tone: 'danger' } }, p.errorMessage) : null,
+    );
+  }) : [h('section', { className: 'mx-tool-card' }, mxEmptyState({
+    title: 'No Matrix plugins installed',
+    description: 'Install a plugin from a local path or Git URL, or import existing harness plugins.',
+    actions: [mxButton({ label: 'Import from Harnesses...', size: 'sm', onClick: () => renderImportWizard(wizardHost, pane, ctx) })],
+  }))];
 
-  if (panels.length) {
-    const pCard = el('div', 'card', null, null, { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' });
-    pCard.append(el('h3', 'section-title', 'Sandboxed Plugin UI Panels'));
-    for (const panel of panels) {
-      pCard.append(el('div', 'mono', `${panel.pluginId} / ${panel.title} (${panel.slot})`, null, TEXT_META));
-      pCard.append(el('iframe', '', null, { src: panel.panelUrl, sandbox: 'allow-scripts', title: panel.title }, { width: '100%', height: '220px', border: '1px solid var(--border-subtle)', borderRadius: '6px', background: 'var(--bg-surface)' }));
-    }
-    root.append(pCard);
-  }
+  const panelsCard = panels.length ? h('section', { className: 'mx-tool-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Sandboxed Plugin UI Panels'),
+    panels.map((panel) => [
+      h('div', { className: 'mx-meta-line' }, `${panel.pluginId} / ${panel.title} (${panel.slot})`),
+      h('iframe', { className: 'mx-plugin-frame', src: panel.panelUrl, sandbox: 'allow-scripts', title: panel.title }),
+    ]),
+  ) : null;
 
-  pane.replaceChildren(root);
+  pane.replaceChildren(h('div', { className: 'mx-tools-pane' }, bar, wizardHost, ...pluginNodes, panelsCard));
 }

@@ -1,0 +1,86 @@
+/* @fileoverview Matrix v3 Usage & Hardware Governor view styles. */
+
+.mx-usage-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s4);
+  padding: var(--mx-s5);
+  min-height: 0;
+}
+
+.mx-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mx-s4);
+}
+
+.mx-meter {
+  position: relative;
+  height: 6px;
+  background: var(--mx-line-subtle);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.mx-meter-fill {
+  height: 100%;
+  width: var(--mx-pct, 0%);
+  background: var(--mx-ok);
+  border-radius: 999px;
+}
+
+.mx-meter-fill[data-tone='warn'] {
+  background: var(--mx-warn);
+}
+
+.mx-meter-fill[data-tone='danger'] {
+  background: var(--mx-danger);
+}
+
+.mx-meter-ticks {
+  overflow: visible;
+}
+
+.mx-meter-tick-80,
+.mx-meter-tick-95 {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--mx-line-strong);
+}
+
+.mx-meter-tick-80 { left: 80%; }
+.mx-meter-tick-95 { left: 95%; }
+
+.mx-usage-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.mx-usage-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.mx-quota-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding: var(--mx-s4);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+}
+
+.mx-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+@media (max-width: 960px) {
+  .mx-usage-grid {
+    grid-template-columns: 1fr;
+  }
+}

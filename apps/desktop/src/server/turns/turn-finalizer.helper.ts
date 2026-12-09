@@ -168,6 +168,9 @@ export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: '
   const summary = hasRecordedUsage(p.usageAcc) ? computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, customCatalog }) : null;
   if (summary) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status, wasDeadEnd: true, latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry });
   const uPatch = summary ? { modelId: summary.resolvedModel, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens } : {};
+  if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) {
+    try { p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, aborted ? 'IDLE' : 'FAILED'); } catch { /* ignore if DB closing */ }
+  }
   if (aborted) { p.target.turnStore.updateTurnOutcome(p.turnId, { status, content: p.fullContent, reasoningText: p.fullReasoning, ...uPatch, completedAt }); p.emit('turn_aborted', { turnId: p.turnId, status, content: p.fullContent, reasoningText: p.fullReasoning, ...uPatch }); return; }
   const rawMsg = p.dlp.scrub(p.err instanceof Error ? p.err.message : String(p.err)).sanitizedText, fmt = formatApiError(rawMsg, { provider: p.target.provider, modelId: p.target.modelId });
   p.target.turnStore.updateTurnOutcome(p.turnId, { status, content: p.fullContent || fmt.summary, reasoningText: p.fullReasoning, ...uPatch, completedAt });

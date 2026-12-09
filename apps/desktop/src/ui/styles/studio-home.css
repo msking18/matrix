@@ -1,0 +1,156 @@
+/* @fileoverview Matrix v3 Automations Studio & Home (Launchpad) styles. */
+
+.mx-studio {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mx-studio-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s3);
+  padding: var(--mx-s3) var(--mx-s5);
+  border-bottom: 1px solid var(--mx-line);
+  flex-wrap: wrap;
+}
+
+.mx-studio-grid {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mx-studio-rail,
+.mx-studio-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding: var(--mx-s3);
+  background: var(--mx-panel);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.mx-studio-rail { border-right: 1px solid var(--mx-line); }
+.mx-studio-inspector { border-left: 1px solid var(--mx-line); }
+
+.mx-studio-rail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--mx-s2) var(--mx-s3);
+  border: 1px solid transparent;
+  border-radius: var(--mx-r-control);
+  background: transparent;
+  color: var(--mx-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mx-studio-rail-item:hover { background: var(--mx-sel); color: var(--mx-ink-1); }
+.mx-studio-rail-item[aria-current='page'] { background: var(--mx-sel); border-color: var(--mx-line); color: var(--mx-ink-1); }
+
+.mx-studio-canvas {
+  padding: var(--mx-s5);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.mx-studio-pipeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.mx-studio-node {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding: var(--mx-s3);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line);
+  border-left: 3px solid var(--mx-spine, var(--mx-line-strong));
+  border-radius: var(--mx-r-control);
+  cursor: pointer;
+}
+
+.mx-studio-node[data-selected='true'] {
+  background: var(--mx-sel);
+  border-color: var(--mx-line-control);
+}
+
+.mx-studio-edge {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.mx-studio-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s3);
+  padding: var(--mx-s5);
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mx-studio-run-out {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  max-width: 720px;
+  margin: var(--mx-s4) auto 0;
+  padding: var(--mx-s3);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+}
+
+.mx-studio-var-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mx-s1);
+}
+
+.mx-studio-var-chip {
+  padding: 2px var(--mx-s2);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  background: var(--mx-canvas);
+  color: var(--mx-ink-2);
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-caption);
+  cursor: pointer;
+}
+
+/* Home (Launchpad) */
+.mx-home-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s4);
+  padding: var(--mx-s5);
+  min-height: 0;
+}
+
+.mx-home-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s4);
+  flex-wrap: wrap;
+  padding: var(--mx-s4);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+}
+
+@media (max-width: 960px) {
+  .mx-studio-grid { grid-template-columns: 1fr; }
+}

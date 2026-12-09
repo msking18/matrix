@@ -40,8 +40,8 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
     assert.equal(evaluateConfidenceGate({ turnIndex: 1, confidencePct: 85, thresholdPct: 80, hasMultipleValidApproaches: false }).allowed, true);
     const sysOn = buildAgentMessages({ mode: 'project', prompt: 'Add auth' }, [], { confidenceGate: { enabled: true, thresholdPct: 95 } })[0]!.content;
     const sysOff = buildAgentMessages({ mode: 'project', prompt: 'Add auth' }, [], { confidenceGate: { enabled: false, thresholdPct: 95 } })[0]!.content;
-    assert.match(sysOn, /Step 0 Confidence Gate \(95%\)/);
-    assert.doesNotMatch(sysOff, /Step 0 Confidence Gate/);
+    assert.match(sysOn, /Clarify Before Editing:/);
+    assert.doesNotMatch(sysOff, /Clarify Before Editing:/);
 
     const root = mkdtempSync(join(tmpdir(), 'matrix-ag4-gate-'));
     const ws = join(root, 'ws'), globalDbPath = join(root, 'global.db');

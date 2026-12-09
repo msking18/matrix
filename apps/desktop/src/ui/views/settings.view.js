@@ -1,137 +1,154 @@
-/** @fileoverview Full-View Comprehensive Matrix Settings with Global Defaults & Project Overrides. */
+/** @fileoverview Merged Matrix Settings screen (Global Defaults + This Project overrides) with per-control autosave. */
+import { h } from '../components/dom.js';
+import { mxButton, mxSegmented } from '../components/mx-primitives.js';
+import { openMxConfirmDialog } from '../components/mx-overlays.js';
+import {
+  applyAppearanceSettings,
+  deepClone,
+  getNested,
+  renderWorkspacePolicyPane,
+  setNested,
+} from '../components/settings-autosave.helper.js';
 import { renderFinOpsTab, renderHarnessTab, renderModelsTab } from '../components/settings-tabs-core.js';
 import { renderAppearanceTab, renderDataArchiveTab, renderShortcutsTab } from '../components/settings-tabs-extra.js';
 import { renderApiTab } from '../components/settings-tab-api.js';
-import { mountWorkspaceSettingsView } from './workspace-settings.view.js';
+
+export { applyAppearanceSettings };
 
 const SECTIONS = [
-  ['models', 'Providers & Models'],
-  ['harness', 'Agent Harness & Safety'],
-  ['finops', 'Hardware & FinOps'],
-  ['appearance', 'Workspace & Appearance'],
-  ['workspace-policy', 'Workspace Permissions & Scope'],
-  ['api', 'API, Tokens & Webhooks'],
-  ['shortcuts', 'Keyboard Shortcuts'],
+  ['models', 'Models & Providers'],
+  ['harness', 'Agent & Safety'],
+  ['finops', 'Hardware & Budget'],
+  ['appearance', 'Appearance'],
+  ['workspace-policy', 'Project Permissions'],
+  ['api', 'API & Webhooks'],
+  ['shortcuts', 'Shortcuts'],
   ['archive', 'Data & Archive'],
 ];
 
-const el = (tag, cls, text, props, css) => {
-  const n = Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: String(text) } : {}, props || {});
-  if (css) Object.assign(n.style, css);
-  return n;
-};
-const deepClone = (obj) => JSON.parse(JSON.stringify(obj || {}));
-
-function setNested(obj, path, value) {
-  let cur = obj;
-  for (let i = 0; i < path.length - 1; i += 1) {
-    const k = path[i];
-    if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {};
-    cur = cur[k];
-  }
-  cur[path[path.length - 1]] = value;
-}
-
-/** Applies live appearance preferences (`fontSizePx`, `uiDensity`, `glassIntensity`) to `document.documentElement`. */
-export function applyAppearanceSettings(settings) {
-  if (!settings || typeof document === 'undefined') return;
-  const root = document.documentElement;
-  if (settings.fontSizePx) root.style.fontSize = `${settings.fontSizePx}px`;
-  root.dataset.density = settings.uiDensity || 'cozy';
-  root.dataset.glass = settings.glassIntensity || 'high';
-}
-
-/** Mounts the Full-View Settings screen (`Ctrl+,`) into `container`. */
-export async function mountSettingsView(container, ctx) {
-  let activeTab = ctx?.state?.settingsTab || 'models';
-  let scope = 'global';
+/** Mounts the merged Settings screen (`Ctrl+,`) into `container`. */
+export async function mountSettingsView(container, ctx, opts = {}) {
+  const hasWs = Boolean(ctx?.state?.workspaceDir);
+  let activeTab = opts.initialTab || ctx?.state?.settingsTab || 'models';
+  let scope = (opts.initialScope || ctx?.state?.settingsScope || 'global') === 'project' && hasWs ? 'project' : 'global';
   let snap = { global: {}, projectOverrides: {}, effective: {} };
   let draft = {};
-  let dirtyPatch = {};
+  let pendingPatch = {};
   let vaultKeys = [];
   let availableModels = [];
+  let saveTimer = null;
+  const wsState = { wsTab: 'permissions', wsDraft: null, wsSubdirs: [], wsCatalog: null };
 
-  const root = el('div', 'view-stack settings-view');
-  const header = el('div', 'view-header');
-  const leftHead = el('div');
-  const titleRow = el('div', 'topbar-left', null, null, { gap: '8px' });
-  titleRow.append(el('h2', 'view-title', 'Matrix Settings & Preferences'), el('span', 'badge badge-gold mono', 'CTRL+,'));
-  leftHead.append(titleRow, el('div', 'muted', 'Global user preferences persisted in SQLite with optional per-project overrides.', null, { fontSize: '11.5px' }));
+  const root = h('div', { className: 'mx-settings-view' });
+  const saveNote = h('span', { className: 'mx-autosave-note', dataset: { state: 'idle' } }, 'Saved');
+  const setSaveNote = (text, state) => {
+    saveNote.textContent = text;
+    if (!saveNote.dataset) saveNote.dataset = {};
+    saveNote.dataset.state = state;
+  };
 
-  const rightHead = el('div', 'topbar-right', null, null, { flexWrap: 'wrap' });
-  const scopeBar = el('div', 'subtab-bar');
-  const hasWs = Boolean(ctx?.state?.workspaceDir);
-  const globBtn = el('button', 'subtab-btn is-active', 'Global Defaults', { type: 'button' });
-  const projBtn = el('button', 'subtab-btn', hasWs ? `Project Override (${ctx?.state?.workspaceName || 'workspace'})` : 'Project Override (No Project)', { type: 'button', disabled: !hasWs, title: hasWs ? '' : 'Open a project workspace to configure per-project overrides' });
-  scopeBar.append(globBtn, projBtn);
+  const resetOvBtn = mxButton({
+    label: 'Reset project overrides',
+    size: 'sm',
+    onClick: () => {
+      openMxConfirmDialog({
+        title: 'Reset project overrides',
+        message: 'Clear all per-project setting overrides and revert to Global defaults?',
+        confirmLabel: 'Reset overrides',
+        destructive: true,
+        onConfirm: async () => {
+          snap = await ctx.invokeIpc('settings:resetProjectOverrides');
+          if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
+          applyAppearanceSettings(snap.effective);
+          syncDraftFromSnap();
+          setSaveNote('Saved', 'saved');
+          ctx?.showToast?.('Project overrides reset to Global defaults');
+          await renderTab();
+        },
+      });
+    },
+  });
 
-  const resetOvBtn = el('button', 'btn btn-sm', 'Reset Project Overrides', { type: 'button' }, { display: 'none' });
-  const saveBtn = el('button', 'btn btn-sm btn-primary', 'Save Changes', { type: 'button', disabled: true });
-  rightHead.append(scopeBar, resetOvBtn, saveBtn);
-  header.append(leftHead, rightHead);
+  const resetWsBtn = mxButton({
+    label: 'Reset project permissions',
+    size: 'sm',
+    onClick: () => {
+      openMxConfirmDialog({
+        title: 'Reset project permissions',
+        message: 'Revert workspace permissions, folders, and rule overrides to defaults?',
+        confirmLabel: 'Reset permissions',
+        destructive: true,
+        onConfirm: async () => {
+          const wsRes = await ctx.invokeIpc('workspace:resetSettings');
+          wsState.wsDraft = deepClone(wsRes?.settings || {});
+          if (ctx?.state) ctx.state.customizations = null;
+          await ctx?.loadWorkspaceContext?.();
+          setSaveNote('Saved', 'saved');
+          ctx?.showToast?.('Workspace permissions reset to defaults');
+          await renderTab();
+        },
+      });
+    },
+  });
 
-  const shell = el('div', 'settings-layout');
-  const nav = el('nav', 'settings-nav card', null, { 'aria-label': 'Settings sections' });
-  const pane = el('div', 'settings-pane view-stack');
-  shell.append(nav, pane);
-  root.append(header, shell);
+  const scopeCtrl = mxSegmented({
+    ariaLabel: 'Settings scope',
+    value: scope,
+    items: [
+      ['global', 'Global defaults'],
+      ['project', hasWs ? `This project (${ctx?.state?.workspaceName || 'workspace'})` : 'This project (no project)'],
+    ],
+    onChange: (next) => {
+      if (next === 'project' && !ctx?.state?.workspaceDir) {
+        scopeCtrl.querySelectorAll('button').forEach((b, idx) => b.setAttribute('aria-pressed', String(idx === 0)));
+        return;
+      }
+      scope = next;
+      if (ctx?.state) ctx.state.settingsScope = scope;
+      syncDraftFromSnap();
+      void renderTab();
+    },
+  });
+  if (!hasWs) {
+    const projBtn = scopeCtrl.querySelectorAll('button')[1];
+    if (projBtn) { projBtn.disabled = true; projBtn.title = 'Open a project workspace to configure per-project overrides'; }
+  }
+
+  const header = h('div', { className: 'mx-settings-header' },
+    h('div', { className: 'mx-settings-head-left' },
+      h('h1', { className: 'mx-title' }, 'Settings'),
+      h('div', { className: 'mx-small' }, 'Global user defaults and per-project overrides save automatically as you edit.'),
+    ),
+    h('div', { className: 'mx-settings-head-right' }, saveNote, scopeCtrl, resetOvBtn, resetWsBtn),
+  );
+
+  const nav = h('nav', { className: 'mx-settings-nav', 'aria-label': 'Settings sections' });
+  const pane = h('div', { className: 'mx-settings-pane' });
+  root.append(header, h('div', { className: 'mx-settings-shell' }, nav, pane));
   container.replaceChildren(root);
 
   const navBtns = new Map();
-  const syncButtons = () => {
+  const syncControls = () => {
     const isWsPolicy = activeTab === 'workspace-policy';
-    globBtn.classList.toggle('is-active', scope === 'global');
-    projBtn.classList.toggle('is-active', scope === 'project');
-    rightHead.style.display = isWsPolicy ? 'none' : '';
-    resetOvBtn.style.display = scope === 'project' ? '' : 'none';
-    saveBtn.disabled = Object.keys(dirtyPatch).length === 0;
-    for (const [id, b] of navBtns) b.classList.toggle('is-active', id === activeTab);
-  };
-
-  const setField = (path, val) => {
-    setNested(draft, path, val);
-    setNested(dirtyPatch, path, val);
-    syncButtons();
-  };
-
-  const renderTab = async () => {
-    syncButtons();
-    if (ctx?.state) ctx.state.settingsTab = activeTab;
-    if (activeTab === 'models') renderModelsTab(pane, draft, setField, ctx, vaultKeys, availableModels);
-    else if (activeTab === 'harness') renderHarnessTab(pane, draft, setField);
-    else if (activeTab === 'finops') renderFinOpsTab(pane, draft, setField);
-    else if (activeTab === 'appearance') renderAppearanceTab(pane, draft, setField, ctx);
-    else if (activeTab === 'workspace-policy') await mountWorkspaceSettingsView(pane, ctx, { embedded: true });
-    else if (activeTab === 'api') await renderApiTab(pane, draft, setField, ctx);
-    else if (activeTab === 'shortcuts') renderShortcutsTab(pane, draft, setField);
-    else await renderDataArchiveTab(pane, draft, ctx, handleImport, () => renderTab());
+    scopeCtrl.hidden = isWsPolicy;
+    resetOvBtn.hidden = isWsPolicy || scope !== 'project';
+    resetWsBtn.hidden = !isWsPolicy || !hasWs;
+    for (const [id, b] of navBtns) {
+      if (id === activeTab) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    }
   };
 
   const syncDraftFromSnap = () => {
     draft = deepClone(scope === 'global' ? snap.global : snap.effective);
-    dirtyPatch = {};
+    pendingPatch = {};
   };
 
-  const loadAll = async () => {
-    const [effRes, keysRes, modelsRes] = await Promise.allSettled([
-      ctx.invokeIpc('settings:getEffective'),
-      ctx.invokeIpc('vault:listMaskedKeys'),
-      ctx.invokeIpc('vault:listAvailableModels'),
-    ]);
-    if (effRes.status === 'fulfilled' && effRes.value) {
-      snap = effRes.value;
-      if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
-      applyAppearanceSettings(snap.effective);
-    }
-    vaultKeys = keysRes.status === 'fulfilled' && Array.isArray(keysRes.value) ? keysRes.value : [];
-    availableModels = modelsRes.status === 'fulfilled' && Array.isArray(modelsRes.value?.models) ? modelsRes.value.models : [];
-    syncDraftFromSnap();
-    await renderTab();
-  };
-
-  const saveChanges = async (patchOverride) => {
-    const payload = patchOverride ?? (scope === 'global' ? draft : dirtyPatch);
-    saveBtn.disabled = true;
+  const flushSave = async () => {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    const payload = scope === 'global' ? draft : pendingPatch;
+    if (scope === 'project' && Object.keys(payload).length === 0) return;
+    setSaveNote('Saving...', 'saving');
     try {
       const ch = scope === 'global' ? 'settings:updateGlobal' : 'settings:updateProjectOverrides';
       snap = await ctx.invokeIpc(ch, payload);
@@ -139,39 +156,102 @@ export async function mountSettingsView(container, ctx) {
       applyAppearanceSettings(snap.effective);
       ctx?.syncTelemetryInterval?.();
       syncDraftFromSnap();
-      ctx?.showToast?.(scope === 'global' ? 'Global settings saved' : 'Project overrides saved');
-      await renderTab();
+      setSaveNote('Saved', 'saved');
     } catch (err) {
+      setSaveNote('Save failed', 'error');
       ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
-      syncButtons();
+    }
+  };
+
+  const setField = (path, val, { debounce = false } = {}) => {
+    setNested(draft, path, val);
+    setNested(pendingPatch, path, val);
+    setSaveNote('Saving...', 'saving');
+    if (saveTimer) clearTimeout(saveTimer);
+    if (debounce) saveTimer = setTimeout(() => { void flushSave(); }, 350);
+    else void flushSave();
+  };
+
+  const fieldCtx = {
+    getScope: () => scope,
+    isOverridden: (path) => scope === 'project' && getNested(snap.projectOverrides, path) !== undefined,
+    resetField: async (path) => {
+      if (scope !== 'project') return;
+      const patch = {};
+      setNested(patch, path, null);
+      setSaveNote('Saving...', 'saving');
+      try {
+        snap = await ctx.invokeIpc('settings:updateProjectOverrides', patch);
+        if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
+        applyAppearanceSettings(snap.effective);
+        syncDraftFromSnap();
+        setSaveNote('Saved', 'saved');
+        await renderTab();
+      } catch (err) {
+        setSaveNote('Save failed', 'error');
+        ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+      }
+    },
+  };
+
+  const flushWorkspaceSave = async () => {
+    if (!wsState.wsDraft) return;
+    setSaveNote('Saving...', 'saving');
+    try {
+      const wsRes = await ctx.invokeIpc('workspace:updateSettings', wsState.wsDraft);
+      wsState.wsDraft = deepClone(wsRes?.settings || wsState.wsDraft);
+      if (ctx?.state) ctx.state.customizations = null;
+      await ctx?.loadWorkspaceContext?.();
+      setSaveNote('Saved', 'saved');
+    } catch (err) {
+      setSaveNote('Save failed', 'error');
+      ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
     }
   };
 
   const handleImport = async (parsed) => {
     if (!parsed || typeof parsed !== 'object') throw new Error('Invalid settings JSON object.');
-    await saveChanges(parsed);
+    const ch = scope === 'global' ? 'settings:updateGlobal' : 'settings:updateProjectOverrides';
+    snap = await ctx.invokeIpc(ch, parsed);
+    if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
+    applyAppearanceSettings(snap.effective);
+    syncDraftFromSnap();
+    setSaveNote('Saved', 'saved');
+    ctx?.showToast?.('Settings imported');
+    await renderTab();
+  };
+
+  const renderTab = async () => {
+    syncControls();
+    if (ctx?.state) { ctx.state.settingsTab = activeTab; ctx.state.settingsScope = scope; }
+    if (activeTab === 'models') renderModelsTab(pane, draft, setField, ctx, vaultKeys, availableModels, fieldCtx);
+    else if (activeTab === 'harness') renderHarnessTab(pane, draft, setField, fieldCtx);
+    else if (activeTab === 'finops') renderFinOpsTab(pane, draft, setField, fieldCtx);
+    else if (activeTab === 'appearance') renderAppearanceTab(pane, draft, setField, ctx, fieldCtx);
+    else if (activeTab === 'workspace-policy') await renderWorkspacePolicyPane({ pane, ctx, state: wsState, effectiveSettings: snap.effective, onSave: () => { void flushWorkspaceSave(); } });
+    else if (activeTab === 'api') await renderApiTab(pane, draft, setField, ctx);
+    else if (activeTab === 'shortcuts') renderShortcutsTab(pane, draft, setField, fieldCtx);
+    else await renderDataArchiveTab(pane, draft, ctx, handleImport, () => renderTab());
   };
 
   for (const [id, label] of SECTIONS) {
-    const b = el('button', `settings-nav-btn${id === activeTab ? ' is-active' : ''}`, label, { type: 'button' });
-    b.addEventListener('click', () => { activeTab = id; void renderTab(); });
-    navBtns.set(id, b); nav.append(b);
+    const b = h('button', { className: 'mx-settings-nav-btn', type: 'button', textContent: label, onClick: () => { activeTab = id; void renderTab(); } });
+    navBtns.set(id, b);
+    nav.append(b);
   }
-  globBtn.addEventListener('click', () => { scope = 'global'; syncDraftFromSnap(); void renderTab(); });
-  projBtn.addEventListener('click', () => { if (!ctx?.state?.workspaceDir) return; scope = 'project'; syncDraftFromSnap(); void renderTab(); });
-  saveBtn.addEventListener('click', () => { void saveChanges(); });
-  resetOvBtn.addEventListener('click', async () => {
-    resetOvBtn.disabled = true;
-    try {
-      snap = await ctx.invokeIpc('settings:resetProjectOverrides');
-      if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
-      applyAppearanceSettings(snap.effective);
-      syncDraftFromSnap();
-      ctx?.showToast?.('Project overrides reset to Global defaults');
-      await renderTab();
-    } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-    finally { resetOvBtn.disabled = false; }
-  });
 
-  await loadAll();
+  const [effRes, keysRes, modelsRes] = await Promise.allSettled([
+    ctx.invokeIpc('settings:getEffective'),
+    ctx.invokeIpc('vault:listMaskedKeys'),
+    ctx.invokeIpc('vault:listAvailableModels'),
+  ]);
+  if (effRes.status === 'fulfilled' && effRes.value) {
+    snap = effRes.value;
+    if (ctx?.state) { ctx.state.settings = snap.effective; ctx.state.orchestration = snap.effective?.orchestration || null; }
+    applyAppearanceSettings(snap.effective);
+  }
+  vaultKeys = keysRes.status === 'fulfilled' && Array.isArray(keysRes.value) ? keysRes.value : [];
+  availableModels = modelsRes.status === 'fulfilled' && Array.isArray(modelsRes.value?.models) ? modelsRes.value.models : [];
+  syncDraftFromSnap();
+  await renderTab();
 }

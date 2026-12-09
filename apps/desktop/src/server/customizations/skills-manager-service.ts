@@ -48,7 +48,7 @@ export class SkillsManagerService {
     this.workspaceDir = workspaceDir?.trim() ? resolve(workspaceDir) : '';
     this.homeDir = resolve(options?.homeDir?.trim() || homedir());
     this.skillsGlobalDir = resolve(
-      options?.skillsGlobalDir?.trim() || process.env.MATRIX_SKILLS_GLOBAL_DIR?.trim() || join(this.homeDir, '.gemini', 'config', 'skills'),
+      options?.skillsGlobalDir?.trim() || process.env.MATRIX_SKILLS_GLOBAL_DIR?.trim() || join(this.homeDir, '.matrix', 'skills'),
     );
   }
 
@@ -110,8 +110,9 @@ export class SkillsManagerService {
     const roots: Array<{ root: string; source: ScannedSkillItem['source']; editable: boolean }> = [
       ...(this.workspaceDir ? [{ root: join(this.workspaceDir, '.matrix', 'skills'), source: 'workspace' as const, editable: true }] : []),
       { root: this.skillsGlobalDir, source: 'global', editable: true },
+      { root: join(this.homeDir, '.gemini', 'config', 'skills'), source: 'global', editable: false },
       { root: join(this.homeDir, '.gemini', 'config', 'plugins'), source: 'plugin', editable: false },
-      { root: join(this.homeDir, '.gemini', 'antigravity', 'builtin', 'skills'), source: 'builtin', editable: false },
+      { root: join(this.homeDir, '.matrix', 'builtin-skills'), source: 'builtin', editable: false },
     ];
     const realTarget = safeRealpath(resolved);
     const matched = roots.find((r) => isWithinRoot(r.root, resolved) && isWithinRoot(safeRealpath(r.root), realTarget));

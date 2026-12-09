@@ -150,7 +150,7 @@ describe('7-Component Agenda Fixes', () => {
       const storePath = join(dir, 'tasks.json');
       const btm = new BackgroundTaskManager();
       btm.setStorePath(storePath);
-      const res = await btm.runShellCommand({ command: 'node -e "console.log(42)"', cwd: dir, nodeId: 'n1' });
+      const res = await btm.runShellCommand({ command: 'node -e "console.log(42)"', cwd: dir, nodeId: 'n1', bypassSandbox: true });
       assert.equal(res.ok, true);
       assert.match(res.stdout, /42/);
       assert.equal(btm.list().length, 1);

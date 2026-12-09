@@ -1,0 +1,48 @@
+/* theme-dusk.css: Dusk (mid-tone). Neutral mid-tone grey. Neither dark nor light; for bright rooms without full light mode.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root. */
+:root[data-theme="dusk"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #363A41;
+  --mx-panel:   #3D424A;
+  --mx-raised:  #454A53;
+  --mx-overlay: #4D535D;
+  --mx-line-subtle: #4A4F58;
+  --mx-line:        #5A606B;
+  --mx-line-strong: #7A818D;
+  --mx-line-control: #979EAB;
+
+  --mx-ink-1: #F4F4F2;
+  --mx-ink-2: #D0D3D8;
+  --mx-ink-3: #BABFC7;
+  --mx-ink-inverse: #24272C;
+
+  --mx-sel: rgb(255 255 255 / 0.08);
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #E39A72;
+  --mx-prov-gemini:     #82ABFF;
+  --mx-prov-openai:     #55C9C1;
+  --mx-prov-open:       #B79DF7;
+  --mx-prov-local:      #D9D3B8;
+
+  --mx-ok:     #9AD27A;
+  --mx-warn:   #EFC15E;
+  --mx-danger: #FF8D97;
+  --mx-tint-warn:   rgb(239 193 94 / 0.16);
+  --mx-tint-danger: rgb(255 141 151 / 0.16);
+
+  /* Muted DAG group border palette */
+  --mx-grp-1: #8295B0;
+  --mx-grp-2: #7CA28E;
+  --mx-grp-3: #AE9D75;
+  --mx-grp-4: #9A87B2;
+  --mx-grp-5: #749DA7;
+  --mx-grp-6: #B28888;
+
+  --mx-scrim: rgb(0 0 0 / 0.50);
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}

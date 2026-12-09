@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGitignoreMatcher, IMMUTABLE_IGNORED_DIRS } from '../../../../../packages/sandbox/src/index.ts';
+import { createCleanProcessEnv, maskDotEnvContent } from '../../../../../packages/security-vault/src/index.ts';
 import { resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
 import { formatBoundedReadFile } from './tool-output-budget.helper.ts';
@@ -97,9 +98,17 @@ function walkGitignored(opts: {
 export function runReadFile(p: ScopedToolParams): { output: string } {
   const relRead = p.mode === 'impromptu' ? normImpromptuRel(p.wsDir, String(p.args.filePath ?? p.args.path ?? ''), false) : String(p.args.filePath ?? p.args.path ?? '');
   const resolved = resolveScopedReadPath(p.wsDir, relRead, p.folders);
+  const base = basename(resolved.abs).toLowerCase();
+  if (/\.(pem|key|p12|pfx)$/i.test(base)) {
+    throw new Error(`Access denied for protected key file: ${resolved.rel}`);
+  }
   const buf = readFileSync(resolved.abs);
   if (buf.includes(0)) return { output: `[Binary file: ${resolved.rel} (${buf.length} bytes)]` };
-  const lines = buf.toString('utf8').split(/\r?\n/);
+  let rawText = buf.toString('utf8');
+  if ((base === '.env' || base.startsWith('.env.')) && !/^\.env\.(example|sample|template)$/i.test(base)) {
+    rawText = maskDotEnvContent(rawText);
+  }
+  const lines = rawText.split(/\r?\n/);
   const start = Math.max(1, Number(p.args.startLine ?? 1) || 1), end = Math.min(lines.length, Number(p.args.endLine ?? start + 249) || lines.length);
   const body = formatBoundedReadFile(lines, start, end);
   const suffix = end < lines.length && !body.includes('pass startLine=') ? `\n…[Showing lines ${start}-${end} of ${lines.length}; pass startLine=${end + 1} to continue]` : '';
@@ -135,7 +144,7 @@ export function runSearchFiles(p: ScopedToolParams): { output: string } {
     if (fileGlob) rgArgs.push('-g', fileGlob);
     if (ctxLines > 0) rgArgs.push('-C', String(ctxLines));
     rgArgs.push('--', query, '.');
-    const rg = spawnSync('rg', rgArgs, { cwd: resolved.abs, timeout: 8000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8', windowsHide: true });
+    const rg = spawnSync('rg', rgArgs, { cwd: resolved.abs, env: createCleanProcessEnv(process.env), timeout: 8000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8', windowsHide: true });
     if (!rg.error && (rg.status === 0 || rg.status === 1)) {
       if (rg.status === 1 || !rg.stdout.trim()) return { output: '(no matches)' };
       const prefix = resolved.rel && resolved.rel !== '.' ? `${resolved.rel}/` : '', out: string[] = [];

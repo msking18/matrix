@@ -1,0 +1,96 @@
+/* forms.css: Matrix v3 inputs, selects, textareas, custom switches, checkboxes, and form grids. */
+.mx-field { display: flex; flex-direction: column; gap: var(--mx-s1); min-width: 0; }
+.mx-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--mx-s3) var(--mx-s4);
+}
+
+.mx-input, .mx-select, .mx-textarea {
+  width: 100%;
+  background: var(--mx-raised);
+  color: var(--mx-ink-1);
+  border: 1px solid var(--mx-line-control);
+  border-radius: var(--mx-r-control);
+  font-size: var(--mx-fs-body);
+  padding: 0 var(--mx-s3);
+}
+.mx-input, .mx-select { height: 32px; }
+.mx-view-head-right .mx-input,
+.mx-view-head-right .mx-select,
+.mx-tool-actions .mx-input,
+.mx-tool-actions .mx-select,
+.mx-tool-meta .mx-select,
+.harness-composer-ctrl .mx-select {
+  width: auto;
+}
+.mx-textarea { min-height: 76px; padding: var(--mx-s2) var(--mx-s3); resize: vertical; line-height: var(--mx-lh-body); }
+.mx-input::placeholder, .mx-textarea::placeholder { color: var(--mx-ink-3); }
+
+/* Custom switch for immediate settings */
+.mx-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s3);
+  min-height: var(--mx-row);
+  cursor: pointer;
+}
+.mx-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--mx-line-control);
+  background: var(--mx-raised);
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: background var(--mx-dur-quick) var(--mx-ease), border-color var(--mx-dur-quick) var(--mx-ease);
+}
+.mx-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--mx-ink-2);
+  transition: transform var(--mx-dur-quick) var(--mx-ease), background var(--mx-dur-quick) var(--mx-ease);
+}
+.mx-switch[aria-checked="true"] { background: var(--mx-ink-1); border-color: var(--mx-ink-1); }
+.mx-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--mx-ink-inverse); }
+
+/* Custom checkbox for form fields */
+.mx-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--mx-ink-1);
+}
+.mx-checkbox {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--mx-r-data);
+  border: 1px solid var(--mx-line-control);
+  background: var(--mx-raised);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.mx-checkbox:checked { background: var(--mx-ink-1); border-color: var(--mx-ink-1); }
+.mx-checkbox:checked::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--mx-ink-inverse);
+  border-bottom: 2px solid var(--mx-ink-inverse);
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+.mx-autosave-note { font-size: var(--mx-fs-small); color: var(--mx-ink-3); }

@@ -1,0 +1,42 @@
+/* theme-contrast.css: Contrast (dark, high contrast). Near-black with strong borders; meets WCAG AAA for text.
+   For accessibility, glare, projectors and screen reviews. Replaces the earlier Umber proposal.
+   A theme sets colour, shadow and radius tokens ONLY. No selectors other than the theme root.
+   Contrast (WCAG): ink-1 20.4:1, ink-2 15.0:1, ink-3 9.9:1 (worst of canvas/panel/raised),
+   control border 5.3:1 (worst of panel/raised), provider hues >= 8.3:1 on panel. */
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #050505;
+  --mx-panel:   #0D0D0D;
+  --mx-raised:  #171717;
+  --mx-overlay: #202020;
+  --mx-line-subtle: #2E2E2E;
+  --mx-line:        #6B6B6B;
+  --mx-line-strong: #9A9A9A;
+  --mx-line-control: #8C8C8C;  /* borders of inputs and buttons: >= 3:1 */
+
+  --mx-ink-1: #FFFFFF;
+  --mx-ink-2: #E2E2E2;
+  --mx-ink-3: #C0C0C0;
+  --mx-ink-inverse: #000000;
+
+  --mx-sel: rgb(255 255 255 / 0.14);   /* selected row / active nav item background */
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #FF9B6B;
+  --mx-prov-gemini:     #7EA8FF;
+  --mx-prov-openai:     #4DD6CC;
+  --mx-prov-openrouter: #BFA6FF;
+  --mx-prov-local:      #E6DFC0;
+
+  --mx-ok:     #7EE081;
+  --mx-warn:   #FFCB47;
+  --mx-danger: #FF7A85;
+  --mx-tint-warn:   rgb(255 203 71 / 0.16);
+  --mx-tint-danger: rgb(255 122 133 / 0.16);
+
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.7), 0 0 0 1px var(--mx-line-strong);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matrix Identity Explorations (5 Variants)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #14161A; color: #ECEAE5; font: 13px/1.5 system-ui, -apple-system, sans-serif; padding: 24px 28px 40px; }
+  h1 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+  .sub { color: #979CA5; font-size: 12px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 18px; max-width: 1180px; }
+  .card { background: #1A1C20; border: 1px solid #2C3037; border-radius: 12px; padding: 16px 20px; display: grid; grid-template-columns: 290px 1fr; gap: 20px; align-items: center; }
+  .meta h2 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .meta p { font-size: 12px; color: #B1B5BC; line-height: 1.5; }
+  .tag { display: inline-block; font-size: 11px; color: #979CA5; border: 1px solid #3A3F48; border-radius: 4px; padding: 1px 6px; margin-bottom: 6px; }
+  .samples { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .box { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .lbl { font-size: 11px; color: #979CA5; }
+  .strip { display: flex; align-items: center; gap: 14px; background: #212429; border: 1px solid #2C3037; border-radius: 10px; padding: 14px 16px; }
+  .strip-lt { display: flex; align-items: center; gap: 12px; background: #F6EFEC; color: #2A2226; border-radius: 10px; padding: 14px 16px; }
+</style>
+</head>
+<body>
+<h1>Matrix Identity Explorations — 5 Variants</h1>
+<p class="sub">Five-author palette (Anthropic, Gemini, OpenAI, Open-Weights/Cloud, Local) bound by a neutral Matrix hub. Rendered in Graphite (dark), Sakura Mochi (light), and 48/32/24/16px cuts.</p>
+
+<div class="grid" id="grid"></div>
+
+<script>
+const DK = {
+  bg: '#1A1C20', brd: '#3A3F48', ink: '#ECEAE5', muted: '#565C67',
+  p: ['#D08A62', '#6C9BFF', '#45B7B0', '#A68BEF', '#C8C2A8'],
+};
+const LT = {
+  bg: '#F6EFEC', brd: '#DACBC6', ink: '#2A2226', muted: '#B09E99',
+  p: ['#B4592F', '#2F66D9', '#0E7F78', '#7650D1', '#7C7348'],
+};
+
+const tile = (c, inner, size, isMono = false) => `
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="${size}" height="${size}">
+    <rect x="2" y="2" width="124" height="124" rx="28" fill="${c.bg}"/>
+    <rect x="2.5" y="2.5" width="123" height="123" rx="27.5" fill="none" stroke="${c.brd}"/>
+    ${inner(c, isMono)}
+  </svg>`;
+
+const sym = (c, inner, size) => `
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="14 14 100 100" width="${size}" height="${size}">
+    ${inner(c, true)}
+  </svg>`;
+
+// V1: Weighted One Ring (thinner 6px outer ring arcs, bold 9.5px M, 5th crown node at top)
+const v1 = (c, small) => {
+  const [a, g, o, v, l] = small ? [c.ink, c.ink, c.ink, c.ink, c.ink] : c.p;
+  if (small) {
+    return `
+      <polyline points="32,94 32,36 64,68 96,36 96,94" fill="none" stroke="${c.ink}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="32" cy="36" r="9.5" fill="${a}"/><circle cx="96" cy="36" r="9.5" fill="${g}"/>
+      <circle cx="96" cy="94" r="9.5" fill="${o}"/><circle cx="32" cy="94" r="9.5" fill="${l}"/>
+      <circle cx="64" cy="24" r="8" fill="${v}"/><circle cx="64" cy="68" r="11" fill="${c.ink}"/>`;
+  }
+  return `
+    <g fill="none" stroke="${c.ink}" stroke-width="6" stroke-linecap="round">
+      <path d="M41.5,27.5 A42,42 0 0 1 54,22.2"/><path d="M74,22.2 A42,42 0 0 1 86.5,27.5"/>
+      <path d="M86.5,100.5 A42,42 0 0 1 41.5,100.5"/>
+      <line x1="96" y1="47.5" x2="96" y2="82.5"/><line x1="32" y1="82.5" x2="32" y2="47.5"/>
+    </g>
+    <g fill="none" stroke="${c.ink}" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="32" y1="94" x2="32" y2="36"/><line x1="96" y1="36" x2="96" y2="94"/>
+      <line x1="32" y1="36" x2="64" y2="68"/><line x1="96" y1="36" x2="64" y2="68"/>
+    </g>
+    <circle cx="32" cy="36" r="8.5" fill="${a}"/><circle cx="96" cy="36" r="8.5" fill="${g}"/>
+    <circle cx="96" cy="94" r="8.5" fill="${o}"/><circle cx="32" cy="94" r="8.5" fill="${l}"/>
+    <circle cx="64" cy="21" r="7.5" fill="${v}"/><circle cx="64" cy="68" r="11" fill="${c.ink}"/>`;
+};
+
+// V2: The Forged Band (continuous unbroken ring with 5 bezel-set nodes + sharp M bridge)
+const v2 = (c, small) => {
+  const [a, g, o, v, l] = small ? [c.ink, c.ink, c.ink, c.ink, c.ink] : c.p;
+  const pts = [[64,22],[103,50],[88,97],[40,97],[25,50]];
+  const cols = [v, g, o, l, a];
+  return `
+    ${small ? '' : `<circle cx="64" cy="64" r="42" fill="none" stroke="${c.muted}" stroke-width="6.5"/>`}
+    <polyline points="38,94 38,40 64,66 90,40 90,94" fill="none" stroke="${c.ink}" stroke-width="${small ? 10 : 8.5}" stroke-linecap="round" stroke-linejoin="round"/>
+    ${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${small ? 8 : 8.5}" fill="${c.bg}"/><circle cx="${x}" cy="${y}" r="${small ? 6.5 : 6.5}" fill="${cols[i]}"/>`).join('')}
+    <circle cx="64" cy="66" r="10.5" fill="${c.ink}"/>`;
+};
+
+// V3: Instrument Astrolabe (precision dual-ring dial + radial spokes + central M reticle)
+const v3 = (c, small) => {
+  const cols = small ? [c.ink, c.ink, c.ink, c.ink, c.ink] : c.p;
+  const angs = [-90, -18, 54, 126, 198];
+  const pips = angs.map((deg, i) => {
+    const r = (deg * Math.PI) / 180;
+    const x = (64 + 44 * Math.cos(r)).toFixed(1), y = (64 + 44 * Math.sin(r)).toFixed(1);
+    const ix = (64 + 34 * Math.cos(r)).toFixed(1), iy = (64 + 34 * Math.sin(r)).toFixed(1);
+    return `${small ? '' : `<line x1="${ix}" y1="${iy}" x2="${x}" y2="${y}" stroke="${c.muted}" stroke-width="3"/>`}<circle cx="${x}" cy="${y}" r="${small ? 7.5 : 6.5}" fill="${cols[i]}"/>`;
+  }).join('');
+  return `
+    <circle cx="64" cy="64" r="44" fill="none" stroke="${c.muted}" stroke-width="${small ? 6 : 2.5}"/>
+    ${small ? '' : `<circle cx="64" cy="64" r="32" fill="none" stroke="${c.ink}" stroke-width="4.5" stroke-dasharray="16 8"/>`}
+    <polyline points="42,84 42,46 64,66 86,46 86,84" fill="none" stroke="${c.ink}" stroke-width="${small ? 10 : 8}" stroke-linecap="round" stroke-linejoin="round"/>
+    ${pips}
+    <circle cx="64" cy="66" r="9" fill="${c.ink}"/>`;
+};
+
+// V4: Pentagonal Convergence (72-deg broken ring + 5 inward vectors forming M-crown)
+const v4 = (c, small) => {
+  const cols = small ? [c.ink, c.ink, c.ink, c.ink, c.ink] : c.p;
+  const pts = [0, 1, 2, 3, 4].map((i) => {
+    const r = ((-90 + i * 72) * Math.PI) / 180;
+    return [64 + 42 * Math.cos(r), 66 + 42 * Math.sin(r)];
+  });
+  const segs = small ? '' : pts.map(([x1, y1], i) => {
+    const [x2, y2] = pts[(i + 1) % 5];
+    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${c.muted}" stroke-width="3.5" stroke-dasharray="6 5"/>`;
+  }).join('');
+  return `
+    ${segs}
+    <polyline points="${pts[3][0].toFixed(1)},${pts[3][1].toFixed(1)} ${pts[4][0].toFixed(1)},${pts[4][1].toFixed(1)} 64,66 ${pts[1][0].toFixed(1)},${pts[1][1].toFixed(1)} ${pts[2][0].toFixed(1)},${pts[2][1].toFixed(1)}" fill="none" stroke="${c.ink}" stroke-width="${small ? 10 : 8.5}" stroke-linecap="round" stroke-linejoin="round"/>
+    ${small ? '' : `<line x1="${pts[0][0].toFixed(1)}" y1="${pts[0][1].toFixed(1)}" x2="64" y2="66" stroke="${c.ink}" stroke-width="5" stroke-linecap="round"/>`}
+    ${pts.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="${cols[i]}"/>`).join('')}
+    <circle cx="64" cy="66" r="10.5" fill="${c.ink}"/>`;
+};
+
+// V5: The Binding Loom (Completely Different Take — Zero Circles: 5 vertical provenance spines in M cadence bound by one neutral horizontal clasp)
+const v5 = (c, small) => {
+  const cols = small ? [c.ink, c.ink, c.ink, c.ink, c.ink] : c.p;
+  const bars = [
+    [26, 26, 76], // left tall
+    [45, 36, 56], // inner left step
+    [64, 48, 36], // center dip (M valley)
+    [83, 36, 56], // inner right step
+    [102, 26, 76], // right tall
+  ];
+  return `
+    ${bars.map(([x, y, h], i) => `<rect x="${x - 5.5}" y="${y}" width="11" height="${h}" rx="5.5" fill="${cols[i]}"/>`).join('')}
+    <rect x="18" y="57" width="92" height="14" rx="7" fill="${c.bg}"/>
+    <rect x="20" y="59" width="88" height="10" rx="5" fill="${c.ink}"/>`;
+};
+
+const variants = [
+  ['V1 — Weighted One Ring (Refined)', 'Evolution', 'Thins the outer ring arcs (6px) so the 9.5px M reads faster at 32–64px, and adds a 5th crown node so all 5 author families sit on the ring.', v1],
+  ['V2 — The Forged Band', 'Continuous Ring', 'Unbroken circular band with 5 bezel-set author nodes and a sharp internal M bridge meeting at the neutral Matrix keystone.', v2],
+  ['V3 — Instrument Astrolabe', 'Precision Dial', 'Dual concentric instrument rings (outer hairline + segmented inner dial) with 5 radial node pips and a central M reticle.', v3],
+  ['V4 — Pentagonal Convergence', '5-Fold Geometry', 'Five equally spaced author nodes on a 72° pentagon linked by a dashed orbital ring, converging into an M-crown and central hub.', v4],
+  ['V5 — The Binding Loom (Alt Take)', 'Zero-Circle / Spine-First', 'Echoes Matrix’s signature 3px provenance spine: 5 vertical author bars in an M cadence, bound across the center by one neutral Matrix clasp.', v5],
+];
+
+const grid = document.getElementById('grid');
+for (const [title, tag, desc, fn] of variants) {
+  const card = document.createElement('section');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="meta">
+      <span class="tag">${tag}</span>
+      <h2>${title}</h2>
+      <p>${desc}</p>
+    </div>
+    <div class="samples">
+      <div class="box">${tile(DK, fn, 112, false)}<span class="lbl">Dark 112px</span></div>
+      <div class="box">${tile(LT, fn, 112, false)}<span class="lbl">Mochi 112px</span></div>
+      <div class="strip">
+        <div class="box">${tile(DK, fn, 48, false)}<span class="lbl">48</span></div>
+        <div class="box">${tile(DK, fn, 32, true)}<span class="lbl">32</span></div>
+        <div class="box">${tile(DK, fn, 24, true)}<span class="lbl">24</span></div>
+        <div class="box">${sym(DK, fn, 16)}<span class="lbl">16px</span></div>
+      </div>
+      <div class="strip-lt">
+        <div class="box">${sym(LT, fn, 24)}<span class="lbl" style="color:#5B4F54">24</span></div>
+        <div class="box">${sym(LT, fn, 16)}<span class="lbl" style="color:#5B4F54">16</span></div>
+      </div>
+    </div>`;
+  grid.append(card);
+}
+</script>
+</body>
+</html>

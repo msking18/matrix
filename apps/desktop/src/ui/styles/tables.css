@@ -1,0 +1,58 @@
+/* tables.css: Matrix v3 data tables with sticky headers, tabular numbers, 3px spines, and hover overflow. */
+.mx-table-wrap {
+  border: 1px solid var(--mx-line-subtle);
+  border-radius: var(--mx-r-data);
+  background: var(--mx-panel);
+  overflow: auto;
+}
+.mx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--mx-fs-body);
+}
+.mx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--mx-z-sticky);
+  background: var(--mx-panel);
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-small);
+  font-weight: 500;
+  text-align: left;
+  padding: 0 var(--mx-s3);
+  height: var(--mx-row);
+  border-bottom: 1px solid var(--mx-line-subtle);
+  white-space: nowrap;
+}
+.mx-table th.mx-num, .mx-table td.mx-num { text-align: right; font-variant-numeric: tabular-nums; }
+.mx-table tbody td {
+  padding: 0 var(--mx-s3);
+  height: var(--mx-row);
+  border-top: 1px solid var(--mx-line-subtle);
+  color: var(--mx-ink-1);
+  vertical-align: middle;
+}
+.mx-table tbody tr:first-child td { border-top: 0; }
+.mx-table tbody tr:hover { background: var(--mx-sel); }
+
+.mx-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  position: relative;
+  padding-left: 11px;
+}
+.mx-who::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  bottom: 1px;
+  width: 3px;
+  background: var(--mx-spine, transparent);
+}
+
+.mx-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--mx-s1); }
+.mx-row-overflow { opacity: 0.45; }
+.mx-table tbody tr:hover .mx-row-overflow,
+.mx-table tbody tr:focus-within .mx-row-overflow { opacity: 1; }

@@ -1,0 +1,322 @@
+<!doctype html><html lang="en" data-theme="graphite"><head><meta charset="utf-8"><title>Matrix icons, batch 1</title>
+<style>
+
+:root {
+  
+  --mx-s1: 4px;  --mx-s2: 8px;  --mx-s3: 12px; --mx-s4: 16px;
+  --mx-s5: 24px; --mx-s6: 32px; --mx-s7: 48px;
+
+  
+  --mx-font-sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mx-font-mono: "Commit Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  
+  --mx-fs-caption: 0.846rem;   
+  --mx-fs-small:   0.923rem;   
+  --mx-fs-body:    1rem;       
+  --mx-fs-title:   1.077rem;   
+  --mx-fs-page:    1.538rem;   
+  --mx-fs-metric:  2.154rem;   
+  --mx-lh-tight: 1.35; --mx-lh-body: 1.5;
+
+  
+  --mx-row: 32px;
+
+  
+  --mx-dur-quick: 90ms;
+  --mx-dur-base: 140ms;
+  --mx-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  
+  --mx-titlebar-h: 36px;
+  --mx-rail-w: 56px;
+  --mx-panel-w: 248px;
+  --mx-inspector-w: 380px;
+  --mx-statusbar-h: 26px;
+  --mx-dock-h: 240px;
+
+  
+  --mx-z-sticky: 10; --mx-z-float: 100; --mx-z-modal: 200; --mx-z-toast: 300;
+}
+:root[data-density="compact"]     { --mx-row: 28px; }
+:root[data-density="comfortable"] { --mx-row: 40px; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --mx-dur-quick: 0ms; --mx-dur-base: 0ms; }
+}
+
+
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #1A1C20;
+  --mx-panel:   #212429;
+  --mx-raised:  #292D33;
+  --mx-overlay: #30353C;
+  --mx-line-subtle: #2C3037;
+  --mx-line:        #3A3F48;
+  --mx-line-strong: #565C67;
+  --mx-line-control: #737A86;  
+
+  --mx-ink-1: #ECEAE5;
+  --mx-ink-2: #B1B5BC;
+  --mx-ink-3: #979CA5;
+  --mx-ink-inverse: #17181B;
+
+  --mx-sel: rgb(255 255 255 / 0.08);          
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #D08A62;
+  --mx-prov-gemini:     #6C9BFF;
+  --mx-prov-openai:     #45B7B0;
+  --mx-prov-openrouter: #A68BEF;
+  --mx-prov-local:      #C8C2A8;
+
+  --mx-ok:     #8CC56A;
+  --mx-warn:   #E6B450;
+  --mx-danger: #F0616D;
+  --mx-tint-warn:   rgb(230 180 80 / 0.12);
+  --mx-tint-danger: rgb(240 97 109 / 0.12);
+
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}
+
+
+:root[data-theme="ink"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #11131A;
+  --mx-panel:   #171A23;
+  --mx-raised:  #1E222D;
+  --mx-overlay: #262B38;
+  --mx-line-subtle: #202533;
+  --mx-line:        #2E3446;
+  --mx-line-strong: #4A5268;
+  --mx-line-control: #626B86;  
+
+  --mx-ink-1: #E8EAF2;
+  --mx-ink-2: #AEB4C6;
+  --mx-ink-3: #939AB0;
+  --mx-ink-inverse: #0E1016;
+
+  --mx-sel: rgb(255 255 255 / 0.08);          
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #D08A62;
+  --mx-prov-gemini:     #6C9BFF;
+  --mx-prov-openai:     #45B7B0;
+  --mx-prov-openrouter: #A68BEF;
+  --mx-prov-local:      #C8C2A8;
+
+  --mx-ok:     #8CC56A;
+  --mx-warn:   #E6B450;
+  --mx-danger: #F0616D;
+  --mx-tint-warn:   rgb(230 180 80 / 0.12);
+  --mx-tint-danger: rgb(240 97 109 / 0.12);
+
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}
+
+
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #050505;
+  --mx-panel:   #0D0D0D;
+  --mx-raised:  #171717;
+  --mx-overlay: #202020;
+  --mx-line-subtle: #2E2E2E;
+  --mx-line:        #6B6B6B;
+  --mx-line-strong: #9A9A9A;
+  --mx-line-control: #8C8C8C;  
+
+  --mx-ink-1: #FFFFFF;
+  --mx-ink-2: #E2E2E2;
+  --mx-ink-3: #C0C0C0;
+  --mx-ink-inverse: #000000;
+
+  --mx-sel: rgb(255 255 255 / 0.14);   
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #FF9B6B;
+  --mx-prov-gemini:     #7EA8FF;
+  --mx-prov-openai:     #4DD6CC;
+  --mx-prov-openrouter: #BFA6FF;
+  --mx-prov-local:      #E6DFC0;
+
+  --mx-ok:     #7EE081;
+  --mx-warn:   #FFCB47;
+  --mx-danger: #FF7A85;
+  --mx-tint-warn:   rgb(255 203 71 / 0.16);
+  --mx-tint-danger: rgb(255 122 133 / 0.16);
+
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.7), 0 0 0 1px var(--mx-line-strong);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}
+
+
+:root[data-theme="dusk"] {
+  color-scheme: dark;
+
+  --mx-canvas:  #363A41;
+  --mx-panel:   #3D424A;
+  --mx-raised:  #454A53;
+  --mx-overlay: #4D535D;
+  --mx-line-subtle: #4A4F58;
+  --mx-line:        #5A606B;
+  --mx-line-strong: #7A818D;
+  --mx-line-control: #979EAB;  
+
+  --mx-ink-1: #F4F4F2;
+  --mx-ink-2: #D0D3D8;
+  --mx-ink-3: #BABFC7;
+  --mx-ink-inverse: #24272C;
+
+  --mx-sel: rgb(255 255 255 / 0.08);          
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #E39A72;
+  --mx-prov-gemini:     #82ABFF;
+  --mx-prov-openai:     #55C9C1;
+  --mx-prov-openrouter: #B79DF7;
+  --mx-prov-local:      #D9D3B8;
+
+  --mx-ok:     #9AD27A;
+  --mx-warn:   #EFC15E;
+  --mx-danger: #FF8D97;
+  --mx-tint-warn:   rgb(230 180 80 / 0.12);
+  --mx-tint-danger: rgb(240 97 109 / 0.12);
+
+  --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 2px;
+  --mx-r-control: 6px;
+  --mx-r-float: 10px;
+}
+
+
+:root[data-theme="mochi"] {
+  color-scheme: light;
+
+  --mx-canvas:  #F6EFEC;
+  --mx-panel:   #FBF7F5;
+  --mx-raised:  #FFFFFF;
+  --mx-overlay: #FFFFFF;
+  --mx-line-subtle: #EADFDB;
+  --mx-line:        #DACBC6;
+  --mx-line-strong: #B09E99;
+  --mx-line-control: #8E7B76;  
+
+  --mx-ink-1: #2A2226;
+  --mx-ink-2: #5B4F54;
+  --mx-ink-3: #6F6165;
+  --mx-ink-inverse: #FBF6F4;
+
+  --mx-sel: #F3D6DC;          
+  --mx-focus: var(--mx-ink-1);
+
+  --mx-prov-anthropic:  #B4592F;
+  --mx-prov-gemini:     #2F66D9;
+  --mx-prov-openai:     #0E7F78;
+  --mx-prov-openrouter: #7650D1;
+  --mx-prov-local:      #7C7348;
+
+  --mx-ok:     #3F7F2A;
+  --mx-warn:   #8F6700;
+  --mx-danger: #C73344;
+  --mx-tint-warn:   rgb(143 103 0 / 0.12);
+  --mx-tint-danger: rgb(199 51 68 / 0.10);
+
+  --mx-shadow-float: 0 6px 20px rgb(60 35 40 / 0.14), 0 0 0 1px var(--mx-line);
+  --mx-r-data: 3px;
+  --mx-r-control: 8px;
+  --mx-r-float: 14px;
+}
+
+
+*{box-sizing:border-box;margin:0}html{font-size:13px}
+body{background:var(--mx-canvas);color:var(--mx-ink-1);font:var(--mx-fs-body)/1.5 var(--mx-font-sans);padding:20px 24px}
+button{font:inherit;color:inherit}
+.mx-icon{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mx-icon[data-size="16"]{stroke-width:1.75}.mx-icon[data-size="24"]{stroke-width:1.25}
+.seg{display:inline-flex;border:1px solid var(--mx-line-control);border-radius:var(--mx-r-control);overflow:hidden}
+.seg button{background:transparent;border:0;padding:5px 12px;cursor:pointer;color:var(--mx-ink-2)}
+.seg button+button{border-left:1px solid var(--mx-line-control)}
+.seg button[aria-pressed="true"]{background:var(--mx-sel);color:var(--mx-ink-1);font-weight:600}
+.top{display:flex;gap:16px;align-items:center;margin-bottom:8px;flex-wrap:wrap}h1{font-size:var(--mx-fs-title)}
+h2{font-size:var(--mx-fs-title);margin:20px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.cell{background:var(--mx-panel);border:1px solid var(--mx-line-subtle);border-radius:var(--mx-r-control);padding:12px;display:flex;flex-direction:column;gap:8px}
+.row3{display:flex;gap:14px;align-items:center;height:28px;color:var(--mx-ink-1)}
+code{font-family:var(--mx-font-mono);font-size:var(--mx-fs-small);color:var(--mx-ink-2)}
+.ctx{display:flex;gap:4px;background:var(--mx-panel);border:1px solid var(--mx-line-subtle);padding:6px;border-radius:var(--mx-r-control);width:max-content}
+.ri{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--mx-r-control);color:var(--mx-ink-2)}
+.ri[aria-current]{background:var(--mx-sel);color:var(--mx-ink-1)}
+.warn{color:var(--mx-warn)}.bad{color:var(--mx-danger)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="mx-home" viewBox="0 0 20 20"><path d="M3.5 9 10 3.5 16.5 9v7a1 1 0 0 1-1 1h-3v-4.5h-5V17h-3a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="mx-graph" viewBox="0 0 20 20"><circle cx="4.5" cy="4.5" r="2"/><circle cx="15.5" cy="5.5" r="2"/><circle cx="10" cy="15" r="2" fill="currentColor" stroke="none"/><path d="M6.6 4.8 13.5 5.2M5.6 6.3l3.4 7M14.6 7.3l-3.5 6"/></symbol>
+<symbol id="mx-swarm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2" fill="currentColor" stroke="none"/><circle cx="4" cy="5" r="1.7"/><circle cx="16" cy="5" r="1.7"/><circle cx="10" cy="16.8" r="1.7"/><path d="M8.5 8.6 5.2 6.2M11.5 8.6l3.3-2.4M10 12v3.2"/></symbol>
+<symbol id="mx-automation" viewBox="0 0 20 20"><path d="M11 2.8 4.5 11H10l-1 6.2L15.5 9H10z"/></symbol>
+<symbol id="mx-provenance" viewBox="0 0 20 20"><rect x="3" y="3" width="2.5" height="14" rx="1.25" fill="currentColor" stroke="none"/><path d="M8.5 5h8.5M8.5 10h6M8.5 15h8.5"/></symbol>
+<symbol id="mx-usage" viewBox="0 0 20 20"><path d="M3 17h14M5.5 14v-4M10 14V7M14.5 14V9.5"/><circle cx="10" cy="3.8" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-tools" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-keys" viewBox="0 0 20 20"><circle cx="7" cy="10" r="3.5"/><circle cx="7" cy="10" r="1.5" fill="currentColor" stroke="none"/><path d="M10.5 10h7M14.5 10v3M17.5 10v2"/></symbol>
+<symbol id="mx-settings" viewBox="0 0 20 20"><path d="M3 6h14M3 14h14"/><circle cx="7" cy="6" r="2.2" fill="currentColor" stroke="none"/><circle cx="13" cy="14" r="2.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-project-settings" viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h3l1.7 2h6.3A1.5 1.5 0 0 1 17 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/><circle cx="10" cy="11.7" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-chat" viewBox="0 0 20 20"><path d="M4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H10l-3.5 3v-3H4.5A1.5 1.5 0 0 1 3 12.5v-7A1.5 1.5 0 0 1 4.5 4z"/><path d="M7 8h6M7 11h3.5"/></symbol>
+<symbol id="mx-panel-toggle" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></symbol>
+<symbol id="mx-inspector-toggle" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12 4v12"/></symbol>
+<symbol id="mx-dock-toggle" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 12h14"/></symbol>
+<symbol id="mx-command" viewBox="0 0 20 20"><path d="M4 6.5 8 10l-4 3.5M10 14h6"/></symbol>
+<symbol id="mx-queued" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.8 1.8"/></symbol>
+<symbol id="mx-running" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke-dasharray="2.2 3"/><circle cx="10" cy="10" r="2.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-needs-you" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.2v4.5"/><circle cx="10" cy="13.8" r="1.3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-gated" viewBox="0 0 20 20"><rect x="5" y="9" width="10" height="7.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/><circle cx="10" cy="12.7" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m6.7 10.4 2.2 2.2 4.4-4.9"/></symbol>
+<symbol id="mx-dead-end" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m5.5 14.5 9-9"/></symbol>
+<symbol id="mx-failed" viewBox="0 0 20 20"><path d="M10 3.5 17 16H3z"/><path d="M10 8.5v3.2"/><circle cx="10" cy="13.9" r="1.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-archived" viewBox="0 0 20 20"><rect x="3.5" y="4.5" width="13" height="3.5" rx="1.5"/><path d="M4.5 8v7.5A1.5 1.5 0 0 0 6 17h8a1.5 1.5 0 0 0 1.5-1.5V8M8 11.5h4"/></symbol>
+<symbol id="mx-skipped" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m7.2 7.2 3.3 2.8-3.3 2.8M13 7.2v5.6"/></symbol>
+<symbol id="mx-blocked" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M6.5 10h7"/></symbol>
+<symbol id="mx-waiting" viewBox="0 0 20 20"><path d="M6 3.5h8M6 16.5h8M7 3.5c0 3.2 3 4.2 3 6.5s-3 3.3-3 6.5M13 3.5c0 3.2-3 4.2-3 6.5s3 3.3 3 6.5"/></symbol>
+<symbol id="mx-conflict" viewBox="0 0 20 20"><path d="M2.5 10H8M5.2 6.8 8.4 10l-3.2 3.2M17.5 10H12M14.8 6.8 11.6 10l3.2 3.2"/><circle cx="10" cy="10" r="1.4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-send" viewBox="0 0 20 20"><path d="M3 10 17 3.5 13.2 17l-3-5.8zM10.2 11.2 17 3.5"/></symbol>
+<symbol id="mx-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-queue" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h8M3.5 14.5h4.5M13 12l3 2.5-3 2.5"/></symbol>
+<symbol id="mx-steer" viewBox="0 0 20 20"><path d="M4 15.5V9.5a3 3 0 0 1 3-3h9M13 3.5l3 3-3 3"/><circle cx="4" cy="15.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-attach" viewBox="0 0 20 20"><path d="M14.5 9.5 9 15a3.2 3.2 0 0 1-4.5-4.5l6-6a2.2 2.2 0 0 1 3.1 3.1l-6 6a1.1 1.1 0 0 1-1.6-1.6L10.5 7.2"/></symbol>
+<symbol id="mx-mention" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="M13 7.5v5a2 2 0 0 0 4 0V10a7 7 0 1 0-2.8 5.6"/></symbol>
+<symbol id="mx-slash" viewBox="0 0 20 20"><path d="M12 3.5 8 16.5"/></symbol>
+<symbol id="mx-thinking" viewBox="0 0 20 20"><path d="M6.5 12.4A5.2 5.2 0 1 1 13.5 12.4c-.8.7-1.2 1.5-1.2 2.4H7.7c0-.9-.4-1.7-1.2-2.4zM8 17.2h4"/></symbol>
+<symbol id="mx-gate" viewBox="0 0 20 20"><path d="M3.5 14.5a6.5 6.5 0 0 1 13 0M10 14.5 13.2 10"/><circle cx="10" cy="14.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-split" viewBox="0 0 20 20"><rect x="3.5" y="4.5" width="5" height="11" rx="1.5"/><rect x="11.5" y="4.5" width="5" height="11" rx="1.5"/></symbol>
+<symbol id="mx-worktree" viewBox="0 0 20 20"><circle cx="6" cy="4.5" r="1.8"/><circle cx="6" cy="15.5" r="1.8"/><circle cx="14" cy="7.5" r="1.8" fill="currentColor" stroke="none"/><path d="M6 6.3v7.4M14 9.3a4 4 0 0 1-4 4H7.8"/></symbol>
+<symbol id="mx-browser" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.4 2 3 4.5 3 7s-.6 5-3 7c-2.4-2-3-4.5-3-7s.6-5 3-7z"/></symbol>
+<symbol id="mx-fork" viewBox="0 0 20 20"><circle cx="10" cy="16.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="5.5" cy="4.5" r="1.7"/><circle cx="14.5" cy="4.5" r="1.7"/><path d="M10 14.8v-2.3L6.7 9.6A2 2 0 0 1 5.5 8V6.2M10 12.5l3.3-2.9a2 2 0 0 0 1.2-1.6V6.2"/></symbol>
+<symbol id="mx-hot-swap" viewBox="0 0 20 20"><path d="M4 7h11M12 4l3 3-3 3M16 13H5M8 10l-3 3 3 3"/></symbol>
+<symbol id="mx-rollback" viewBox="0 0 20 20"><path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1M4 3.8v3.6h3.6M10 6.8V10l2.2 1.4"/></symbol>
+<symbol id="mx-add" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+<symbol id="mx-close" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5 5 15"/></symbol>
+<symbol id="mx-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 4 4"/></symbol>
+<symbol id="mx-overflow" viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1.4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-chevron-down" viewBox="0 0 20 20"><path d="m5.5 8 4.5 4.5L14.5 8"/></symbol>
+<symbol id="mx-chevron-up" viewBox="0 0 20 20"><path d="m5.5 12 4.5-4.5 4.5 4.5"/></symbol>
+<symbol id="mx-chevron-left" viewBox="0 0 20 20"><path d="M12 5.5 7.5 10l4.5 4.5"/></symbol>
+<symbol id="mx-chevron-right" viewBox="0 0 20 20"><path d="m8 5.5 4.5 4.5L8 14.5"/></symbol>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYToyNWQ3Yjg3NS1hMTkwLTRjYzAtOTEyYi1jYzBlNzNiM2VlMWUAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaAluiBVYcmuRchV6U2VdGUsAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDphMmVhYjcxYS03N2UyLTQ4MjAtYWQ0YS01MGVhMTA1NjViZWVscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoTOmmRaTTkN7/rhOHjonFSAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggy9NrDEIQr49fMUUrEBPU3hDU36xDXdj54D5D69nlzkWkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaKI8Cv86xFSGEHWqPHafyPwAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYINjZTpIHB1QX4wUlWb+dZ4BT8Vi9LrU89J3SsWqPJjzqZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GR8bZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjI1ZDdiODc1LWExOTAtNGNjMC05MTJiLWNjMGU3M2IzZWUxZS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjdjZDEwMmFlLTU4MGYtNDE1NS05NmFkLTU3ZjZlYzQ4NzlmYXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDL02sMQhCvj18xRSsQE9TeENTfrENd2PngPkPr2eXORaJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggAc5EthzTWEFiWwrEP7x0WcQGn2pf1yJvi6O3wJwFlnqiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgguDxKHSs0Vnq4WOJoG5SkrtCvel1jiSghCZZndYhPIER0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQEEH62IVXouE8j8sCNz/HUu840GjkGTUu4T3UT2S7VPqOpz/oc2PJX3aIp+2kT17ICS25l5qwPfDeiyKRC0mKCw=</c2pa:manifest></metadata></svg>
+<div class="top"><h1>Matrix icons, batch 1 (50 icons)</h1>
+<div class="seg" id="themes"><button data-t="graphite" aria-pressed="true">Graphite</button><button data-t="ink" aria-pressed="false">Ink</button><button data-t="contrast" aria-pressed="false">Contrast</button><button data-t="dusk" aria-pressed="false">Dusk</button><button data-t="mochi" aria-pressed="false">Sakura Mochi</button></div></div>
+<p class="ink2" style="color:var(--mx-ink-2)">Each icon at 16, 20 and 24px. 20-unit grid, 1.5px stroke (adjusted per size), round caps and joins, filled dot as the signature.</p>
+<h2>In context</h2>
+<div class="ctx"><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-home"/></svg></div><div class="ri" aria-current=page><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-graph"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-swarm"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-automation"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-provenance"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-usage"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-tools"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-keys"/></svg></div><div class="ri"><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-settings"/></svg></div></div>
+<div class="ctx" style="margin-top:8px"><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-queued"/></svg></div><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-running"/></svg></div><div class="ri warn"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-needs-you"/></svg></div><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-gated"/></svg></div><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-done"/></svg></div><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-dead-end"/></svg></div><div class="ri bad"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-failed"/></svg></div><div class="ri "><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-blocked"/></svg></div><div class="ri bad"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-conflict"/></svg></div></div>
+<h2>Navigation</h2><div class="grid"><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-home"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-home"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-home"/></svg></div><code>home</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-graph"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-graph"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-graph"/></svg></div><code>graph</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-swarm"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-swarm"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-swarm"/></svg></div><code>swarm</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-automation"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-automation"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-automation"/></svg></div><code>automation</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-provenance"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-provenance"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-provenance"/></svg></div><code>provenance</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-usage"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-usage"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-usage"/></svg></div><code>usage</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-tools"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-tools"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-tools"/></svg></div><code>tools</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-keys"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-keys"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-keys"/></svg></div><code>keys</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-settings"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-settings"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-settings"/></svg></div><code>settings</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-project-settings"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-project-settings"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-project-settings"/></svg></div><code>project-settings</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-chat"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-chat"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-chat"/></svg></div><code>chat</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-panel-toggle"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-panel-toggle"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-panel-toggle"/></svg></div><code>panel-toggle</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-inspector-toggle"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-inspector-toggle"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-inspector-toggle"/></svg></div><code>inspector-toggle</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-dock-toggle"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-dock-toggle"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-dock-toggle"/></svg></div><code>dock-toggle</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-command"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-command"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-command"/></svg></div><code>command</code></div></div><h2>States</h2><div class="grid"><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-queued"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-queued"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-queued"/></svg></div><code>queued</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-running"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-running"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-running"/></svg></div><code>running</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-needs-you"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-needs-you"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-needs-you"/></svg></div><code>needs-you</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-gated"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-gated"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-gated"/></svg></div><code>gated</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-done"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-done"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-done"/></svg></div><code>done</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-dead-end"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-dead-end"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-dead-end"/></svg></div><code>dead-end</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-failed"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-failed"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-failed"/></svg></div><code>failed</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-archived"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-archived"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-archived"/></svg></div><code>archived</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-skipped"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-skipped"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-skipped"/></svg></div><code>skipped</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-blocked"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-blocked"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-blocked"/></svg></div><code>blocked</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-waiting"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-waiting"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-waiting"/></svg></div><code>waiting</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-conflict"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-conflict"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-conflict"/></svg></div><code>conflict</code></div></div><h2>Composer and common actions</h2><div class="grid"><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-send"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-send"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-send"/></svg></div><code>send</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-stop"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-stop"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-stop"/></svg></div><code>stop</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-queue"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-queue"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-queue"/></svg></div><code>queue</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-steer"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-steer"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-steer"/></svg></div><code>steer</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-attach"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-attach"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-attach"/></svg></div><code>attach</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-mention"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-mention"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-mention"/></svg></div><code>mention</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-slash"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-slash"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-slash"/></svg></div><code>slash</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-thinking"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-thinking"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-thinking"/></svg></div><code>thinking</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-gate"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-gate"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-gate"/></svg></div><code>gate</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-split"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-split"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-split"/></svg></div><code>split</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-worktree"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-worktree"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-worktree"/></svg></div><code>worktree</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-browser"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-browser"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-browser"/></svg></div><code>browser</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-fork"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-fork"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-fork"/></svg></div><code>fork</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-hot-swap"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-hot-swap"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-hot-swap"/></svg></div><code>hot-swap</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-rollback"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-rollback"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-rollback"/></svg></div><code>rollback</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-add"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-add"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-add"/></svg></div><code>add</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-close"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-close"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-close"/></svg></div><code>close</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-search"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-search"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-search"/></svg></div><code>search</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-overflow"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-overflow"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-overflow"/></svg></div><code>overflow</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-chevron-down"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-chevron-down"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-chevron-down"/></svg></div><code>chevron-down</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-chevron-up"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-chevron-up"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-chevron-up"/></svg></div><code>chevron-up</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-chevron-left"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-chevron-left"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-chevron-left"/></svg></div><code>chevron-left</code></div><div class="cell"><div class="row3"><svg class="mx-icon" data-size="16" width="16" height="16"><use href="#mx-chevron-right"/></svg><svg class="mx-icon" data-size="20" width="20" height="20"><use href="#mx-chevron-right"/></svg><svg class="mx-icon" data-size="24" width="24" height="24"><use href="#mx-chevron-right"/></svg></div><code>chevron-right</code></div></div>
+<script>document.querySelectorAll('#themes button').forEach(b=>b.addEventListener('click',()=>{document.documentElement.dataset.theme=b.dataset.t;document.querySelectorAll('#themes button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));}));</script>
+</body></html>

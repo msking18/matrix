@@ -67,9 +67,15 @@ export const IMPROMPTU_TOOLS: NormalizedToolDefinition[] = [
   ...IMPROMPTU_TASK_TOOLS,
 ];
 
+const BUILTIN_MEMORY_TOOLS = new Set([
+  'search_memory', 'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end',
+]);
+
 /** Returns the tool catalog permitted for `'project'` or `'impromptu'` execution. */
-export function getModeToolDefinitions(mode: 'project' | 'impromptu'): NormalizedToolDefinition[] {
-  return (mode === 'impromptu' ? IMPROMPTU_TOOLS : PROJECT_TOOLS).map((t) => ({ ...t }));
+export function getModeToolDefinitions(mode: 'project' | 'impromptu', opts?: { includeBuiltinMemory?: boolean }): NormalizedToolDefinition[] {
+  const base = mode === 'impromptu' ? IMPROMPTU_TOOLS : PROJECT_TOOLS;
+  const filtered = opts?.includeBuiltinMemory === false ? base.filter((t) => !BUILTIN_MEMORY_TOOLS.has(t.name)) : base;
+  return filtered.map((t) => ({ ...t }));
 }
 
 /** Builds a compact unified diff snippet and 1-based edited line range. */

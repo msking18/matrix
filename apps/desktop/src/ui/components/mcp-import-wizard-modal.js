@@ -74,7 +74,7 @@ export function openMcpImportWizardModal(ctx, onImported) {
         const k = keyOf(c, i), card = el('label', 'posture-card', null, null, { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 10px', flexShrink: '0', cursor: 'pointer' });
         const top = el('div', null, null, null, { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' });
         const cb = mkIn('checkbox', null, { checked: selectedKeys.has(k) });
-        if (cb.style) Object.assign(cb.style, { width: '15px', height: '15px', accentColor: '#d4a359', flexShrink: '0', cursor: 'pointer' });
+        if (cb.style) Object.assign(cb.style, { width: '15px', height: '15px', accentColor: 'var(--mx-ink-1)', flexShrink: '0', cursor: 'pointer' });
         cb.addEventListener('change', () => { if (cb.checked) selectedKeys.add(k); else selectedKeys.delete(k); syncCount(); });
         const srcText = c.alsoFoundIn?.length ? `${c.source} (+${c.alsoFoundIn.join(', ')})` : c.source;
         top.append(cb, el('strong', 'mono', c.serverId), el('span', 'badge badge-gemini mono', srcText), el('span', 'badge mono', c.transport));

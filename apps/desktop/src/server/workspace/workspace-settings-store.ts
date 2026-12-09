@@ -57,8 +57,8 @@ export const WORKSPACE_PERMISSION_PRESETS: Record<Exclude<WorkspacePermissionPre
 
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   version: 1,
-  preset: 'autonomous',
-  permissions: { ...WORKSPACE_PERMISSION_PRESETS.autonomous },
+  preset: 'supervised',
+  permissions: { ...WORKSPACE_PERMISSION_PRESETS.supervised },
   folders: { includedSubdirs: [], excludedSubdirs: [], externalFolders: [] },
   disabledRules: [],
   disabledSkills: [],

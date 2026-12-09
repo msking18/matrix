@@ -1,0 +1,159 @@
+/* @fileoverview Matrix v3 Swarm Mission Control 3-pane layout & Inspector Swarm Card. */
+
+.mx-swarm-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s3);
+  padding: var(--mx-s4);
+  height: 100%;
+  min-height: 0;
+}
+
+.mx-swarm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s3);
+  flex-wrap: wrap;
+  padding-bottom: var(--mx-s2);
+  border-bottom: 1px solid var(--mx-line);
+}
+
+.mx-swarm-grid {
+  display: grid;
+  grid-template-columns: 200px minmax(280px, 1fr) 260px;
+  gap: var(--mx-s3);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mx-swarm-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  padding: var(--mx-s3);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mx-swarm-pane-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--mx-s2);
+  padding-bottom: var(--mx-s2);
+  border-bottom: 1px solid var(--mx-line-subtle);
+  font-weight: 600;
+}
+
+.mx-swarm-pane-hdr > span { white-space: nowrap; }
+.mx-swarm-pane-hdr .mx-seg { max-width: 100%; }
+.mx-swarm-pane-hdr .mx-seg-btn { padding: 0 var(--mx-s2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.mx-swarm-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.mx-swarm-error {
+  padding: var(--mx-s2);
+  border: 1px solid var(--mx-danger);
+  border-radius: var(--mx-r-control);
+  background: var(--mx-tint-danger);
+  color: var(--mx-danger);
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-small);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+.mx-swarm-roster-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mx-s2);
+  width: 100%;
+  padding: var(--mx-s2);
+  background: var(--mx-canvas);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  color: var(--mx-ink-2);
+  cursor: pointer;
+  text-align: left;
+}
+
+.mx-swarm-roster-item[data-selected='true'] {
+  background: var(--mx-sel);
+  border-color: var(--mx-line-control);
+  color: var(--mx-ink-1);
+}
+
+.mx-swarm-msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s1);
+  padding: var(--mx-s2) var(--mx-s3);
+  background: var(--mx-canvas);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+}
+
+.mx-swarm-compose {
+  display: flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  padding-top: var(--mx-s2);
+  border-top: 1px solid var(--mx-line-subtle);
+}
+
+.mx-swarm-compose > .mx-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.mx-swarm-preview {
+  margin: 0;
+  padding: var(--mx-s2);
+  background: var(--mx-canvas);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-small);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.mx-swarm-card {
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  background: var(--mx-panel);
+  padding: var(--mx-s2) var(--mx-s3);
+}
+
+.mx-swarm-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding-top: var(--mx-s2);
+}
+
+@media (max-width: 960px) {
+  .mx-swarm-grid {
+    grid-template-columns: 1fr;
+  }
+}

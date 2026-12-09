@@ -19,12 +19,12 @@ export function buildReadOnlyBanner({ node, ctx }) {
   const source = node?.data?.source || 'external';
   const bar = mk('div', 'harness-composer', null, { role: 'region', 'aria-label': 'Read-only imported conversation' }, {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px',
-    borderColor: 'rgba(245, 158, 11, 0.36)', background: 'rgba(24, 21, 18, 0.92)',
+    borderColor: 'var(--mx-line-strong)', background: 'var(--mx-panel)',
   });
 
   const info = mk('div', null, null, null, { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: '0' });
   info.append(
-    mk('span', 'badge badge-gold mono', '🔒 READ-ONLY'),
+    mk('span', 'badge badge-gold mono', 'READ-ONLY'),
     mk('span', 'secondary', `Imported read-only conversation (${source}). Fork to continue chatting in Matrix.`, null, { fontSize: '12px' }),
   );
 

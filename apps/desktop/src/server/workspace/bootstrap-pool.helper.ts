@@ -72,10 +72,13 @@ export async function syncPooledWorkspace(
   const ctx = await rt.workspaceService.getContext();
   globalRegistry.syncWorkspaceOpened(ctx.workspaceDir, ctx.workspaceName, ctx.vcsKind);
   if (!opts.seedDemo && existsSync(rt.workspaceDir) && statSync(rt.workspaceDir).isDirectory()) {
-    try {
-      ensureProjectMemoryInitialized(rt.workspaceDir, { projectName: ctx.workspaceName, dataRoot: opts.agMemoryDataDir });
-    } catch (err) {
-      console.warn('[workspace-bootstrap] Non-fatal project memory init warning:', err instanceof Error ? err.message : String(err));
+    const s = rt.workspaceService.getSettings();
+    if ((s.memoryBackend ?? 'builtin') === 'builtin' && (s.agMemoryAutoHydrate ?? true)) {
+      try {
+        ensureProjectMemoryInitialized(rt.workspaceDir, { projectName: ctx.workspaceName, dataRoot: opts.agMemoryDataDir });
+      } catch (err) {
+        console.warn('[workspace-bootstrap] Non-fatal project memory init warning:', err instanceof Error ? err.message : String(err));
+      }
     }
     void Promise.resolve().then(() => backfillNonFreeCloudUsage(rt, globalRegistry)).catch(() => undefined);
   }

@@ -87,7 +87,8 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       emitProgress(`Sub-agent (${childRole}) failed`, { status: 'FAILED', subagentId: subId, childNodeId, role: childRole, provider: resolved.provider, modelId: resolved.modelId, checkpointId: subCkptId, editedFiles: [], error, removedFromGraph: Boolean(childNodeId) });
       return { ok: false, status: 'FAILED', subagentId: subId, childNodeId, checkpointId: subCkptId, error, provider: resolved.provider, modelId: resolved.modelId, role: childRole, editedFiles: [] };
     }
-    const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
+    const includeBuiltinMemory = (params.settings?.memoryBackend ?? 'builtin') === 'builtin';
+    const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, includeBuiltinMemory, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
     let activeAdapter = adapter, activeKeyId = apiKeyId, retried404 = false;
     const drainInputs = () => { for (const msg of params.consumeUserInputs?.() ?? []) { messages.push({ role: 'user', content: msg }); pushStep({ kind: 'user', text: msg }); } };
     const maxSteps = Math.max(1, Math.min(16, Number(settings?.orchestration?.maxSubAgentSteps ?? 6)));

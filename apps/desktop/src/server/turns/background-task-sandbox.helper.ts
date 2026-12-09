@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { classifyShellCommand } from '../../../../../packages/sandbox/src/index.ts';
+import { classifyShellCommand, type ActualSandboxTier } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
@@ -16,24 +16,26 @@ export const MAX_LIVE_TAIL_CHARS = 16_000;
 export const MAX_RETURN_CHARS = 32_768;
 export const DEFAULT_SHELL_TIMEOUT_MS = 30_000;
 
-export const DEFAULT_BACKGROUND_SAFE_PREFIXES = [...DEFAULT_APPROVED_SHELL_PREFIXES, 'node'] as const;
+export const DEFAULT_BACKGROUND_SAFE_PREFIXES = [...DEFAULT_APPROVED_SHELL_PREFIXES] as const;
 
 export const DEFAULT_TASK_DLP = new DlpSecretFirewall();
 
 export interface RunShellCommandOptions {
   command: string; cwd: string; nodeId?: string; timeoutMs?: number; signal?: AbortSignal;
   bypassSandbox?: boolean; dlpFirewall?: DlpSecretFirewall; approvedPrefixes?: readonly string[];
-  env?: Record<string, string>;
+  env?: Record<string, string>; sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER';
 }
 
 export interface RunShellCommandResult {
   taskId: string; ok: boolean; stdout: string; stderr: string; output: string; exitCode: number | null;
   timedOut?: boolean; aborted?: boolean; blockedReason?: string; verdict?: 'BLOCK' | 'REQUIRE_APPROVAL';
+  actualTier?: ActualSandboxTier;
 }
 
 export interface StartBackgroundCommandOptions {
   command: string; cwd: string; nodeId?: string; bypassSandbox?: boolean;
   dlpFirewall?: DlpSecretFirewall; approvedPrefixes?: readonly string[]; env?: Record<string, string>;
+  sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER';
 }
 
 export interface StartBackgroundCommandResult {

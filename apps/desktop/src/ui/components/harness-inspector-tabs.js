@@ -66,7 +66,7 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
       const stCls = st === 'COMPLETED' ? 'badge badge-openai' : (st === 'FAILED' || st === 'ABORTED') ? 'badge badge-danger' : st === 'REVERTED' ? 'badge' : 'badge badge-gold';
       top.append(mk('span', 'badge badge-gemini', item.role || 'subagent'), mk('span', stCls, st));
       card.append(top, mk('div', 'mono muted', `${item.provider || '-'} / ${item.modelId || '-'}`, null, { fontSize: '10.5px' }));
-      if (item.info) card.append(mk('div', null, item.info, null, { fontSize: '11px', color: (st === 'FAILED' || st === 'ABORTED') ? 'var(--danger, #f87171)' : 'var(--text-secondary)', wordBreak: 'break-word' }));
+      if (item.info) card.append(mk('div', null, item.info, null, { fontSize: '11px', color: (st === 'FAILED' || st === 'ABORTED') ? 'var(--mx-danger)' : 'var(--mx-ink-2)', wordBreak: 'break-word' }));
       const edCount = Array.isArray(item.editedFiles) ? item.editedFiles.length : 0;
       if (edCount > 0) card.append(mk('div', 'mono muted', `${edCount} edited file(s)`, null, { fontSize: '10.5px' }));
       if (item.subagentId) {
@@ -104,7 +104,7 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
   const sb = mkAcc('Rollback & Sandbox');
   const cmdIn = mk('input', 'input mono', null, { type: 'text', value: 'git status', placeholder: 'Shell command...' });
   const byCb = mk('input', null, null, { type: 'checkbox' });
-  const byLbl = mk('label', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-secondary)', cursor: 'pointer' });
+  const byLbl = mk('label', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--mx-ink-2)', cursor: 'pointer' });
   byLbl.append(byCb, mk('span', null, 'Bypass Sandbox'));
   const sbBadges = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' });
   const sbOut = mk('pre', 'wb-terminal-out', 'Ready.', null, { maxHeight: '110px' });
@@ -116,24 +116,41 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
   const sbRow = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' }); sbRow.append(execBtn, rbBtn);
   sb.body.append(cmdIn, byLbl, sbRow, sbBadges, sbOut);
 
-  const hs = mkAcc('Model Hot-Swap ⚡');
-  const curP = PROVIDERS.includes(d.provider) ? d.provider : 'gemini';
-  const pSel = addOpts(mk('select', 'select', null, { 'aria-label': 'Next provider' }), PROVIDERS.map((p) => [p, p]), curP);
-  const mIn = mk('input', 'input mono', null, { type: 'text', value: DEF_MODELS[curP] || 'gemini-2.5-pro', placeholder: 'Next model ID' });
-  pSel.addEventListener('change', () => { mIn.value = DEF_MODELS[pSel.value] || ''; });
-  const rIn = mk('input', 'input', null, { type: 'text', value: 'Quota / latency hot-swap', placeholder: 'Handoff reason' });
-  const tIn = mk('input', 'input', null, { type: 'text', value: 'Continue execution with cognitive handoff', placeholder: 'Next micro-task' });
-  const hsBtn = mk('button', 'btn btn-xs btn-primary', 'Hot-Swap Model ⚡', { type: 'button' });
-  hsBtn.addEventListener('click', () => { const nm = mIn.value.trim(); if (!nm) return; void runBtn(ctx, hsBtn, async () => { const r = await ctx.invokeIpc('dag:hotSwapNodeModel', { sourceNodeId: node.id, nextProvider: pSel.value, nextModelId: nm, reason: rIn.value.trim() || 'Model hot-swap', nextMicroTask: tIn.value.trim() || 'Continue execution' }); ctx?.showToast?.(`Hot-swapped to ${pSel.value}/${nm}`); ctx?.refreshTopTelemetry?.(); if (r?.newNodeId && ctx?.openNodeHarness) await ctx.openNodeHarness(r.newNodeId); else await onReload?.(); }); });
-  hs.body.append(pSel, mIn, rIn, tIn, hsBtn);
+  const fa = mkAcc('Fork Arena');
+  const av = Array.isArray(ctx?.state?.availableModels) && ctx.state.availableModels.length >= 2
+    ? ctx.state.availableModels
+    : ARENA_PRESETS[0].contenders.map((c) => ({ provider: c.provider, modelId: c.modelId, displayName: `${c.provider}:${c.modelId}` }));
+  const modelOpts = av.map((m, i) => [String(i), m.displayName || `${m.provider}:${m.modelId}`]);
+  const cASel = addOpts(mk('select', 'select', null, { 'aria-label': 'Contender A model' }), modelOpts, '0');
+  const cBSel = addOpts(mk('select', 'select', null, { 'aria-label': 'Contender B model' }), modelOpts, modelOpts.length > 1 ? '1' : '0');
+  const faPrompt = mk('input', 'input', null, { type: 'text', placeholder: 'Optional parallel prompt for both contenders...' });
+  const fkBtn = mk('button', 'btn btn-xs btn-primary', 'Fork & Run Arena (2x Worktrees)', { type: 'button' });
+  fkBtn.addEventListener('click', () => {
+    const mA = av[Number(cASel.value) || 0] || av[0];
+    const mB = av[Number(cBSel.value) || 0] || av[1] || av[0];
+    const contenders = [{ provider: mA.provider, modelId: mA.modelId }, { provider: mB.provider, modelId: mB.modelId }];
+    const promptText = faPrompt.value.trim();
+    void runBtn(ctx, fkBtn, async () => {
+      const r = await ctx.invokeIpc('dag:forkArena', { parentNodeId: node.id, contenders, ...(promptText ? { prompt: promptText } : {}) });
+      ctx?.showToast?.(`Forked ${r?.forkedNodeIds?.length || 2} arena worktree(s)${r?.runIds?.length ? ` (${r.runIds.length} running)` : ''}`);
+      ctx?.refreshTopTelemetry?.();
+      if (r?.forkedNodeIds?.[0] && ctx?.openNodeHarness) await ctx.openNodeHarness(r.forkedNodeIds[0]);
+      else ctx?.jumpToDagNode?.(r?.forkedNodeIds?.[0] || node.id);
+    });
+  });
+  fa.body.append(cASel, cBSel, faPrompt, fkBtn);
+  if (d.nodeType === 'ARENA_FORK') {
+    const winBtn = mk('button', 'btn btn-xs btn-primary', 'Promote Winner (Merge & Clean Losers)', { type: 'button' });
+    winBtn.addEventListener('click', () => {
+      void runBtn(ctx, winBtn, async () => {
+        const res = await ctx.invokeIpc('dag:promoteArenaWinner', { winnerNodeId: node.id });
+        ctx?.showToast?.(res?.summary || `Promoted ${node.id}`, res?.conflictFiles?.length ? 'error' : 'info');
+        ctx?.refreshTopTelemetry?.();
+        await onReload?.();
+      });
+    });
+    fa.body.append(winBtn);
+  }
 
-  const fa = mkAcc('Fork Arena ⚔️');
-  const av = Array.isArray(ctx?.state?.availableModels) && ctx.state.availableModels.length >= 2 ? ctx.state.availableModels : null;
-  const presets = av ? [{ label: `${av[0].displayName || av[0].modelId} vs ${av[1].displayName || av[1].modelId}`, contenders: [{ provider: av[0].provider, modelId: av[0].modelId }, { provider: av[1].provider, modelId: av[1].modelId }] }] : ARENA_PRESETS;
-  const prSel = addOpts(mk('select', 'select', null, { 'aria-label': 'Arena contender preset' }), presets.map((p, i) => [String(i), p.label]), '0');
-  const fkBtn = mk('button', 'btn btn-xs', 'Fork Arena (2x Worktrees)', { type: 'button' });
-  fkBtn.addEventListener('click', () => { const cs = (presets[Number(prSel.value) || 0] || presets[0]).contenders; void runBtn(ctx, fkBtn, async () => { const r = await ctx.invokeIpc('dag:forkArena', { parentNodeId: node.id, contenders: cs }); ctx?.showToast?.(`Forked ${r?.forkedNodeIds?.length || cs.length} arena worktree(s)`); ctx?.refreshTopTelemetry?.(); if (r?.forkedNodeIds?.[0] && ctx?.openNodeHarness) await ctx.openNodeHarness(r.forkedNodeIds[0]); else ctx?.jumpToDagNode?.(r?.forkedNodeIds?.[0] || node.id); }); });
-  fa.body.append(prSel, fkBtn);
-
-  host.replaceChildren(hoWrap, sb.det, hs.det, fa.det);
+  host.replaceChildren(hoWrap, sb.det, fa.det);
 }

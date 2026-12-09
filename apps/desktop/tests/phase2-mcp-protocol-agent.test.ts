@@ -69,7 +69,7 @@ describe('Phase 2 Task 5: MCP Protocol Completeness & Prefix-Cache Stability', (
     const ws = mkdtempSync(join(tmpdir(), 'p2-t5-ws-')), home = mkdtempSync(join(tmpdir(), 'p2-t5-hm-'));
     const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: join(home, '.matrix', 'mcp.json') });
     try {
-      reg.upsertServer({ scope: 'global', serverId: 'docs-mcp', transport: 'stdio', mode: 'lazy', command: process.execPath, args: ['-e', MOCK_MCP] });
+      reg.upsertServer({ scope: 'global', serverId: 'docs-mcp', transport: 'stdio', mode: 'lazy', approvalPolicy: 'allow-all', command: process.execPath, args: ['-e', MOCK_MCP] });
       const dlp = new DlpSecretFirewall();
       const res = await executeAgentTool({ mode: 'project', workspaceDir: ws, mcpRegistry: reg, dlpFirewall: dlp }, {
         id: 'gp1', name: 'get_mcp_prompt', arguments: { serverId: 'docs-mcp', name: 'audit', arguments: { target: 'src/app.ts' } },

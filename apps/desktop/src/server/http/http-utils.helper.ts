@@ -12,6 +12,7 @@ const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -96,7 +97,7 @@ export function serveStaticUiAsset(
   let decoded: string;
   try { decoded = decodeURIComponent(pathname); } catch { sendJson(res, 400, { ok: false, error: 'Malformed path' }); return; }
   if (decoded.includes('\0')) { sendJson(res, 400, { ok: false, error: 'Invalid path' }); return; }
-  const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
+  const rel = decoded === '/' ? 'index.html' : decoded === '/styleguide' ? 'styleguide.html' : decoded.replace(/^\/+/, '');
   const target = resolve(uiDir, rel);
   if (target !== uiDir && !target.startsWith(`${uiDir}${sep}`)) { sendJson(res, 403, { ok: false, error: 'Forbidden path traversal' }); return; }
   if (!existsSync(target) || !statSync(target).isFile()) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }

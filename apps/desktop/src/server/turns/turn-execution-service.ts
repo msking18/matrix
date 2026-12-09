@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import type { AgentRole, ConversationNodeRecord, ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type { ApiKeysRepository, DagRepository, PersistedNodeTurn, ProvenanceRepository, TurnsRepository, UsageLedgerRepository } from '../../../../../packages/storage/src/index.ts';
 import { evaluateConfidenceGate } from '../../../../../packages/matrix-core/src/index.ts';
-import { classifyShellCommand, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
+import { classifyShellCommand, resolveSandboxSpawnSpec, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { MatrixSettings } from '../registry/global-settings-store.ts';
@@ -103,7 +103,15 @@ export class TurnExecutionService {
     const list = this.transcripts.get(nodeId);
     if (!list || list.length === 0) {
       const node = this.findNode(nodeId), isTemp = Boolean(this.deps.isTemporaryNode?.(nodeId));
-      const msg = isTemp ? 'Temporary conversation node initialized (Memory Bypassed · No .ag-memory-mcp writes).' : 'Hydrated node context & .ag-memory-mcp architectural invariants.';
+      const s = this.deps.getSettings?.();
+      const useBuiltinMem = (s?.memoryBackend ?? 'builtin') === 'builtin' && (s?.agMemoryAutoHydrate ?? true);
+      const msg = isTemp
+        ? 'Temporary conversation node initialized (Memory Bypassed · No .ag-memory-mcp writes).'
+        : useBuiltinMem
+          ? 'Hydrated node context & .ag-memory-mcp architectural invariants.'
+          : s?.memoryBackend === 'mcp'
+            ? 'Node initialized (External Memory MCP mode).'
+            : 'Node initialized (Built-in memory hydration disabled).';
       if (node) this.transcripts.set(nodeId, [{ turnId: `hydrate-${Date.now().toString(36)}`, role: 'system', content: msg, provider: node.activeProvider, modelId: node.activeModelId, costUsd: 0, tokens: 0, timestamp: new Date().toISOString(), status: node.status }]);
     }
     return { nodeId, transcript: [...(this.transcripts.get(nodeId) ?? [])], checkpoints: [...(this.checkpoints.get(nodeId) ?? [])] };
@@ -155,13 +163,20 @@ export class TurnExecutionService {
     const settings = this.deps.getSettings?.();
     const prefixes = settings?.approvedShellPrefixes?.length ? settings.approvedShellPrefixes : DEFAULT_SAFE_PREFIXES;
     const cls = classifyShellCommand(command, prefixes);
-    const sandboxTier = settings?.sandboxMode ?? (input.bypassSandbox ? 'elevated-bypass' : 'TIER1_KERNEL');
+    const cwd = input.cwd?.trim() || this.workspaceDir;
+    const spec = resolveSandboxSpawnSpec({
+      command,
+      cwd,
+      requestedMode: settings?.sandboxMode ?? 'TIER1_KERNEL',
+      allowNetwork: Boolean(input.bypassSandbox),
+    });
+    const sandboxTier = input.bypassSandbox ? 'elevated-bypass' : spec.actualTier;
     const base = { command, decision: cls.decision, reason: cls.reason, matchedRule: cls.matchedRule, sandboxTier };
     if (cls.decision === 'BLOCK') return { ...base, executed: false, output: `BLOCKED by Tier-4 AST Classifier: ${cls.reason}` };
     if (cls.decision === 'REQUIRE_ELEVATION' && !input.bypassSandbox) return { ...base, executed: false, output: `ELEVATION REQUIRED: ${cls.reason} — Enable Bypass Sandbox elevation to run.` };
     const cleanEnv = Object.fromEntries(Object.entries(createCleanProcessEnv(process.env)).filter(([k]) => !/^(force_color|clicolor_force)$/i.test(k)));
     cleanEnv.NO_COLOR = '1'; cleanEnv.FORCE_COLOR = '0';
-    const res = spawnSync(command, { cwd: input.cwd?.trim() || this.workspaceDir, shell: true, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });
+    const res = spawnSync(spec.file, spec.args, { cwd, shell: spec.shell, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });
     const dlp = this.deps.dlpFirewall ?? FALLBACK_DLP;
     const rawOut = [res.stdout, res.stderr, res.error?.message].filter((s): s is string => Boolean(s && s.trim())).join('\n').trim();
     const output = dlp.scrub(rawOut || `(exited with code ${res.status ?? 0})`).sanitizedText;

@@ -1,11 +1,10 @@
-/**
- * @fileoverview Interactive DAG Canvas toolbar with Pan/Select toggle, semantic zoom,
- * group/provider filters, auto-layout selector, node/edge/group actions, and Automations trigger (`ADR D14`).
- */
-import { addOpts, mk, PROVIDERS } from './dag-workbench-drawer.js';
+/** @fileoverview Matrix v3 DAG Canvas toolbar with two clean groups (view + create) and drawn icons. */
+import { h } from './dom.js';
+import { addOpts, PROVIDERS } from './dag-workbench-drawer.js';
+import { mxButton, mxSegmented } from './mx-primitives.js';
 
 const SORT_OPTIONS = [
-  ['', 'Sort / Layout ▾'],
+  ['', 'Sort / Layout'],
   ['topology', 'Topology (BFS)'],
   ['phase', 'Phase Columns'],
   ['group', 'Group Clusters'],
@@ -14,93 +13,91 @@ const SORT_OPTIONS = [
   ['reset', 'Reset Layout'],
 ];
 
-const mkBtn = (cls, text, onclick, aria) => {
-  const b = mk('button', cls, text, null, { type: 'button', onclick });
-  if (aria) b.setAttribute('aria-label', aria);
-  return b;
-};
-
-/**
- * Builds the top DAG canvas control bar and returns element refs for dynamic updates.
- * @param {Record<string, any>} ctx Shell context.
- * @param {Record<string, any>} uiState Shared canvas UI state.
- * @param {Record<string, Function>} handlers Toolbar action callbacks.
- */
+/** Builds the two-group v3 DAG canvas toolbar and returns element refs. */
 export function buildDagToolbar(ctx, uiState, handlers) {
-  const bar = mk('div', 'dag-toolbar', null, { flexShrink: '0' });
-
-  const syncModeBtn = () => {
-    const isSel = uiState.toolMode === 'select';
-    modeBtn.className = isSel ? 'btn btn-sm btn-primary' : 'btn btn-sm';
-    modeBtn.textContent = isSel ? 'Select ⬚' : 'Pan ✋';
-  };
-  const modeBtn = mkBtn('btn btn-sm', 'Pan ✋', () => {
-    uiState.toolMode = uiState.toolMode === 'select' ? 'pan' : 'select';
-    syncModeBtn();
-    handlers.onModeChange?.(uiState.toolMode);
-  }, 'Toggle Pan or Box Select mode');
-  syncModeBtn();
-
-  const zoomBtn = mkBtn('btn btn-sm btn-primary', `Zoom: ${uiState.zoomMode}`, () => {
-    uiState.zoomMode = uiState.zoomMode === 'MICRO' ? 'MACRO' : 'MICRO';
-    zoomBtn.textContent = `Zoom: ${uiState.zoomMode}`;
-    void handlers.onRefresh?.();
+  const modeSeg = mxSegmented({
+    items: [['select', 'Select'], ['pan', 'Pan']],
+    value: uiState.toolMode === 'select' ? 'select' : 'pan',
+    ariaLabel: 'Canvas interaction mode',
+    onChange: (val) => {
+      uiState.toolMode = val;
+      handlers.onModeChange?.(val);
+    },
   });
 
-  const hideBtn = mkBtn('btn btn-sm', `Hide Completed: ${uiState.hideCompleted ? 'ON' : 'OFF'}`, () => {
-    uiState.hideCompleted = !uiState.hideCompleted;
-    hideBtn.textContent = `Hide Completed: ${uiState.hideCompleted ? 'ON' : 'OFF'}`;
-    handlers.onDraw?.();
+  const zoomSeg = mxSegmented({
+    items: [['MACRO', 'Far'], ['MICRO', 'Near']],
+    value: uiState.zoomMode === 'MACRO' ? 'MACRO' : 'MICRO',
+    ariaLabel: 'Node detail level',
+    onChange: (val) => {
+      uiState.zoomMode = val;
+      void handlers.onRefresh?.();
+    },
   });
 
-  const groupSel = addOpts(mk('select', 'select select-inline', null, null, {
-    onchange: () => { uiState.group = groupSel.value; handlers.onDraw?.(); },
+  const hideBtn = mxButton({
+    label: uiState.hideCompleted ? 'Completed: hidden' : 'Completed: shown',
+    size: 'sm',
+    onClick: () => {
+      uiState.hideCompleted = !uiState.hideCompleted;
+      hideBtn.textContent = uiState.hideCompleted ? 'Completed: hidden' : 'Completed: shown';
+      handlers.onDraw?.();
+    },
+  });
+
+  const groupSel = addOpts(h('select', {
+    className: 'mx-select',
+    'aria-label': 'Filter by group',
+    onChange: () => { uiState.group = groupSel.value; handlers.onDraw?.(); },
   }), [['all', 'Group: all']]);
 
-  const provSel = addOpts(mk('select', 'select select-inline', null, null, {
-    onchange: () => { uiState.provider = provSel.value; handlers.onDraw?.(); },
+  const provSel = addOpts(h('select', {
+    className: 'mx-select',
+    'aria-label': 'Filter by provider',
+    onChange: () => { uiState.provider = provSel.value; handlers.onDraw?.(); },
   }), ['all', ...PROVIDERS].map((p) => [p, `Provider: ${p}`]));
 
-  const sortSel = addOpts(mk('select', 'select select-inline', null, null, {
-    onchange: () => {
+  const sortSel = addOpts(h('select', {
+    className: 'mx-select',
+    'aria-label': 'Sort or auto-layout nodes',
+    onChange: () => {
       const mode = sortSel.value;
       sortSel.value = '';
       if (mode) void handlers.onSortLayout?.(mode);
     },
   }), SORT_OPTIONS);
-  sortSel.setAttribute('aria-label', 'Sort or auto-layout nodes');
 
-  const searchIn = mk('input', 'input', null, { maxWidth: '190px' }, {
+  const searchIn = h('input', {
+    className: 'mx-input dag-search',
     type: 'search',
     value: uiState.search || '',
-    placeholder: 'Filter conversation, phase, model...',
-    oninput: () => { uiState.search = searchIn.value; void handlers.onRefresh?.(); },
+    placeholder: 'Filter nodes...',
+    'aria-label': 'Filter conversation nodes',
+    onInput: () => { uiState.search = searchIn.value; void handlers.onRefresh?.(); },
   });
 
-  const purgeBtn = mkBtn('btn btn-sm btn-danger', 'Purge Temp', async () => {
-    await handlers.onPurgeTemp?.();
-  }, 'Purge temporary nodes');
-  purgeBtn.style.display = 'none';
-  purgeBtn.disabled = true;
+  const purgeBtn = mxButton({
+    label: 'Purge temp',
+    variant: 'danger',
+    size: 'sm',
+    disabled: true,
+    title: 'Purge temporary nodes',
+    onClick: () => handlers.onPurgeTemp?.(),
+  });
+  purgeBtn.hidden = true;
 
-  const statusLbl = mk('span', 'mono muted', '', { marginLeft: 'auto', fontSize: '11px' });
+  const statusLbl = h('span', { className: 'mx-small mx-tabular mx-muted' });
 
-  bar.append(
-    modeBtn,
-    zoomBtn,
-    hideBtn,
-    groupSel,
-    provSel,
-    sortSel,
-    searchIn,
-    mkBtn('btn btn-sm btn-primary', '+ Conversation', () => handlers.onCreateConversation?.(false)),
-    mkBtn('btn btn-sm', '+ Temp Node', () => handlers.onCreateConversation?.(true)),
-    mkBtn('btn btn-sm', 'Import ⬇', () => handlers.onImport?.(), 'Import external conversations'),
-    mkBtn('btn btn-sm', 'Link 🔗', () => handlers.onOpenLinkModal?.()),
-    mkBtn('btn btn-sm', 'Automations ⚡', () => handlers.onOpenAutomations?.()),
-    purgeBtn,
+  const viewGroup = h('div', { className: 'dag-toolbar-group' }, modeSeg, zoomSeg, hideBtn, groupSel, provSel, sortSel, searchIn);
+  const createGroup = h('div', { className: 'dag-toolbar-group' },
     statusLbl,
+    mxButton({ label: 'Import', size: 'sm', iconName: 'import', title: 'Import external conversations', onClick: () => handlers.onImport?.() }),
+    mxButton({ label: 'Link', size: 'sm', iconName: 'link', onClick: () => handlers.onOpenLinkModal?.() }),
+    mxButton({ label: 'Temp node', size: 'sm', iconName: 'add', onClick: () => handlers.onCreateConversation?.(true) }),
+    mxButton({ label: 'Conversation', variant: 'primary', size: 'sm', iconName: 'add', onClick: () => handlers.onCreateConversation?.(false) }),
+    purgeBtn,
   );
 
-  return { bar, modeBtn, zoomBtn, hideBtn, groupSel, provSel, sortSel, searchIn, purgeBtn, statusLbl };
+  const bar = h('div', { className: 'dag-toolbar' }, viewGroup, h('span', { className: 'mx-spacer' }), createGroup);
+  return { bar, modeBtn: modeSeg, zoomBtn: zoomSeg, hideBtn, groupSel, provSel, sortSel, searchIn, purgeBtn, statusLbl };
 }

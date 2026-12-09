@@ -68,7 +68,7 @@ export async function expandMcpSlashPrompt(prompt, ctx) {
 
 /** Submits a composer prompt, expanding `/mcp:<server>:<prompt>` via `mcp:getPrompt` when present. */
 export function submitComposerWithMcpSlash({ prompt, concurrencyMode, confIn, thinkSel, orchestrate, mentionsArgs, attachments, ctx, onSubmit }) {
-  const rawStr = confIn.value.trim(), rawConf = rawStr === '' ? undefined : Number(rawStr);
+  const rawStr = confIn?.value?.trim() ?? '', rawConf = rawStr === '' ? undefined : Number(rawStr);
   const confidencePct = rawConf !== undefined && Number.isFinite(rawConf) ? Math.min(100, Math.max(0, rawConf)) : undefined;
   const basePayload = (finalPrompt, extraMcpIds = []) => {
     const mentions = collectSubmitMentions(finalPrompt, mentionsArgs);
