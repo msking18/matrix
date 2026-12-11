@@ -32,6 +32,7 @@ const KNOWN_SECRET_PATTERNS: ReadonlyArray<{ category: string; regex: RegExp }> 
   { category: 'pattern-cerebras-key', regex: /csk-[A-Za-z0-9_-]{20,}/g },
   { category: 'pattern-github-pat', regex: /ghp_[A-Za-z0-9]{20,}/g },
   { category: 'pattern-aws-akia', regex: /AKIA[0-9A-Z]{16}/g },
+  { category: 'pattern-connection-uri', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s'"`@]+:[^\s'"`@]+@[^\s'"`]+/gi },
 ];
 
 const sha256Hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');

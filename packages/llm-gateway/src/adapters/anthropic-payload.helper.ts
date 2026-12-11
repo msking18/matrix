@@ -63,7 +63,8 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
   };
   if (request.temperature !== undefined) payload.temperature = request.temperature;
   applyAnthropicThinking(payload, request);
-  const thinkingEnabled = (payload.thinking as { type?: string } | undefined)?.type === 'enabled';
+  const thinkingType = (payload.thinking as { type?: string } | undefined)?.type;
+  const thinkingEnabled = thinkingType === 'enabled' || thinkingType === 'adaptive';
 
   const ordered = buildByteStableMessages(request.messages);
   const systemBlocks = ordered

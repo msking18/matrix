@@ -89,9 +89,10 @@ export async function* streamAnthropicChat(opts: {
 }): AsyncIterable<StreamChunk> {
   const apiKey = await requireApiKey(opts.apiKeyId, opts.resolveSecret, 'anthropic');
   const timer = createStreamTiming();
+  const hasBinding = Boolean((opts.payload.thinking as { block_binding?: unknown } | undefined)?.block_binding);
   const { body, headers } = await openStreamResponse(
     opts.fetchFn, `${opts.baseUrl}/messages`,
-    { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': opts.anthropicVersion }, body: JSON.stringify({ ...opts.payload, stream: true }) },
+    { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': opts.anthropicVersion, ...(hasBinding ? { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' } : {}) }, body: JSON.stringify({ ...opts.payload, stream: true }) },
     'anthropic', opts.signal,
   );
   const rateLimits: LLMChatResponse['rateLimits'] = {

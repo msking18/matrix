@@ -65,7 +65,15 @@ export class AnthropicAdapter implements LLMProviderAdapter {
   /** Discovers available Anthropic models for the given API key. */
   async discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
-    const { data } = await fetchJson<{ data?: Array<{ id: string; display_name?: string; max_tokens?: number }> }>(
+    const { data } = await fetchJson<{
+      data?: Array<{
+        id: string;
+        display_name?: string;
+        max_tokens?: number;
+        max_input_tokens?: number;
+        capabilities?: { thinking?: { supported?: boolean } };
+      }>;
+    }>(
     this.fetchFn,
     `${this.baseUrl}/models`,
     { method: 'GET', headers: { 'x-api-key': apiKey, 'anthropic-version': this.anthropicVersion } },
@@ -78,10 +86,12 @@ export class AnthropicAdapter implements LLMProviderAdapter {
       provider: this.provider,
       modelId: raw.id,
       displayName: raw.display_name ?? raw.id,
-      contextWindow: 200000,
+      contextWindow: raw.max_input_tokens ?? 200000,
       maxOutputTokens: raw.max_tokens ?? 8192,
       supportsTools: true,
-      supportsThinking: /3-7|sonnet-4|opus-4|haiku-4|thinking/i.test(raw.id),
+      supportsThinking:
+        raw.capabilities?.thinking?.supported ??
+        /3[.-]7|claude-[4-9]|(?:sonnet|opus|haiku)-[4-9]|thinking/i.test(raw.id),
       supportsCaching: true,
       supportsVision: true,
       isLoadedInVram: false,
@@ -96,13 +106,20 @@ export class AnthropicAdapter implements LLMProviderAdapter {
   async chat(request: LLMChatRequest, apiKeyId: string | null): Promise<LLMChatResponse> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
     const start = Date.now();
+    const payload = buildAnthropicPayload(request);
+    const hasBinding = Boolean((payload.thinking as { block_binding?: unknown } | undefined)?.block_binding);
     const { data, headers } = await fetchJson<AnthropicMessagesResponse>(
       this.fetchFn,
       `${this.baseUrl}/messages`,
       {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': this.anthropicVersion },
-        body: JSON.stringify(buildAnthropicPayload(request)),
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': this.anthropicVersion,
+          ...(hasBinding ? { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' } : {}),
+        },
+        body: JSON.stringify(payload),
       },
       this.provider,
     );

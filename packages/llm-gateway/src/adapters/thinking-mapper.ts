@@ -32,12 +32,26 @@ export function resolveThinkingBudget(
 }
 
 const OPENAI_REASONING_MODEL_RE = /^(o1|o3|o4|gpt-5)/i;
+const ANTHROPIC_ADAPTIVE_THINKING_RE = /(?:4[.-][6-9]|[5-9][.-]\d|(?:sonnet|opus|haiku)-[5-9]|claude-[5-9])/i;
 
 /** Applies Anthropic `/messages` thinking & max_tokens/temperature rules to `payload`. */
 export function applyAnthropicThinking(
   payload: Record<string, unknown>,
   request: LLMChatRequest,
 ): void {
+  const isAdaptive = ANTHROPIC_ADAPTIVE_THINKING_RE.test(request.modelId);
+  if (request.thinkingLevel === 'off') {
+    delete payload.thinking;
+    return;
+  }
+  if (isAdaptive) {
+    payload.thinking = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    delete payload.temperature;
+    if (isEffortLevel(request.thinkingLevel)) {
+      payload.output_config = { ...(payload.output_config as Record<string, unknown> | undefined), effort: request.thinkingLevel };
+    }
+    return;
+  }
   const budget = resolveThinkingBudget(request.thinkingLevel, request.thinkingBudgetTokens);
   if (budget === 0) {
     delete payload.thinking;

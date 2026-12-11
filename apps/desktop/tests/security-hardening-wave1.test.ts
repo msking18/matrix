@@ -125,18 +125,36 @@ describe('Wave 1 Security & Permissions Hardening', () => {
   it('blocks .pem/.key reads and masks .env secrets while preserving .env.example', async () => {
     await withTempDir('mtx-w1-read-', async (dir) => {
       writeFileSync(join(dir, 'private.pem'), '-----BEGIN PRIVATE KEY-----\nSECRET\n', 'utf8');
-      writeFileSync(join(dir, '.env'), 'PORT=3000\nOPENAI_API_KEY=sk-proj-1234567890abcdef1234567890\n', 'utf8');
+      writeFileSync(join(dir, 'client_secret_oauth.json'), '{"installed":{"client_secret":"top-secret"}}\n', 'utf8');
+      writeFileSync(join(dir, 'secrets.yaml'), 'db_pass: hunter2\n', 'utf8');
+      writeFileSync(join(dir, '.env'), 'PORT=3000\nOPENAI_API_KEY=sk-proj-1234567890abcdef1234567890\nDATABASE_URL=postgresql://admin:pass123@localhost:5432/app\n', 'utf8');
       writeFileSync(join(dir, '.env.example'), 'OPENAI_API_KEY=your_key_here\n', 'utf8');
       const ctx: ToolExecContext = { mode: 'project', workspaceDir: dir, checkpointId: 'ckpt-w1-1' };
 
-      await assert.rejects(() => executeAgentTool(ctx, { id: 'k1', name: 'read_file', arguments: { filePath: 'private.pem' } }), /protected key file/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'k1', name: 'read_file', arguments: { filePath: 'private.pem' } }), /protected secret\/key file/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'k2', name: 'read_file', arguments: { filePath: 'client_secret_oauth.json' } }), /protected secret\/key file/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'k3', name: 'read_file', arguments: { filePath: 'secrets.yaml' } }), /protected secret\/key file/i);
       const envOut = (await executeAgentTool(ctx, { id: 'e1', name: 'read_file', arguments: { filePath: '.env' } })).output;
       assert.match(envOut, /PORT=3000/);
       assert.match(envOut, /REDACTED_SECRET_LEN_/);
       assert.doesNotMatch(envOut, /sk-proj-1234567890abcdef/);
+      assert.doesNotMatch(envOut, /pass123/);
 
       const exOut = (await executeAgentTool(ctx, { id: 'e2', name: 'read_file', arguments: { filePath: '.env.example' } })).output;
       assert.match(exOut, /your_key_here/);
+
+      for (const cmd of [
+        'findstr /B "DATABASE_URL" .env',
+        'cat .env.local',
+        'type backend\\.env',
+        'Get-Content client_secret_123.json',
+        'cat secrets.yaml',
+        "python -c \"print(open('.env').read())\"",
+      ]) {
+        const res = classifyShellCommand(cmd, DEFAULT_APPROVED_SHELL_PREFIXES);
+        assert.equal(res.decision, 'BLOCK', `Expected shell secret access "${cmd}" to be BLOCKED`);
+      }
+      assert.notEqual(classifyShellCommand('cat .env.example', DEFAULT_APPROVED_SHELL_PREFIXES).decision, 'BLOCK');
     });
   });
 

@@ -27,8 +27,11 @@ export function openFileViewerModal(ctx, opts = {}) {
   if (!filePath) return;
 
   mountModal(`File: ${filePath}`, false, (body, close) => {
-    const dlg = body.closest('.modal-dialog');
-    if (dlg) dlg.style.width = 'min(860px, 94vw)';
+    const dlg = body.closest('.mx-dialog, .modal-dialog');
+    if (dlg) {
+      dlg.style.width = 'min(1040px, 94vw)';
+      dlg.style.maxWidth = '94vw';
+    }
 
     let activeTab = diffText && opts.initialTab === 'diff' ? 'diff' : 'file';
     let fileContent = '';
@@ -63,6 +66,13 @@ export function openFileViewerModal(ctx, opts = {}) {
       syncTabBtns();
     }
 
+    let wrapped = true;
+    const wrapBtn = mk('button', 'btn btn-xs btn-ghost', 'Wrap: On', { type: 'button' });
+    wrapBtn.addEventListener('click', () => {
+      wrapped = !wrapped;
+      wrapBtn.textContent = wrapped ? 'Wrap: On' : 'Wrap: Off';
+      pane.classList.toggle('is-wrapped', wrapped);
+    });
     const copyBtn = mk('button', 'btn btn-xs btn-ghost', 'Copy', { type: 'button' });
     copyBtn.addEventListener('click', async () => {
       const textToCopy = activeTab === 'diff' && diffText ? diffText : fileContent;
@@ -73,10 +83,10 @@ export function openFileViewerModal(ctx, opts = {}) {
         ctx?.showToast?.('Clipboard unavailable', 'error');
       }
     });
-    rightBtns.append(copyBtn);
+    rightBtns.append(wrapBtn, copyBtn);
     toolbar.append(leftMeta, rightBtns);
 
-    const pane = mk('div', 'fv-code-pane');
+    const pane = mk('div', 'fv-code-pane is-wrapped');
     pane.append(mk('div', 'muted mono', 'Loading file...'));
 
     const paint = () => {

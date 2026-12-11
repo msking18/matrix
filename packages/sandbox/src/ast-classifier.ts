@@ -123,6 +123,22 @@ function matchesApprovedPrefix(command: string, approvedPrefixes: readonly strin
   return null;
 }
 
+const SAFE_DOTENV_RE = /^\.env\.(example|sample|template)$/i;
+const SECRET_FILE_BASENAME_RE = /^(?:\.env(?:\..+)?|.+\.(?:pem|key|p12|pfx)|client_secret.*\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|secrets\.(?:json|ya?ml|toml)|\.(?:npmrc|pypirc|netrc)|id_(?:rsa|ed25519|ecdsa)(?:\.pub)?)$/i;
+
+function isSecretFileToken(rawToken: string): boolean {
+  const cleaned = rawToken.replace(/^['"`(\[{<]+|['"`)\]}>,;]+$/g, '');
+  if (!cleaned) return false;
+  const parts = cleaned.split(/[\\/]/);
+  const base = parts[parts.length - 1] ?? '';
+  if (!base || SAFE_DOTENV_RE.test(base)) return false;
+  if (SECRET_FILE_BASENAME_RE.test(base)) return true;
+  // Also catch inline references like open('.env') or Get-Content(.env.local)
+  const embedded = cleaned.match(/(?:^|['"`(\\/=])(\.env(?:\.[A-Za-z0-9_.-]+)?|client_secret[^'"`\s)]*\.json|secrets\.(?:json|ya?ml|toml))(?:$|['"`)\s,;])/i);
+  if (embedded?.[1] && !SAFE_DOTENV_RE.test(embedded[1])) return true;
+  return false;
+}
+
 /**
  * Classifies a shell command into `AUTO_APPROVE`, `REQUIRE_ELEVATION`, or `BLOCK`.
  *
@@ -158,6 +174,13 @@ export function classifyShellCommand(
         decision: 'BLOCK',
         reason: tokenCheck.reason ?? 'Command targets a protected path or credential store',
         matchedRule: 'protected-path-or-command',
+      };
+    }
+    if (isSecretFileToken(token)) {
+      return {
+        decision: 'BLOCK',
+        reason: `Shell command cannot access protected secret/env file: ${token}`,
+        matchedRule: 'secret-file-access',
       };
     }
   }

@@ -58,14 +58,14 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const backdrop = h('div', { className: 'composer-highlight-backdrop', 'aria-hidden': 'true' });
   const sendKeyHint = ctx?.state?.settings?.composerSendKey === 'enter' ? 'Enter to send' : 'Ctrl/Cmd+Enter to send';
   const textarea = h('textarea', {
-    className: 'mx-textarea composer-textarea', rows: 2, 'aria-label': 'Harness prompt',
+    className: 'mx-textarea composer-textarea', rows: 1, 'aria-label': 'Harness prompt',
     placeholder: isProj ? `Prompt this node. Type @ for files, / for actions (${sendKeyHint})` : `Ask anything. Type @ for files, / for actions (${sendKeyHint})`,
   });
 
   const syncBackdrop = () => syncComposerHighlightBackdrop(backdrop, textarea);
   const autoGrow = () => {
     textarea.style.height = 'auto';
-    const px = `${Math.min(200, Math.max(48, textarea.scrollHeight))}px`;
+    const px = `${Math.min(200, Math.max(36, textarea.scrollHeight))}px`;
     textarea.style.height = px; backdrop.style.height = px; syncBackdrop();
   };
   const stripTrigger = (trig, replacement = '') => {

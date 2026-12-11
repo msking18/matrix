@@ -99,8 +99,8 @@ export function runReadFile(p: ScopedToolParams): { output: string } {
   const relRead = p.mode === 'impromptu' ? normImpromptuRel(p.wsDir, String(p.args.filePath ?? p.args.path ?? ''), false) : String(p.args.filePath ?? p.args.path ?? '');
   const resolved = resolveScopedReadPath(p.wsDir, relRead, p.folders);
   const base = basename(resolved.abs).toLowerCase();
-  if (/\.(pem|key|p12|pfx)$/i.test(base)) {
-    throw new Error(`Access denied for protected key file: ${resolved.rel}`);
+  if (/^(?:.+\.(?:pem|key|p12|pfx)|client_secret.*\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|secrets\.(?:json|ya?ml|toml)|\.(?:npmrc|pypirc|netrc)|id_(?:rsa|ed25519|ecdsa))$/i.test(base)) {
+    throw new Error(`Access denied for protected secret/key file: ${resolved.rel}`);
   }
   const buf = readFileSync(resolved.abs);
   if (buf.includes(0)) return { output: `[Binary file: ${resolved.rel} (${buf.length} bytes)]` };
@@ -138,7 +138,7 @@ export function runSearchFiles(p: ScopedToolParams): { output: string } {
   const dirArg = typeof p.args.dirPath === 'string' ? (p.mode === 'impromptu' ? normImpromptuRel(p.wsDir, p.args.dirPath, true) : p.args.dirPath) : '.';
   const resolved = resolveScopedReadPath(p.wsDir, dirArg, p.folders);
   if (!resolved.externalRoot && !(p.folders?.includedSubdirs?.length) && !(p.folders?.externalFolders?.length)) {
-    const rgArgs = ['--no-heading', '--line-number', '--color=never', '--no-require-git', '--max-count=10', '--glob', '!.git/**', '--glob', '!node_modules/**', '--glob', '!.matrix/**'];
+    const rgArgs = ['--no-heading', '--line-number', '--color=never', '--no-require-git', '--max-count=10', '--glob', '!.git/**', '--glob', '!node_modules/**', '--glob', '!.matrix/**', '--glob', '!.env', '--glob', '!.env.*', '--glob', '.env.example', '--glob', '.env.sample', '--glob', '.env.template', '--glob', '!*.pem', '--glob', '!*.key', '--glob', '!*.p12', '--glob', '!*.pfx', '--glob', '!*client_secret*.json', '--glob', '!*service*account*.json', '--glob', '!*credentials*.json', '--glob', '!secrets.*'];
     for (const ex of p.folders?.excludedSubdirs ?? []) rgArgs.push('--glob', `!${normSeg(ex)}/**`);
     if (!isRegex) rgArgs.push('-F', '-i'); else if (!caseSensitive) rgArgs.push('-i');
     if (fileGlob) rgArgs.push('-g', fileGlob);
