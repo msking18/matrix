@@ -114,11 +114,63 @@ function scanWorkspace(workspaceDir: string, projectName?: string): SeedNode[] {
   if (manifests.includes('pyproject.toml') || manifests.includes('requirements.txt')) runLines.push('- `pytest`');
   if (runLines.length === 1) runLines.push('- No build or test commands detected yet.');
 
+  const isEmpty = manifests.length === 0 && treeLines.length === 0;
+  const emptyTag = isEmpty ? ['bootstrap-empty'] : [];
   return [
-    { id: 'arch-tech-stack', slug: 'tech-stack', title: 'Tech Stack', summary: stackLines.join('\n'), tags: ['bootstrap', 'tech-stack'], files: manifests },
-    { id: 'arch-project-structure', slug: 'project-structure', title: 'Project Structure', summary: structLines.join('\n'), tags: ['bootstrap', 'structure'], files: detectedEntries },
-    { id: 'arch-build-run', slug: 'build-run', title: 'Build & Run', summary: runLines.join('\n'), tags: ['bootstrap', 'scripts'], files: pkg ? ['package.json'] : manifests },
+    { id: 'arch-tech-stack', slug: 'tech-stack', title: 'Tech Stack', summary: stackLines.join('\n'), tags: ['bootstrap', 'tech-stack', ...emptyTag], files: manifests },
+    { id: 'arch-project-structure', slug: 'project-structure', title: 'Project Structure', summary: structLines.join('\n'), tags: ['bootstrap', 'structure', ...emptyTag], files: detectedEntries },
+    { id: 'arch-build-run', slug: 'build-run', title: 'Build & Run', summary: runLines.join('\n'), tags: ['bootstrap', 'scripts', ...emptyTag], files: pkg ? ['package.json'] : manifests },
   ];
+}
+
+function hasEmptyBootstrapStub(db: DatabaseSync): boolean {
+  try {
+    const row = db
+      .prepare(
+        `SELECT 1 AS ok FROM memory_nodes
+         WHERE id = 'arch-tech-stack'
+           AND (tags_json LIKE '%"bootstrap-empty"%' OR summary LIKE '%Empty / Scratch Workspace%')
+         LIMIT 1`,
+      )
+      .get() as { ok?: number } | undefined;
+    return row?.ok === 1;
+  } catch {
+    return false;
+  }
+}
+
+function upsertSeedNodes(db: DatabaseSync, nodes: SeedNode[], now: string): number {
+  const upd = db.prepare(`
+    UPDATE memory_nodes
+    SET title = ?, summary = ?, tags_json = ?, files_json = ?, updated_at = ?
+    WHERE id = ?
+  `);
+  const ins = db.prepare(`
+    INSERT OR IGNORE INTO memory_nodes (id, slug, category, title, summary, tags_json, files_json, created_at, updated_at)
+    VALUES (?, ?, 'architecture', ?, ?, ?, ?, ?, ?)
+  `);
+  let touched = 0;
+  for (const n of nodes) {
+    const u = upd.run(n.title, n.summary, JSON.stringify(n.tags), JSON.stringify(n.files), now, n.id);
+    if (Number(u.changes) > 0) touched += Number(u.changes);
+    else touched += Number(ins.run(n.id, n.slug, n.title, n.summary, JSON.stringify(n.tags), JSON.stringify(n.files), now, now).changes);
+  }
+  const hasMemories = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'memories'").get() as { ok?: number } | undefined;
+  if (hasMemories?.ok === 1) {
+    const cols = new Set((db.prepare('PRAGMA table_info(memories)').all() as Array<{ name?: string }>).map((c) => c.name ?? ''));
+    const useStatus = cols.has('status');
+    const memUpd = db.prepare(`UPDATE memories SET title = ?, summary = ?, tags_json = ?, files_json = ?, updated_at = ? WHERE id = ?`);
+    const memIns = db.prepare(
+      useStatus
+        ? `INSERT OR IGNORE INTO memories (id, slug, category, title, summary, tags_json, files_json, status, created_at, updated_at) VALUES (?, ?, 'architecture', ?, ?, ?, ?, 'active', ?, ?)`
+        : `INSERT OR IGNORE INTO memories (id, slug, category, title, summary, tags_json, files_json, created_at, updated_at) VALUES (?, ?, 'architecture', ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const n of nodes) {
+      const u = memUpd.run(n.title, n.summary, JSON.stringify(n.tags), JSON.stringify(n.files), now, n.id);
+      if (Number(u.changes) === 0) memIns.run(n.id, n.slug, n.title, n.summary, JSON.stringify(n.tags), JSON.stringify(n.files), now, now);
+    }
+  }
+  return touched;
 }
 
 function insertSeedNodes(db: DatabaseSync, nodes: SeedNode[], now: string): number {
@@ -154,14 +206,35 @@ export function ensureProjectMemoryInitialized(
 ): ProjectMemoryBootstrapResult {
   const res = resolveAgMemoryStore(workspaceDir, options?.dataRoot);
   if (res.dbPath && existsSync(res.dbPath)) {
+    let needsStubRefresh = false;
     const existingDb = new DatabaseSync(res.dbPath, { readOnly: true });
     try {
       existingDb.exec('PRAGMA busy_timeout = 5000;');
       if (hasArchitectureRow(existingDb)) {
-        return { dbPath: res.dbPath, created: false, seededCount: 0, alreadyInitialized: true };
+        needsStubRefresh = hasEmptyBootstrapStub(existingDb);
+        if (!needsStubRefresh) {
+          return { dbPath: res.dbPath, created: false, seededCount: 0, alreadyInitialized: true };
+        }
       }
     } finally {
       existingDb.close();
+    }
+    if (needsStubRefresh) {
+      const refreshedNodes = scanWorkspace(workspaceDir, options?.projectName);
+      if (refreshedNodes[0]?.tags.includes('bootstrap-empty')) {
+        return { dbPath: res.dbPath, created: false, seededCount: 0, alreadyInitialized: true };
+      }
+      const now = new Date().toISOString();
+      const rwDb = new DatabaseSync(res.dbPath);
+      let seededCount = 0;
+      try {
+        rwDb.exec('PRAGMA busy_timeout = 5000;');
+        initAgMemorySchema(rwDb);
+        seededCount = upsertSeedNodes(rwDb, refreshedNodes, now);
+      } finally {
+        rwDb.close();
+      }
+      return { dbPath: res.dbPath, created: false, seededCount, alreadyInitialized: false };
     }
   }
 

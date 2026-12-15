@@ -33,6 +33,15 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
     category: { type: 'string', enum: [...VALID_MEMORY_CATEGORIES], description: 'Optional memory category filter.' },
     limit: { type: 'number', description: 'Optional maximum number of records to return.' },
   }),
+  def('web_search', 'Search the public internet using built-in headless search and return top result titles, URLs, and snippets.', {
+    query: { type: 'string', description: 'Search query string.' },
+    limit: { type: 'number', description: 'Maximum results to return (1-15, default 8).' },
+  }, ['query']),
+  def('web_browse', 'Fetch and extract readable text + links from a public http(s) webpage using built-in headless Chrome (with fetch fallback).', {
+    url: { type: 'string', description: 'Public http:// or https:// URL to browse.' },
+    useHeadless: { type: 'boolean', description: 'Use headless Chrome/Edge DOM rendering when available (default true).' },
+    maxChars: { type: 'number', description: 'Maximum extracted text characters (1000-20000, default 12000).' },
+  }, ['url']),
 ];
 
 const withTargetDir = (props: Record<string, unknown>): Record<string, unknown> => ({ ...props, ...TARGET_DIR_PROP });

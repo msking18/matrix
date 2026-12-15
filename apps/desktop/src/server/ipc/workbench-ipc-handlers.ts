@@ -2,7 +2,7 @@
  * @fileoverview Builds the full `DesktopIpcDependencies['workbench']` channel map
  * spanning workspace runtime rebinding, Launchpad, impromptu chats, SSE turns, and CRUD.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { DesktopIpcDependencies } from '../../main/ipc-router.ts';
 import type { StartTurnInput, StartTurnResult, WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
@@ -86,8 +86,10 @@ export function createWorkbenchIpcHandlers(
       return ctx;
     },
     'workspace:readFile': async (req) => {
-      const rootDir = req?.conversationId ? (globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '') : getRuntime().workspaceDir;
-      return readContainedWorkspaceFile(rootDir, req?.filePath ?? '');
+      const rt = getRuntime();
+      const rootDir = req?.conversationId ? (globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '') : rt.workspaceDir;
+      const folders = req?.conversationId ? undefined : rt.workspaceSettingsStore.getSettings().folders;
+      return readContainedWorkspaceFile(rootDir, req?.filePath ?? '', folders);
     },
     'workspace:switchProject': async (req) => {
       const targetDir = typeof req?.workspaceDir === 'string' && req.workspaceDir.trim() ? resolve(req.workspaceDir.trim()) : '';
@@ -96,8 +98,16 @@ export function createWorkbenchIpcHandlers(
       return activateRebound(targetDir);
     },
     'project:openOrCreate': async (req) => {
+      let isNewEmptyDir = false;
+      if (req.mode === 'NEW') {
+        const targetDir = !req.usePathAsRoot && req.name?.trim() ? resolve(req.path, req.name.trim()) : resolve(req.path);
+        isNewEmptyDir = !existsSync(targetDir) || readdirSync(targetDir).filter((n) => n !== '.git' && n !== '.matrix').length === 0;
+      }
       const probe = new WorkspaceService(null, () => globalRegistry.settings.getGlobalSettings());
       const opened = await openOrCreateProjectWorkspace(probe, req, undefined, getRuntime().scanner.getAgMemoryDataDir?.());
+      if (req.mode === 'NEW' && isNewEmptyDir) {
+        globalRegistry.vault.secrets.setWorkspaceTrusted(opened.workspaceDir, true);
+      }
       return activateRebound(opened.workspaceDir);
     },
     'settings:update': async (req) => getRuntime().workspaceService.updateSettings(req),
@@ -133,6 +143,8 @@ export function createWorkbenchIpcHandlers(
       return rt.turnService.dispatchTurn(req);
     },
     'orchestrator:startTurn': async (req) => turnRunner.startTurn(req),
+    'orchestrator:updatePendingMessage': async (req) => ({ updated: turnRunner.updatePendingMessage(req) }),
+    'orchestrator:deletePendingMessage': async (req) => ({ deleted: turnRunner.deletePendingMessage(req) }),
     'orchestrator:revertTurn': async (req) => {
       const rt = getRuntime();
       return revertConversationToTurn(

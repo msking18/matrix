@@ -97,9 +97,10 @@ export function openWorkspaceSwitcherModal(ctx, onOpenAdd) {
       else if (ev.key === 'Enter' && rendered[selectedIdx]) { ev.preventDefault(); void pickTarget(rendered[selectedIdx].idOrDir); }
     });
 
-    void ctx?.invokeIpc?.('workspace:listRegistry', {}).then((res) => {
+    void ctx?.invokeIpc?.('workspace:listRegistry', { includeArchived: false }).then((res) => {
       if (disposed) return;
-      if (Array.isArray(res?.workspaces)) { registryItems = res.workspaces; rendered = renderList(); }
+      const list = Array.isArray(res?.active) ? res.active : (Array.isArray(res?.workspaces) ? res.workspaces : null);
+      if (list) { registryItems = list; rendered = renderList(); }
     }).catch(() => undefined);
   });
 }

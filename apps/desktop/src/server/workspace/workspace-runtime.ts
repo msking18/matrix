@@ -121,7 +121,7 @@ export class WorkspaceRuntime {
     this._hasWorkspace = false;
     this.disposedUnbound = true;
     this.subagentManager.abortAll();
-    this.backgroundTaskManager.killAll();
+    this.backgroundTaskManager.killAll(true);
     this._swarm?.swarmOrchestrator.dispose();
     this.mcpRegistry?.dispose();
     try { if (this.ownsEnclave) this.enclave.destroy(); } finally {

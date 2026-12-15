@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -13,6 +13,9 @@ import {
   assertWritableWorkspacePath,
   buildKernelSandboxProfile,
   classifyShellCommand,
+  deleteCheckpointDir,
+  getCasBlobPath,
+  pruneWorkspaceCheckpoints,
   SandboxExecutor,
   WorkspaceCheckpointer,
 } from '../src/index.ts';
@@ -195,6 +198,113 @@ describe('SandboxExecutor', () => {
     } finally {
       rmSync(tmpWorkspace, { recursive: true, force: true });
       rmSync(tmpScratch, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('CAS Checkpoint Deduplication & Retention Pruning', () => {
+  it('deduplicates unchanged files into gzipped CAS objects without creating legacy files/ dirs', () => {
+    const tmpWorkspace = mkdtempSync(path.join(os.tmpdir(), 'matrix-cas-'));
+    try {
+      writeFileSync(path.join(tmpWorkspace, 'shared.txt'), 'repeated content '.repeat(50), 'utf8');
+      writeFileSync(path.join(tmpWorkspace, 'mutable.txt'), 'v1', 'utf8');
+
+      const cp = new WorkspaceCheckpointer();
+      const s1 = cp.createCheckpoint(tmpWorkspace, 'ckpt-1');
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-1', 'files')), false);
+
+      writeFileSync(path.join(tmpWorkspace, 'mutable.txt'), 'v2', 'utf8');
+      const s2 = cp.createCheckpoint(tmpWorkspace, 'ckpt-2');
+      assert.notEqual(s1.treeHash, s2.treeHash);
+
+      const objectsDir = path.join(tmpWorkspace, '.matrix', 'checkpoints', 'objects');
+      let blobCount = 0;
+      for (const bucket of readdirSync(objectsDir)) {
+        blobCount += readdirSync(path.join(objectsDir, bucket)).length;
+      }
+      // 3 distinct blobs total: shared.txt (1), mutable v1 (1), mutable v2 (1)
+      assert.equal(blobCount, 3);
+
+      // Verify gzipped blob is smaller than raw repeated content
+      const manifest1 = JSON.parse(readFileSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-1', 'manifest.json'), 'utf8')) as {
+        version: number;
+        files: Array<{ path: string; sha256: string }>;
+      };
+      assert.equal(manifest1.version, 2);
+      const sharedEntry = manifest1.files.find((f) => f.path === 'shared.txt')!;
+      const blobPath = getCasBlobPath(tmpWorkspace, sharedEntry.sha256);
+      assert.ok(readFileSync(blobPath).byteLength < Buffer.byteLength('repeated content '.repeat(50)));
+    } finally {
+      rmSync(tmpWorkspace, { recursive: true, force: true });
+    }
+  });
+
+  it('rolls back legacy files/ checkpoints when present', () => {
+    const tmpWorkspace = mkdtempSync(path.join(os.tmpdir(), 'matrix-legacy-'));
+    try {
+      const target = path.join(tmpWorkspace, 'a.txt');
+      writeFileSync(target, 'mutated', 'utf8');
+      const legacyFilesDir = path.join(tmpWorkspace, '.matrix', 'checkpoints', 'legacy-1', 'files');
+      mkdirSync(legacyFilesDir, { recursive: true });
+      writeFileSync(path.join(legacyFilesDir, 'a.txt'), 'legacy-original', 'utf8');
+      const sha = 'a'.repeat(64);
+      writeFileSync(
+        path.join(tmpWorkspace, '.matrix', 'checkpoints', 'legacy-1', 'manifest.json'),
+        JSON.stringify({ checkpointId: 'legacy-1', treeHash: sha, files: [{ path: 'a.txt', sha256: sha }] }),
+        'utf8',
+      );
+
+      const res = new WorkspaceCheckpointer().rollbackToCheckpoint(tmpWorkspace, 'legacy-1');
+      assert.equal(res.restoredFiles, 1);
+      assert.equal(readFileSync(target, 'utf8'), 'legacy-original');
+    } finally {
+      rmSync(tmpWorkspace, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes older top-level checkpoints while preserving newest N, their sub-checkpoints, and shared CAS blobs', () => {
+    const tmpWorkspace = mkdtempSync(path.join(os.tmpdir(), 'matrix-prune-'));
+    try {
+      const cp = new WorkspaceCheckpointer();
+      const mkWithTs = (id: string, content: string, iso: string, subId?: string) => {
+        writeFileSync(path.join(tmpWorkspace, 'data.txt'), content, 'utf8');
+        cp.createCheckpoint(tmpWorkspace, id);
+        const mPath = path.join(tmpWorkspace, '.matrix', 'checkpoints', id, 'manifest.json');
+        const m = JSON.parse(readFileSync(mPath, 'utf8')) as Record<string, unknown>;
+        m.createdAt = iso;
+        writeFileSync(mPath, JSON.stringify(m, null, 2), 'utf8');
+        if (subId) {
+          cp.createCheckpoint(tmpWorkspace, subId);
+          writeFileSync(
+            path.join(tmpWorkspace, '.matrix', 'checkpoints', id, 'sub-checkpoints.json'),
+            JSON.stringify([subId]),
+            'utf8',
+          );
+        }
+      };
+
+      mkWithTs('ckpt-old-1', 'only-in-old-1', '2026-01-01T00:00:00.000Z');
+      mkWithTs('ckpt-old-2', 'shared-with-new', '2026-01-02T00:00:00.000Z');
+      mkWithTs('ckpt-new-1', 'shared-with-new', '2026-01-03T00:00:00.000Z', 'sub-new-1');
+      mkWithTs('ckpt-new-2', 'latest-content', '2026-01-04T00:00:00.000Z');
+
+      const pruneRes = pruneWorkspaceCheckpoints(tmpWorkspace, 2);
+      assert.equal(pruneRes.keptCheckpoints, 2);
+      assert.equal(pruneRes.removedCheckpoints, 2);
+      assert.equal(pruneRes.removedObjects, 1); // 'only-in-old-1' swept; 'shared-with-new' kept
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-old-1')), false);
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-old-2')), false);
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-new-1')), true);
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'sub-new-1')), true);
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'ckpt-new-2')), true);
+
+      // Deleting ckpt-new-1 cascades to sub-new-1 and sweeps its unreferenced blobs
+      const delRes = deleteCheckpointDir(tmpWorkspace, 'ckpt-new-1', { sweep: true });
+      assert.equal(delRes.removedCheckpoints, 2);
+      assert.equal(existsSync(path.join(tmpWorkspace, '.matrix', 'checkpoints', 'sub-new-1')), false);
+      assert.ok(delRes.removedObjects >= 1);
+    } finally {
+      rmSync(tmpWorkspace, { recursive: true, force: true });
     }
   });
 });

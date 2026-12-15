@@ -1,11 +1,13 @@
 /** @fileoverview Collapsible single-line step rows and diff DOM builder for the Node Harness trail. */
 
 const PILLS = {
-  read_file: 'READ', write_file: 'WRITE', edit_file: 'EDIT', run_shell: 'SHELL',
+  read_file: 'READ', write_file: 'WRITE', edit_file: 'EDIT', multi_edit: 'MULTI-EDIT',
+  move_file: 'MOVE', delete_file: 'DELETE', run_shell: 'SHELL',
   list_files: 'FILES', search_files: 'SEARCH', spawn_subagent: 'SUBAGENT',
   search_memory: 'MEMORY', load_skill: 'SKILL', list_capabilities: 'CAPS', inspect_attachment: 'ATTACH',
+  web_search: 'WEB SEARCH', web_browse: 'WEB BROWSE',
 };
-const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
+const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'multi_edit']);
 const trunc = (s, n = 72) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 3)}...` : t;
@@ -26,13 +28,38 @@ export function buildDiffPre(diffText) {
   return pre;
 }
 
+/** Formats a `read_file` output into an Antigravity-style highlighted block with omitted-line markers. */
+export function buildReadBlockPreview(output, filePath, args, onOpenFile) {
+  const text = String(output || '').replace(/\r\n/g, '\n');
+  const lines = text.split('\n');
+  const hdrMatch = lines[0]?.match(/^\[Lines\s+(\d+)-(\d+)\s+of\s+(\d+)\s+total\]/i);
+  const start = hdrMatch ? Number(hdrMatch[1]) : (Number(args?.startLine) || 1);
+  const end = hdrMatch ? Number(hdrMatch[2]) : start + Math.max(0, lines.length - 1);
+  const total = hdrMatch ? Number(hdrMatch[3]) : end;
+  const codeLines = hdrMatch ? lines.slice(1) : lines;
+
+  const wrap = mk('div', 'read-block-wrap');
+  const pre = mk('pre', 'read-block-pre mono');
+  if (start > 1) pre.append(mk('span', 'read-omitted', `… ${start - 1} line(s) omitted above …`));
+  for (const ln of codeLines) pre.append(mk('span', 'read-line', ln || ' '));
+  if (total > end) pre.append(mk('span', 'read-omitted', `… ${total - end} line(s) omitted below …`));
+  wrap.append(pre);
+  if (filePath && onOpenFile) {
+    const openBtn = mk('button', 'btn btn-xs btn-ghost', 'Open Full File ⤢', { type: 'button', style: 'margin-top:4px' });
+    openBtn.addEventListener('click', () => { onOpenFile(filePath, ''); });
+    wrap.append(openBtn);
+  }
+  return { wrap, rangeLabel: hdrMatch ? `L${start}–${end}` : '' };
+}
+
 /** Extracts display pill, filePath (for file tools), and 1-line summary from tool arguments. */
 export function extractStepInfo(toolName, args) {
   const name = String(toolName || 'tool').trim();
   const pill = PILLS[name] || name.toUpperCase();
   const a = args && typeof args === 'object' ? args : {};
   const filePath = FILE_TOOLS.has(name) ? String(a.filePath || a.path || '') : '';
-  const raw = filePath || a.command || a.query || a.task || a.prompt || a.skillName || a.name || a.dirPath || a.path || a.attachmentId || '';
+  const range = name === 'read_file' && (a.startLine || a.endLine) ? ` (L${a.startLine || 1}${a.endLine ? `–${a.endLine}` : '+'})` : '';
+  const raw = (filePath ? `${filePath}${range}` : '') || a.command || a.query || a.url || a.task || a.prompt || a.skillName || a.name || a.dirPath || a.path || a.attachmentId || '';
   return { pill, filePath, summary: trunc(raw) };
 }
 
@@ -67,7 +94,7 @@ function buildShellOutputBlock(sh, args, ok) {
 }
 
 /** Creates a collapsed-by-default `<details class="step-row">` for a tool invocation. */
-export function createStepRow({ toolName, args, onOpenFile }) {
+export function createStepRow({ toolName, args, source, onOpenFile }) {
   const info = extractStepInfo(toolName, args);
   let curFilePath = info.filePath;
   let curDiffText = '';
@@ -78,7 +105,8 @@ export function createStepRow({ toolName, args, onOpenFile }) {
   const pill = mk('span', 'step-pill mono', info.pill);
   let targetEl = mk('span', 'step-target mono muted', info.summary || toolName || 'tool');
   const badge = mk('span', 'badge badge-gold', 'RUNNING');
-  head.append(chev, pill, targetEl, badge);
+  if (source === 'planner') head.append(chev, mk('span', 'mx-tag', 'Planner'), pill, targetEl, badge);
+  else head.append(chev, pill, targetEl, badge);
 
   const body = mk('div', 'step-row-body');
   const argsText = sanitizeArgs(args);
@@ -119,6 +147,13 @@ export function createStepRow({ toolName, args, onOpenFile }) {
       if (output) {
         const sh = toolName === 'run_shell' ? parseShellOutput(output) : null;
         if (sh) { body.append(buildShellOutputBlock(sh, args, ok)); el.open = true; }
+        else if (toolName === 'read_file' && ok) {
+          const { wrap, rangeLabel } = buildReadBlockPreview(output, curFilePath, args, onOpenFile);
+          if (rangeLabel && targetEl.tagName === 'BUTTON' && !targetEl.textContent.includes(rangeLabel)) {
+            targetEl.textContent = `${curFilePath} (${rangeLabel})`;
+          }
+          body.append(wrap);
+        }
         else { const out = mk('pre', 'md-pre', String(output)); out.style.marginTop = '4px'; body.append(out); }
       } else if (toolName === 'run_shell') el.open = true;
     },

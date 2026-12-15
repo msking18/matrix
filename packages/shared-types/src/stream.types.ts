@@ -29,4 +29,6 @@ export interface StreamChunk {
   usage?: NormalizedTokenUsage;
   /** Live provider rate-limit headers captured from the streaming HTTP response. */
   rateLimits?: LLMChatResponse['rateLimits'];
+  /** Terminal provider finish/stop reason emitted on `type === 'done'` (e.g. `stop`, `length`, `max_tokens`). */
+  finishReason?: string;
 }

@@ -2,18 +2,19 @@
  * @fileoverview Fail-closed pre-edit file snapshots, checkpoint rollbacks, shell checkpointing,
  * scoped write/edit/multi_edit/move/delete execution, provenance event seams, and attachment inspection.
  */
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { ProvenanceRepository } from '../../../../../packages/storage/src/index.ts';
-import { WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
+import { readCasBlob, WorkspaceCheckpointer, writeCasBlob } from '../../../../../packages/sandbox/src/index.ts';
 import type { HarnessAttachmentInput } from '../../ipc/harness-contracts.ts';
 import { buildCompactDiff } from './agent-tools-defs.ts';
 import { resolveScopedWritePath } from '../workspace/workspace-scope.helper.ts';
 import { WorkspaceSettingsStore, type WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
 
 /** Pre-edit file state entry persisted to `<workspaceDir>/.matrix/checkpoints/<id>/files.json`. */
-export interface FileSnapshotEntry { filePath: string; existed: boolean; contentBase64: string; }
+export interface FileSnapshotEntry { filePath: string; existed: boolean; sha256?: string; contentBase64?: string; }
 
 /** Structured file mutation event emitted by scoped write/edit/move/delete tools for provenance tracking. */
 export interface ToolProvEvent {
@@ -54,7 +55,7 @@ export function applyTextEdit(prevText: string, oldText: string, newText: string
 
 /** Persists original file bytes before first mutation in a checkpoint, failing closed on invalid ids. */
 export function snapshotPreEditFailClosed(workspaceDir: string, ckptId: string, relPath: string, targetAbs: string): void {
-  if (!ckptId || ckptId === '.' || ckptId === '..' || !SAFE_CKPT_RE.test(ckptId)) throw new Error('Invalid or missing checkpointId for file snapshot.');
+  if (!ckptId || ckptId === '.' || ckptId === '..' || ckptId === 'objects' || !SAFE_CKPT_RE.test(ckptId)) throw new Error('Invalid or missing checkpointId for file snapshot.');
   const ckptDir = join(resolve(workspaceDir), '.matrix', 'checkpoints', ckptId);
   if (!relPath.startsWith('@ext/') && existsSync(join(ckptDir, 'manifest.json'))) return;
   const snapPath = join(ckptDir, 'files.json');
@@ -62,14 +63,21 @@ export function snapshotPreEditFailClosed(workspaceDir: string, ckptId: string, 
   if (!Array.isArray(entries)) throw new Error('Corrupt checkpoint snapshot index.');
   if (entries.some((e) => e.filePath === relPath)) return;
   const existed = existsSync(targetAbs);
-  entries.push({ filePath: relPath, existed, contentBase64: existed ? readFileSync(targetAbs).toString('base64') : '' });
+  if (existed) {
+    const buf = readFileSync(targetAbs);
+    const sha256 = createHash('sha256').update(buf).digest('hex');
+    writeCasBlob(workspaceDir, sha256, buf);
+    entries.push({ filePath: relPath, existed: true, sha256 });
+  } else {
+    entries.push({ filePath: relPath, existed: false });
+  }
   mkdirSync(dirname(snapPath), { recursive: true });
   writeFileSync(snapPath, JSON.stringify(entries, null, 2), 'utf8');
 }
 
 /** Restores or deletes per-file snapshots saved in `<workspaceDir>/.matrix/checkpoints/<id>/files.json`. */
 export function rollbackFileSnapshots(workspaceDir: string, checkpointId: string, folders?: WorkspaceFolderConfig): { restored: number; removed: number } {
-  if (!checkpointId || checkpointId === '.' || checkpointId === '..' || !SAFE_CKPT_RE.test(checkpointId)) return { restored: 0, removed: 0 };
+  if (!checkpointId || checkpointId === '.' || checkpointId === '..' || checkpointId === 'objects' || !SAFE_CKPT_RE.test(checkpointId)) return { restored: 0, removed: 0 };
   const snapPath = join(resolve(workspaceDir), '.matrix', 'checkpoints', checkpointId, 'files.json');
   if (!existsSync(snapPath)) return { restored: 0, removed: 0 };
   const resolvedFolders = folders ?? new WorkspaceSettingsStore(workspaceDir).getSettings().folders;
@@ -77,7 +85,12 @@ export function rollbackFileSnapshots(workspaceDir: string, checkpointId: string
   let restored = 0, removed = 0;
   for (const entry of JSON.parse(readFileSync(snapPath, 'utf8')) as FileSnapshotEntry[]) {
     const { abs } = resolveScopedWritePath(workspaceDir, entry.filePath, rollbackScope);
-    if (entry.existed) { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, Buffer.from(entry.contentBase64 ?? '', 'base64')); restored++; }
+    if (entry.existed) {
+      mkdirSync(dirname(abs), { recursive: true });
+      const data = entry.sha256 ? readCasBlob(workspaceDir, entry.sha256) : Buffer.from(entry.contentBase64 ?? '', 'base64');
+      writeFileSync(abs, data);
+      restored++;
+    }
     else if (existsSync(abs)) { unlinkSync(abs); removed++; }
   }
   return { restored, removed };
@@ -123,7 +136,11 @@ export function runScopedWriteOrEdit(p: ScopedToolParams & { toolName: 'write_fi
 export function runMultiEdit(p: ScopedToolParams): { output: string; diffText: string; editedFile: string; provEvent: ToolProvEvent } {
   const rawPath = p.mode === 'impromptu' ? normImpromptuRel(p.wsDir, String(p.args.filePath ?? '').trim(), false) : String(p.args.filePath ?? '').trim();
   if (!rawPath) throw new Error('multi_edit requires filePath.');
-  const edits = p.args.edits;
+  let edits = p.args.edits;
+  if (typeof edits === 'string') {
+    try { edits = JSON.parse(edits.trim()); }
+    catch { throw new Error('multi_edit received malformed stringified JSON for edits; pass a native JSON array of { oldText, newText } objects (or use edit_file for a single edit).'); }
+  }
   if (!Array.isArray(edits) || edits.length === 0) throw new Error('multi_edit requires a non-empty edits array.');
   const { abs: targetAbs, rel: relPath } = resolveScopedWritePath(p.wsDir, rawPath, p.folders);
   if (!existsSync(targetAbs)) throw new Error(`File not found: ${relPath}`);

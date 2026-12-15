@@ -19,7 +19,7 @@ export interface TurnUsageAccumulator {
 }
 
 export interface TurnUsageSummary {
-  totalTokens: number; promptTokens: number; completionTokens: number;
+  totalTokens: number; promptTokens: number; completionTokens: number; lastStepPromptTokens: number;
   costUsd: number; inputCostUsd: number; outputCostUsd: number; resolvedModel: string;
 }
 
@@ -55,7 +55,7 @@ export function computeTurnUsageSummary(
   const pricing = getModelPricing(opts.provider, acc.resolvedModel, opts.customCatalog);
 
   let costUsd = 0, inputCostUsd = 0, outputCostUsd = 0;
-  if (!opts.warningCode && !isLocal && !isFreeTier) {
+  if (!opts.warningCode && !isLocal) {
     const samples = acc.samples && acc.samples.length > 0 ? acc.samples : [{ inputTokens: acc.inTok, outputTokens: acc.outTok, cachedReadTokens: acc.cRead, cachedWriteTokens: acc.cWrite, reasoningTokens: acc.rTok }];
     let calcIn = 0, calcOut = 0, calcTot = 0;
     if (pricing.inputPer1mUsd > 0 || pricing.outputPer1mUsd > 0) {
@@ -69,11 +69,15 @@ export function computeTurnUsageSummary(
       const ratio = calcTot > 0 ? (calcIn / calcTot) : (totalTokens > 0 ? promptTokens / totalTokens : 0);
       inputCostUsd = roundUsd(acc.exactCost * ratio);
       outputCostUsd = roundUsd(acc.exactCost - inputCostUsd);
-    } else if (calcTot > 0) {
+    } else if (!isFreeTier && calcTot > 0) {
       costUsd = roundUsd(calcTot); inputCostUsd = roundUsd(calcIn); outputCostUsd = roundUsd(calcOut);
     }
   }
-  return { totalTokens, promptTokens, completionTokens, costUsd, inputCostUsd, outputCostUsd, resolvedModel: acc.resolvedModel };
+  const lastSample = acc.samples && acc.samples.length > 0 ? acc.samples[acc.samples.length - 1] : null;
+  const lastStepPromptTokens = lastSample
+    ? (lastSample.inputTokens + lastSample.cachedReadTokens + lastSample.cachedWriteTokens)
+    : promptTokens;
+  return { totalTokens, promptTokens, completionTokens, lastStepPromptTokens, costUsd, inputCostUsd, outputCostUsd, resolvedModel: acc.resolvedModel };
 }
 
 export function recordTurnUsageLedger(params: {

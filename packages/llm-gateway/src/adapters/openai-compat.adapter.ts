@@ -108,7 +108,11 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
       .map((raw) => ({
         id: `${apiKeyId}::${raw.id}`, apiKeyId, provider: this.provider, modelId: raw.id,
         displayName: raw.display_name ?? raw.name ?? raw.id,
-        contextWindow: raw.context_window ?? raw.context_length ?? raw.max_context_length ?? this.preset.defaultCtx,
+        contextWindow: raw.context_window ?? raw.context_length ?? raw.max_context_length ?? (
+          this.provider === 'xai' && /grok-4-fast/i.test(raw.id) ? 2000000
+            : this.provider === 'xai' && /grok-4|grok-code-fast/i.test(raw.id) ? 256000
+              : this.preset.defaultCtx
+        ),
         ...(typeof raw.max_completion_tokens === 'number' ? { maxOutputTokens: raw.max_completion_tokens } : {}),
         supportsTools: true, supportsThinking: this.preset.thinkingRe.test(raw.id),
         supportsCaching: this.preset.supportsCaching, supportsVision: this.preset.visionRe.test(raw.id),

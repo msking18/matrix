@@ -31,8 +31,8 @@ function openAddProjectDrawer(ctx) {
 
       const paintForm = () => {
         if (mode === 'new') {
-          const nameIn = h('input', { className: 'mx-input mx-mono', type: 'text', placeholder: 'my-agent-app', required: true });
-          const parentIn = h('input', { className: 'mx-input mx-mono', type: 'text', value: defaultParent, placeholder: 'D:\\Projects or /workspace', required: true });
+          const nameIn = h('input', { className: 'mx-input mx-mono', type: 'text', placeholder: 'Optional display name (defaults to folder name)', required: false });
+          const parentIn = h('input', { className: 'mx-input mx-mono', type: 'text', value: defaultParent, placeholder: 'D:\\Projects\\my-agent-app', required: true });
           let initGit = true;
           const submitBtn = h('button', { className: 'mx-btn mx-btn--primary', type: 'submit', textContent: 'Create & Launch Graph' });
           formHost.replaceChildren(h('form', {
@@ -40,13 +40,13 @@ function openAddProjectDrawer(ctx) {
             onSubmit: async (ev) => {
               ev.preventDefault();
               const name = nameIn.value.trim(), path = parentIn.value.trim();
-              if (!name || !path) return;
-              await openProjectAndNavigate(ctx, submitBtn, { mode: 'NEW', path, name, initGit }, `Created project "${name}"`);
+              if (!path) return;
+              await openProjectAndNavigate(ctx, submitBtn, { mode: 'NEW', path, usePathAsRoot: true, ...(name ? { name } : {}), initGit }, `Created project "${name || baseName(path)}"`);
               close();
             },
           },
-            h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, 'Project Name'), nameIn),
-            h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, 'Parent Directory'), attachBrowseButton(ctx, parentIn, { title: 'Select Parent Directory' })),
+            h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, 'Project Directory (Root)'), attachBrowseButton(ctx, parentIn, { title: 'Select Project Root Folder' })),
+            h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, 'Project Name (Optional)'), nameIn),
             mxSwitch({ label: 'Initialize Git Repository', checked: true, onChange: (v) => { initGit = v; } }),
             h('div', { className: 'mx-inline-actions' }, submitBtn, mxButton({ label: 'Cancel', variant: 'ghost', onClick: close })),
           ));

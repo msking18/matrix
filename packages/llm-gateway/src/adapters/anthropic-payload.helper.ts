@@ -7,7 +7,15 @@ import type { ChatMessage, LLMChatRequest } from '../../../shared-types/src/inde
 import { buildByteStableMessages } from './adapter-utils.ts';
 import { applyAnthropicThinking } from './thinking-mapper.ts';
 
-function buildAssistantBlocks(m: ChatMessage, thinkingEnabled: boolean): Array<Record<string, unknown>> {
+function makeCacheControl(cacheTtl?: 'default' | 'extended'): { type: 'ephemeral'; ttl?: '1h' } {
+  return { type: 'ephemeral' as const, ...(cacheTtl === 'extended' ? { ttl: '1h' as const } : {}) };
+}
+
+function buildAssistantBlocks(
+  m: ChatMessage,
+  thinkingEnabled: boolean,
+  cacheControl: { type: 'ephemeral'; ttl?: '1h' },
+): Array<Record<string, unknown>> {
   const blocks: Array<Record<string, unknown>> = [];
   if (thinkingEnabled && m.thinkingBlocks?.length) {
     for (const tb of m.thinkingBlocks) {
@@ -26,7 +34,7 @@ function buildAssistantBlocks(m: ChatMessage, thinkingEnabled: boolean): Array<R
     blocks.push({
       type: 'text',
       text: m.content,
-      ...(m.cacheBreakpoint ? { cache_control: { type: 'ephemeral' } } : {}),
+      ...(m.cacheBreakpoint ? { cache_control: cacheControl } : {}),
     });
   }
   for (const tc of m.toolCalls ?? []) {
@@ -35,21 +43,24 @@ function buildAssistantBlocks(m: ChatMessage, thinkingEnabled: boolean): Array<R
   return blocks;
 }
 
-function buildUserBlocks(m: ChatMessage): Array<Record<string, unknown>> {
+function buildUserBlocks(
+  m: ChatMessage,
+  cacheControl: { type: 'ephemeral'; ttl?: '1h' },
+): Array<Record<string, unknown>> {
   const imageAtts = (m.attachments ?? []).filter((a) => a.kind === 'image' && Boolean(a.contentBase64));
   const blocks: Array<Record<string, unknown>> = [];
   if (m.content || imageAtts.length === 0) {
     blocks.push({
       type: 'text',
       text: m.content,
-      ...(m.cacheBreakpoint && imageAtts.length === 0 ? { cache_control: { type: 'ephemeral' } } : {}),
+      ...(m.cacheBreakpoint && imageAtts.length === 0 ? { cache_control: cacheControl } : {}),
     });
   }
   imageAtts.forEach((att, idx) => {
     blocks.push({
       type: 'image',
       source: { type: 'base64', media_type: att.mimeType, data: att.contentBase64 },
-      ...(m.cacheBreakpoint && idx === imageAtts.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}),
+      ...(m.cacheBreakpoint && idx === imageAtts.length - 1 ? { cache_control: cacheControl } : {}),
     });
   });
   return blocks;
@@ -57,9 +68,10 @@ function buildUserBlocks(m: ChatMessage): Array<Record<string, unknown>> {
 
 /** Builds an Anthropic `/messages` payload with ephemeral cache breakpoints, images, and thinking replay. */
 export function buildAnthropicPayload(request: LLMChatRequest): Record<string, unknown> {
+  const cacheControl = makeCacheControl(request.cacheTtl);
   const payload: Record<string, unknown> = {
     model: request.modelId,
-    max_tokens: request.maxOutputTokens ?? 4096,
+    max_tokens: request.maxOutputTokens ?? 16384,
   };
   if (request.temperature !== undefined) payload.temperature = request.temperature;
   applyAnthropicThinking(payload, request);
@@ -72,7 +84,7 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
     .map((m) => ({
       type: 'text' as const,
       text: m.content,
-      ...(m.cacheBreakpoint ? { cache_control: { type: 'ephemeral' as const } } : {}),
+      ...(m.cacheBreakpoint ? { cache_control: cacheControl } : {}),
     }));
 
   const messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }> = [];
@@ -82,10 +94,10 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
     const hasImages = m.role === 'user' && (m.attachments ?? []).some((a) => a.kind === 'image' && Boolean(a.contentBase64));
     const hasThinking = m.role === 'assistant' && thinkingEnabled && Boolean(m.thinkingBlocks?.length);
     const blocks: Array<Record<string, unknown>> = m.role === 'tool'
-      ? [{ type: 'tool_result', tool_use_id: m.toolCallId ?? '', content: m.content, ...(m.cacheBreakpoint ? { cache_control: { type: 'ephemeral' } } : {}) }]
+      ? [{ type: 'tool_result', tool_use_id: m.toolCallId ?? '', content: m.content, ...(m.cacheBreakpoint ? { cache_control: cacheControl } : {}) }]
       : m.role === 'assistant'
-        ? buildAssistantBlocks(m, thinkingEnabled)
-        : buildUserBlocks(m);
+        ? buildAssistantBlocks(m, thinkingEnabled, cacheControl)
+        : buildUserBlocks(m, cacheControl);
 
     const prev = messages.at(-1);
     if (role === 'user' && prev?.role === 'user') {
@@ -99,8 +111,12 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
 
   payload.messages = messages;
   if (systemBlocks.length > 0) payload.system = systemBlocks;
-  if (request.tools?.length) {
-    payload.tools = request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parametersSchema }));
+  const anthTools: Array<Record<string, unknown>> = request.tools?.length
+    ? request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parametersSchema }))
+    : [];
+  if (request.nativeWebSearch && !anthTools.some((t) => t.name === 'web_search')) {
+    anthTools.push({ type: 'web_search_20250305', name: 'web_search' });
   }
+  if (anthTools.length > 0) payload.tools = anthTools;
   return payload;
 }

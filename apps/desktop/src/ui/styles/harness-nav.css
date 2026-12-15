@@ -118,20 +118,22 @@
   overflow-wrap: break-word;
 }
 .composer-highlight-backdrop {
-  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
-  color: var(--mx-ink-1);
+  position: absolute; inset: 0; pointer-events: none; overflow-y: auto; overflow-x: hidden;
+  scrollbar-color: transparent transparent; color: transparent;
 }
+.composer-highlight-backdrop::-webkit-scrollbar { width: 6px; background: transparent; }
+.composer-highlight-backdrop::-webkit-scrollbar-thumb { background: transparent; }
 .composer-textarea {
   position: relative; z-index: 1; display: block; width: 100%; min-height: 36px; max-height: 200px;
   resize: none; overflow-y: auto; border-color: var(--mx-line-control);
-  background: transparent; color: transparent; caret-color: var(--mx-ink-1); -webkit-text-fill-color: transparent;
+  background: transparent; color: var(--mx-ink-1); caret-color: var(--mx-ink-1); -webkit-text-fill-color: currentColor;
 }
 .composer-textarea::placeholder { color: var(--mx-ink-3); -webkit-text-fill-color: var(--mx-ink-3); }
-.composer-textarea::selection { background: var(--mx-line-strong); color: transparent; -webkit-text-fill-color: transparent; }
-.composer-mention-hl { background: var(--mx-line-strong); color: var(--mx-ink-1); border-radius: 3px; box-shadow: 0 0 0 1px var(--mx-line-strong); }
-.composer-mention-hl.is-folder { background: color-mix(in srgb, var(--mx-prov-gemini) 20%, transparent); color: var(--mx-prov-gemini); box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-prov-gemini) 42%, transparent); }
-.composer-mention-hl.is-skill { background: color-mix(in srgb, var(--mx-prov-open) 20%, transparent); color: var(--mx-prov-open); box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-prov-open) 42%, transparent); }
-.composer-mention-hl.is-mcp { background: color-mix(in srgb, var(--mx-ok) 18%, transparent); color: var(--mx-ok); box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-ok) 40%, transparent); }
+.composer-textarea::selection { background: color-mix(in srgb, var(--mx-focus) 32%, transparent); color: var(--mx-ink-1); }
+.composer-mention-hl { background: var(--mx-line-strong); color: transparent; border-radius: 3px; box-shadow: 0 0 0 1px var(--mx-line-strong); }
+.composer-mention-hl.is-folder { background: color-mix(in srgb, var(--mx-prov-gemini) 20%, transparent); color: transparent; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-prov-gemini) 42%, transparent); }
+.composer-mention-hl.is-skill { background: color-mix(in srgb, var(--mx-prov-open) 20%, transparent); color: transparent; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-prov-open) 42%, transparent); }
+.composer-mention-hl.is-mcp { background: color-mix(in srgb, var(--mx-ok) 18%, transparent); color: transparent; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mx-ok) 40%, transparent); }
 
 .chat-mention-pill {
   display: inline; padding: 1px 5px; border-radius: 4px; font-family: var(--mx-font-mono); font-size: var(--mx-fs-small);

@@ -28,7 +28,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'conversation:upsertGroup', 'conversation:deleteGroup', 'conversation:purgeTempNodes', 'conversation:saveLayout',
   'conversation:listExternalSources', 'conversation:importExternal', 'conversation:forkNode',
   'automation:list', 'automation:create', 'automation:update', 'automation:delete', 'automation:invoke',
-  'orchestrator:dispatchTurn', 'orchestrator:startTurn', 'orchestrator:revertTurn', 'orchestrator:getNodeTranscript', 'sandbox:execCommand', 'sandbox:rollbackCheckpoint',
+  'orchestrator:dispatchTurn', 'orchestrator:startTurn', 'orchestrator:updatePendingMessage', 'orchestrator:deletePendingMessage', 'orchestrator:revertTurn', 'orchestrator:getNodeTranscript', 'sandbox:execCommand', 'sandbox:rollbackCheckpoint',
   'dialog:pickFolder', 'workspace:getContext', 'workspace:switchProject', 'workspace:listDir', 'workspace:createDir',
   'workspace:setArchived', 'workspace:listRegistry', 'workspace:readFile', 'project:openOrCreate', 'settings:update',
   'impromptu:list', 'impromptu:create', 'impromptu:update', 'impromptu:setArchived', 'impromptu:getTranscript', 'impromptu:promoteToProject',
@@ -43,7 +43,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'agentTasks:list', 'agentTasks:set', 'agentTasks:create', 'agentTasks:update', 'agentTasks:reorder', 'agentTasks:delete', 'agentTasks:cloneForBranch',
   'swarm:list', 'swarm:get', 'swarm:spawn', 'swarm:cancel', 'swarm:sendMessage', 'swarm:pauseWorker', 'swarm:resumeWorker', 'swarm:cancelWorker', 'swarm:revertWorker', 'swarm:getArtifact', 'swarm:resolveConflict',
   'workspace:getSettings', 'workspace:updateSettings', 'workspace:resetSettings', 'orchestrator:resolveToolApproval',
-  'dashboard:getFinOpsSummary', 'dashboard:getHardwareTelemetry', 'hardware:unloadLocalModel', 'finops:updateModelPricing',
+  'dashboard:getFinOpsSummary', 'dashboard:getHardwareTelemetry', 'hardware:unloadLocalModel', 'finops:updateModelPricing', 'checkpoints:cleanup',
   'provenance:reconcileWorkspace',
 ]);
 

@@ -75,12 +75,18 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
   const impromptuAsUsage = (input.impromptuUsageRows ?? []).map(toSyntheticUsageRow);
   const allUsage = [...input.usageRows, ...impromptuAsUsage];
   const keyBuckets = new Map<string, KeyUsageAccumulator>();
+  const keyProviderById = new Map<string, UsageLedgerRecord['provider']>();
+  const keyFirstSeenAt = new Map<string, string>();
   for (const row of allUsage) {
     const cost = Math.max(0, row.costUsd), tokens = Math.max(0, row.totalTokens);
     const inTok = Math.max(0, row.inputTokens) + Math.max(0, row.cachedReadTokens) + Math.max(0, row.cachedWriteTokens);
     const outTok = Math.max(0, row.outputTokens) + Math.max(0, row.reasoningTokens);
     const inCost = Math.max(0, row.inputCostUsd ?? 0), outCost = Math.max(0, row.outputCostUsd ?? 0);
     const keyId = row.apiKeyId ?? '';
+    if (keyId) {
+      if (!keyProviderById.has(keyId) && row.provider) keyProviderById.set(keyId, row.provider);
+      if (!keyFirstSeenAt.has(keyId) && row.timestamp) keyFirstSeenAt.set(keyId, row.timestamp);
+    }
     const b = keyBuckets.get(keyId) ?? emptyKeyAcc();
     keyBuckets.set(keyId, b);
     if (row.dateDay === input.dateDay) {
@@ -111,6 +117,38 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
       monthlyInputCostUsd: roundMetric(u.monthlyInputCostUsd), monthlyOutputCostUsd: roundMetric(u.monthlyOutputCostUsd),
     };
   });
+
+  const knownKeyIds = new Set(input.keys.map((k) => k.id));
+  for (const [keyId, u] of keyBuckets) {
+    if (!keyId || knownKeyIds.has(keyId)) continue;
+    if (u.dailyTokens <= 0 && u.monthlyTokens <= 0 && u.dailySpendUsd <= 0 && u.monthlySpendUsd <= 0) continue;
+    const keyDaily = roundMetric(u.dailySpendUsd), keyMonthly = roundMetric(u.monthlySpendUsd);
+    const syntheticRecord: ApiKeyRecord = {
+      id: keyId,
+      provider: keyProviderById.get(keyId) ?? 'openrouter',
+      label: 'Removed / Revoked Key',
+      keyHint: keyId.length > 8 ? `...${keyId.slice(-8)}` : keyId,
+      encryptedKey: '',
+      status: 'REVOKED',
+      alertThresholdPct: 0.8,
+      hardStopOnLimit: false,
+      isFreeTier: false,
+      createdAt: keyFirstSeenAt.get(keyId) ?? '',
+    };
+    const quota = evaluateKeyQuota(syntheticRecord, {
+      dailySpendUsd: keyDaily, monthlySpendUsd: keyMonthly, dailyTokens: u.dailyTokens, monthlyTokens: u.monthlyTokens,
+      rolling7DayDailyAvgUsd: input.rolling7DayDailyAvgByKey?.[keyId] ?? 0,
+    });
+    keyCards.push({
+      key: toMaskedApiKeyView(syntheticRecord), quota, dailySpendUsd: keyDaily, monthlySpendUsd: keyMonthly,
+      dailyTokens: u.dailyTokens, monthlyTokens: u.monthlyTokens,
+      dailyInputTokens: u.dailyInputTokens, dailyOutputTokens: u.dailyOutputTokens,
+      monthlyInputTokens: u.monthlyInputTokens, monthlyOutputTokens: u.monthlyOutputTokens,
+      dailyInputCostUsd: roundMetric(u.dailyInputCostUsd), dailyOutputCostUsd: roundMetric(u.dailyOutputCostUsd),
+      monthlyInputCostUsd: roundMetric(u.monthlyInputCostUsd), monthlyOutputCostUsd: roundMetric(u.monthlyOutputCostUsd),
+      isHistoricalOnly: true,
+    });
+  }
 
   const { usageRows: scopedUsage, provenanceSpans: scopedSpans } = input.timeframe
     ? filterUsageAndSpansByTimeframe(input.usageRows, input.provenanceSpans, input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes)

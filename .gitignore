@@ -11,3 +11,6 @@ build/
 *.log
 coverage/
 .superpowers/
+.impeccable/
+logs/
+docs/

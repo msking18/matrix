@@ -1,4 +1,4 @@
-/** @fileoverview Section renderers for Workspace Settings (Permissions, Folders, Rules/Skills/MCP, Governance). */
+/** @fileoverview Section renderers for Workspace Settings (Permissions, Folders, Rules/Skills/MCP). */
 import { h } from './dom.js';
 import { mxButton, mxEmptyState, mxSegmented, mxSwitch } from './mx-primitives.js';
 import { attachBrowseButton } from './folder-picker-modal.js';
@@ -158,33 +158,5 @@ export function renderRulesSkillsSection(host, draft, catalog, onSave) {
     h('h3', { className: 'mx-sec-title' }, 'Rules, Skills & MCPs Employed in Project'),
     search,
     listHost,
-  ));
-}
-
-/** Renders Workspace Clarify-Before-Editing override tab. */
-export function renderGovernanceSection(host, draft, globalSettings, onSave) {
-  const ov = draft.confidenceGateOverride || {};
-  const modeSel = h('select', { className: 'mx-select' },
-    [
-      ['inherit', `Inherit Global (${globalSettings.confidenceGateEnabled ?? true ? 'ON' : 'OFF'})`],
-      ['on', 'Force Enabled'],
-      ['off', 'Force Disabled'],
-    ].map(([v, l]) => h('option', { value: v }, l)),
-  );
-  modeSel.value = ov.enabled === true ? 'on' : ov.enabled === false ? 'off' : 'inherit';
-  const syncOv = () => {
-    const next = {};
-    if (modeSel.value === 'on') next.enabled = true;
-    else if (modeSel.value === 'off') next.enabled = false;
-    draft.confidenceGateOverride = Object.keys(next).length ? next : null;
-    onSave();
-  };
-  modeSel.addEventListener('change', syncOv);
-
-  host.replaceChildren(h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'Workspace Clarify-Before-Editing Override'),
-    h('div', { className: 'mx-form-grid' },
-      h('div', { className: 'mx-field' }, h('label', { className: 'mx-field-label' }, 'Clarify Before Editing'), modeSel),
-    ),
   ));
 }

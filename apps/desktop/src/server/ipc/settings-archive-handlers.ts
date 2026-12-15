@@ -6,12 +6,16 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
+import { pruneWorkspaceCheckpoints } from '../../../../../packages/sandbox/src/index.ts';
 import { MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
 import type { SettingsArchiveIpcChannelMap } from '../../ipc/settings-archive-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { recomputeImpromptuUsageCosts, recomputeWorkspaceUsageCosts } from '../registry/pricing-recompute.helper.ts';
+import { cleanupRegisteredProjectCheckpoints } from '../workspace/checkpoint-cleanup.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { detectDirectoryStack } from '../workspace/workspace-service.ts';
+import { buildCompactedHistoryBlock } from '../turns/context-window.helper.ts';
+import { selectEligibleHistory } from '../turns/prompt-budget.ts';
 
 /** Dependencies injected into {@link createSettingsArchiveHandlers}. */
 export interface SettingsArchiveHandlerDeps {
@@ -70,6 +74,9 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
       const node = rt.dagRepo.getNode(req.nodeId);
       if (!node) throw new Error(`Conversation node "${req.nodeId}" not found.`);
       const turns = rt.turnsRepo.listNodeTranscript(node.id);
+      const eligible = selectEligibleHistory(turns);
+      const focus = typeof req.focus === 'string' && req.focus.trim() ? req.focus.trim() : undefined;
+      const compactedBlock = buildCompactedHistoryBlock({ turns: eligible, focus });
       const recent = turns.filter((t) => t.content.trim()).slice(-10);
       const summaryLines = recent.map((t) => `- [${t.role}] ${t.content.replace(/\s+/g, ' ').trim().slice(0, 180)}`);
       const handoffMarkdown = [
@@ -77,6 +84,7 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
         `node: ${node.id} (${node.title})`,
         `model: ${node.activeProvider}/${node.activeModelId}`,
         `compacted_turns: ${turns.length}`,
+        ...(focus ? [`focus: ${focus}`] : []),
         'summary:',
         ...(summaryLines.length ? summaryLines : ['- (No prior turns recorded)']),
         '</MATRIX_COGNITIVE_HANDOFF>',
@@ -85,7 +93,7 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
       rt.turnsRepo.createTurn({
         projectId: rt.projectId, conversationNodeId: node.id,
         role: 'system', status: 'COMPLETED', provider: node.activeProvider, modelId: node.activeModelId,
-        content: `Compacted ${turns.length} turn(s) into <MATRIX_COGNITIVE_HANDOFF> packet.\n\n${handoffMarkdown}`,
+        content: `Compacted ${turns.length} turn(s)${focus ? ` (focus: ${focus})` : ''}.\n\n${compactedBlock}\n\n${handoffMarkdown}`,
       });
       return { nodeId: node.id, handoffMarkdown, compactedTurns: turns.length };
     },
@@ -119,6 +127,28 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
         updatedCount += recomputeImpromptuUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys, targetModel });
       }
       return { updatedCount, effectivePricing: getModelPricing(req.provider, modelKey, nextGlobal.customPricingCatalog), settings: readEffective() };
+    },
+    'checkpoints:cleanup': async (req) => {
+      const rt = getRuntime();
+      if (req?.scope === 'active') {
+        if (!rt.hasWorkspace || !rt.workspaceDir) {
+          return { scannedWorkspaces: 0, cleanedWorkspaces: 0, removedCheckpoints: 0, removedObjects: 0, reclaimedBytes: 0, perWorkspace: [] };
+        }
+        const retentionCount = rt.workspaceService.getSettings().checkpointRetentionCount ?? 50;
+        const res = pruneWorkspaceCheckpoints(rt.workspaceDir, retentionCount);
+        const cleaned = res.removedCheckpoints > 0 || res.removedObjects > 0;
+        return {
+          scannedWorkspaces: 1,
+          cleanedWorkspaces: cleaned ? 1 : 0,
+          removedCheckpoints: res.removedCheckpoints,
+          removedObjects: res.removedObjects,
+          reclaimedBytes: res.reclaimedBytes,
+          perWorkspace: [res],
+        };
+      }
+      return cleanupRegisteredProjectCheckpoints(globalRegistry, {
+        workspaceDirs: rt.hasWorkspace && rt.workspaceDir ? [rt.workspaceDir] : [],
+      });
     },
   };
 }

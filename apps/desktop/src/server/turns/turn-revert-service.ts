@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
+import { deleteCheckpointDir, sweepUnreferencedObjects, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import { type DagRepository, type MatrixDatabase, deleteTurnsFromIndex, getNodeTurnById, listTurnsFromIndex, markProvenanceRevertedByTurnIds } from '../../../../../packages/storage/src/index.ts';
 import type { PersistedTurnView } from '../../ipc/harness-contracts.ts';
 import { type FileSnapshotEntry, rollbackFileSnapshots } from './tool-snapshot.helper.ts';
@@ -169,6 +169,15 @@ export async function revertConversationToTurn(
   markProvenanceRevertedByTurnIds(deps.db, nodeId, turnsDesc.map((t) => t.id));
   const revertedTurnCount = deleteTurnsFromIndex(deps.db, nodeId, target.turnIndex);
   deps.dagRepo.updateNodeStatus(nodeId, 'IDLE');
+
+  try {
+    for (const turn of turnsDesc) {
+      if (turn.checkpointId) {
+        deleteCheckpointDir(deps.workspaceDir, turn.checkpointId, { sweep: false });
+      }
+    }
+    sweepUnreferencedObjects(deps.workspaceDir);
+  } catch { /* best-effort checkpoint cleanup after revert */ }
 
   return {
     ok: true,

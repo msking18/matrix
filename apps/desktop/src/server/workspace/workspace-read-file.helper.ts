@@ -5,43 +5,71 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceReadFileResult } from '../../ipc/harness-contracts.ts';
+import { resolveScopedReadPath } from './workspace-scope.helper.ts';
+import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const MAX_BYTES = 512 * 1024;
 const MAX_LINES = 2500;
 const IGNORED_SEGMENTS = new Set(['.git', 'node_modules', '.matrix']);
 
 /**
- * Safely reads a UTF-8 text file contained within `workspaceDir`, enforcing canonical
- * symlink containment, vault protection checks, binary detection, and size/line caps.
+ * Safely reads a UTF-8 text file contained within `workspaceDir` (or attached `@ext/` external folders),
+ * enforcing canonical symlink containment, vault protection checks, binary detection, and size/line caps.
  */
-export function readContainedWorkspaceFile(workspaceDir: string, rawFilePath: string): WorkspaceReadFileResult {
+export function readContainedWorkspaceFile(
+  workspaceDir: string,
+  rawFilePath: string,
+  folders?: WorkspaceFolderConfig,
+): WorkspaceReadFileResult {
   if (!workspaceDir?.trim()) throw new Error('No active project workspace is open');
   if (!rawFilePath?.trim()) throw new Error('filePath is required');
   if (workspaceDir.includes('\0') || rawFilePath.includes('\0')) {
     throw new Error('Invalid null byte in file path');
   }
 
-  const root = resolve(workspaceDir);
-  const realRoot = realpathSync(root);
-  const abs = resolve(root, rawFilePath.trim());
-  const rel = relative(root, abs);
-  if (rel.startsWith('..') || isAbsolute(rel)) {
-    throw new Error('Access denied: path escapes workspace root');
-  }
-  if (!existsSync(abs)) throw new Error(`File not found: ${rawFilePath}`);
-  if (!statSync(abs).isFile()) throw new Error(`Path is not a file: ${rawFilePath}`);
+  const trimmed = rawFilePath.trim();
+  let realTarget: string;
+  let resultFilePath: string;
 
-  const realTarget = realpathSync(abs);
-  const realRel = relative(realRoot, realTarget);
-  if (realRel.startsWith('..') || isAbsolute(realRel)) {
-    throw new Error('Access denied: symlink escapes workspace root');
-  }
-  if (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked) {
-    throw new Error('Access denied for protected path');
-  }
-  const segments = realRel.split(sep).filter(Boolean);
-  if (segments.some((seg) => IGNORED_SEGMENTS.has(seg))) {
-    throw new Error('Access denied for ignored directory');
+  if ((trimmed.startsWith('@ext/') || isAbsolute(trimmed)) && (folders?.externalFolders?.length ?? 0) > 0) {
+    let resolved: ReturnType<typeof resolveScopedReadPath>;
+    try {
+      resolved = resolveScopedReadPath(workspaceDir, trimmed, folders);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/Path not found:/i.test(msg)) throw new Error(`File not found: ${rawFilePath}`);
+      throw err;
+    }
+    if (!statSync(resolved.abs).isFile()) throw new Error(`Path is not a file: ${rawFilePath}`);
+    realTarget = resolved.abs;
+    resultFilePath = resolved.rel;
+    if (isProtectedPathOrCommand(realTarget).blocked) {
+      throw new Error('Access denied for protected path');
+    }
+  } else {
+    const root = resolve(workspaceDir);
+    const realRoot = realpathSync(root);
+    const abs = resolve(root, trimmed);
+    const rel = relative(root, abs);
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw new Error('Access denied: path escapes workspace root');
+    }
+    if (!existsSync(abs)) throw new Error(`File not found: ${rawFilePath}`);
+    if (!statSync(abs).isFile()) throw new Error(`Path is not a file: ${rawFilePath}`);
+
+    realTarget = realpathSync(abs);
+    const realRel = relative(realRoot, realTarget);
+    if (realRel.startsWith('..') || isAbsolute(realRel)) {
+      throw new Error('Access denied: symlink escapes workspace root');
+    }
+    if (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked) {
+      throw new Error('Access denied for protected path');
+    }
+    const segments = realRel.split(sep).filter(Boolean);
+    if (segments.some((seg) => IGNORED_SEGMENTS.has(seg))) {
+      throw new Error('Access denied for ignored directory');
+    }
+    resultFilePath = realRel.split(sep).join('/');
   }
   const base = basename(realTarget).toLowerCase();
   if (base === '.env' || base.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(base)) {
@@ -66,7 +94,7 @@ export function readContainedWorkspaceFile(workspaceDir: string, rawFilePath: st
   }
 
   return {
-    filePath: realRel.split(sep).join('/'),
+    filePath: resultFilePath,
     content,
     lineCount,
     sizeBytes,

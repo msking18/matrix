@@ -75,14 +75,16 @@ export class ProjectGraphService {
     return { node: { ...node, cognitiveHandoffMd: linked.handoffMarkdown }, overlay, edge: linked.edge, handoffMarkdown: linked.handoffMarkdown };
   }
   /** Updates a conversation node's SQLite title/provider/model and/or its persisted phase, group, and temporary overlay. */
-  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; thinkingLevel?: string; orchestrateEnabled?: boolean }): { nodeId: string; title?: string; overlay: ConversationNodeOverlay } {
+  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }): { nodeId: string; title?: string; overlay: ConversationNodeOverlay } {
     const cur = this.getNodeOverlay(input.nodeId), nextTitle = input.title?.trim(), nextModelId = input.modelId?.trim();
-    const sets: string[] = [], params: Array<string | number> = [];
+    const sets: string[] = [], params: Array<string | number | null> = [];
     if (nextTitle) { sets.push('title = ?'); params.push(nextTitle); }
     if (input.provider) { sets.push('active_provider = ?'); params.push(input.provider); }
     if (nextModelId) { sets.push('active_model_id = ?'); params.push(nextModelId); }
+    if (input.apiKeyId !== undefined) { sets.push('active_api_key_id = ?'); params.push(input.apiKeyId ?? null); }
     if (input.thinkingLevel) { sets.push('active_thinking_level = ?'); params.push(input.thinkingLevel); }
     if (input.orchestrateEnabled !== undefined) { sets.push('orchestrate_enabled = ?'); params.push(input.orchestrateEnabled ? 1 : 0); }
+    if (input.orchestrationOverride !== undefined) { sets.push('orchestration_json = ?'); params.push(input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null); }
     if (sets.length > 0) db.raw.prepare(`UPDATE conversation_nodes SET ${sets.join(', ')} WHERE id = ?`).run(...params, input.nodeId);
     const overlay: ConversationNodeOverlay = {
       phase: input.phase ?? cur.phase, groupId: input.groupId !== undefined ? input.groupId : cur.groupId,

@@ -42,7 +42,7 @@ export interface ImpromptuConversationView {
   totalInputTokens?: number; totalOutputTokens?: number; totalInputCostUsd?: number; totalOutputCostUsd?: number;
   archivedAt: string | null; workingDir?: string | null; defaultTempDir?: string; approvedCapabilities?: string[];
   promotedWorkspaceDir: string | null; promotedNodeId: string | null;
-  thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; createdAt: string; updatedAt: string;
+  thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride; createdAt: string; updatedAt: string;
 }
 
 /** Request payload for promoting an impromptu chat into a workspace project. */
@@ -85,15 +85,38 @@ export interface PersistedTurnView {
 /** Request payload for initiating a streaming turn (`orchestrator:startTurn`). */
 export interface StartTurnInput {
   mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
-  prompt: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrate?: boolean; confidencePct?: number; disableConfidenceGate?: boolean;
+  prompt: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel; orchestrate?: boolean;
   skillNames?: string[]; filePaths?: string[]; folderPaths?: string[]; mcpServerIds?: string[]; attachments?: HarnessAttachmentInput[];
 }
 
 /** Response returned synchronously when starting or gating a turn run. */
 export interface StartTurnResult {
-  status: 'STARTED' | 'CLARIFICATION_REQUIRED' | 'QUEUED' | 'STEERED'; runId?: string; turnId: string; queuePosition?: number;
+  status: 'STARTED' | 'CLARIFICATION_REQUIRED' | 'QUEUED' | 'STEERED'; runId?: string; turnId: string; queuePosition?: number; queueItemId?: string;
   userTurnId?: string; userTurnIndex?: number;
   clarificationPrompt?: string; checkpointId?: string; transcript?: PersistedTurnView[];
+}
+
+/** Request payload for editing a still-pending queued or steered message before consumption. */
+export interface UpdatePendingMessageInput {
+  mode: 'project' | 'impromptu';
+  nodeId?: string;
+  conversationId?: string;
+  workspaceId?: string;
+  kind: 'queued' | 'steered';
+  itemId: string;
+  runId?: string;
+  prompt: string;
+}
+
+/** Request payload for deleting a still-pending queued or steered message before consumption. */
+export interface DeletePendingMessageInput {
+  mode: 'project' | 'impromptu';
+  nodeId?: string;
+  conversationId?: string;
+  workspaceId?: string;
+  kind: 'queued' | 'steered';
+  itemId: string;
+  runId?: string;
 }
 
 /** Merged cloud/local model choice returned by `vault:listAvailableModels`. */
@@ -102,6 +125,7 @@ export interface AvailableModelOption {
   tier: 'cloud' | 'local'; source: 'vault' | 'ollama' | 'catalog'; contextWindow: number;
   supportsTools: boolean; supportsThinking: boolean; supportsCaching: boolean; isLoadedInVram: boolean;
   defaultThinkingLevel?: ThinkingLevel;
+  apiKeyId?: string; keyLabel?: string; keyHint?: string; isFreeTier?: boolean;
 }
 
 /** Request payload for reverting a conversation to a prior user turn (`orchestrator:revertTurn`). */

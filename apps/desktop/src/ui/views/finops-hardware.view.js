@@ -63,13 +63,20 @@ function buildHardwareGrid(hw, onUnload) {
 
 function buildQuotaCard(item, onEdit) {
   const [k, q] = [item.key || item, item.quota || {}];
+  const isRemoved = Boolean(item.isHistoricalOnly);
   const maxPct = Number(q.maxUtilizationPct || 0) * 100;
-  const st = q.hardLimitReached || maxPct >= 100 ? mxStatus('failed', { text: 'HARD STOP' })
-    : q.softAlertTriggered || maxPct >= 80 ? mxStatus('needs-you', { text: `WARN ${Math.round(maxPct)}%` })
-      : mxStatus(k.status === 'ACTIVE' ? 'done' : 'paused', { text: k.status || 'ACTIVE' });
+  const st = isRemoved
+    ? mxStatus('stopped', { text: 'REMOVED' })
+    : k.status === 'REVOKED'
+      ? mxStatus('stopped', { text: 'REVOKED' })
+      : q.hardLimitReached || maxPct >= 100 ? mxStatus('failed', { text: 'HARD STOP' })
+        : q.softAlertTriggered || maxPct >= 80 ? mxStatus('needs-you', { text: `WARN ${Math.round(maxPct)}%` })
+          : mxStatus(k.status === 'ACTIVE' ? 'done' : 'paused', { text: k.status || 'ACTIVE' });
   const [dPct, mPct] = k.isFreeTier ? [0, 0] : [k.dailyBudgetUsd ? (Number(item.dailySpendUsd || 0) / k.dailyBudgetUsd) * 100 : 0, k.monthlyBudgetUsd ? (Number(item.monthlySpendUsd || 0) / k.monthlyBudgetUsd) * 100 : 0];
   const [dCap, mCap] = k.isFreeTier ? ['Free ($0)', 'Free ($0)'] : [k.dailyBudgetUsd ? fmtUsd(k.dailyBudgetUsd) : '∞', k.monthlyBudgetUsd ? fmtUsd(k.monthlyBudgetUsd) : '∞'];
-  const runway = k.isFreeTier ? '∞ (Free Tier)' : q.projectedRunwayDays != null ? `${Number(q.projectedRunwayDays).toFixed(1)}d` : Number(item.dailySpendUsd || 0) > 0 && k.monthlyBudgetUsd ? `${Math.max(0, (k.monthlyBudgetUsd - Number(item.monthlySpendUsd || 0)) / Number(item.dailySpendUsd)).toFixed(1)}d` : '∞ (Idle)';
+  const runway = isRemoved
+    ? 'Historical'
+    : k.isFreeTier ? '∞ (Free Tier)' : q.projectedRunwayDays != null ? `${Number(q.projectedRunwayDays).toFixed(1)}d` : Number(item.dailySpendUsd || 0) > 0 && k.monthlyBudgetUsd ? `${Math.max(0, (k.monthlyBudgetUsd - Number(item.monthlySpendUsd || 0)) / Number(item.dailySpendUsd)).toFixed(1)}d` : '∞ (Idle)';
   const dSplit = item.dailyInputCostUsd != null || item.dailyOutputCostUsd != null ? ` (In ${fmtUsd(item.dailyInputCostUsd)} / Out ${fmtUsd(item.dailyOutputCostUsd)})` : '';
   const mSplit = item.monthlyInputCostUsd != null || item.monthlyOutputCostUsd != null ? ` (In ${fmtUsd(item.monthlyInputCostUsd)} / Out ${fmtUsd(item.monthlyOutputCostUsd)})` : '';
 
@@ -81,7 +88,7 @@ function buildQuotaCard(item, onEdit) {
         k.isFreeTier ? h('span', { className: 'mx-tag', dataset: { tone: 'ok' } }, 'FREE TIER') : null,
       ),
       h('div', { className: 'mx-tool-actions' },
-        onEdit ? mxButton({ label: 'Edit caps', variant: 'ghost', size: 'sm', onClick: () => onEdit(k) }) : null,
+        onEdit && !isRemoved ? mxButton({ label: 'Edit caps', variant: 'ghost', size: 'sm', onClick: () => onEdit(k) }) : null,
         st,
       ),
     ),

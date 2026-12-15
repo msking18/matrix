@@ -22,8 +22,9 @@ export async function handleHarnessSlashCommand({ command, args, mode, node, cur
     if (command === 'archive') { await handleArchive(); return; }
     if (command === 'model') { document.getElementById('llm-switcher-trigger')?.click(); return; }
     if (command === 'compact' && mode === 'project') {
-      const res = await ctx.invokeIpc('conversation:compactNode', { nodeId: node.id });
-      ctx?.showToast?.(`Compacted ${res.compactedTurns} turn(s) into handoff packet`);
+      const focus = typeof args === 'string' && args.trim() ? args.trim() : undefined;
+      const res = await ctx.invokeIpc('conversation:compactNode', { nodeId: node.id, ...(focus ? { focus } : {}) });
+      ctx?.showToast?.(`Compacted ${res.compactedTurns} turn(s)${focus ? ` (focus: ${focus})` : ''}`);
       await reloadTx();
       return;
     }

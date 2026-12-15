@@ -14,6 +14,7 @@ export const GEMINI_TIERED_CATALOG: Record<string, ModelPricing> = {
     contextThresholdTokens: 200_000, inputOverThresholdPer1mUsd: 2.5, outputOverThresholdPer1mUsd: 15.0, cachedReadOverThresholdPer1mUsd: 0.625, cachedWriteOverThresholdPer1mUsd: 2.5, reasoningOverThresholdPer1mUsd: 15.0,
   },
   'gemini-2.5-flash': { inputPer1mUsd: 0.15, outputPer1mUsd: 0.6, cachedReadPer1mUsd: 0.0375, cachedWritePer1mUsd: 0.15, reasoningPer1mUsd: 3.5 },
+  'gemini-2.5-flash-lite': { inputPer1mUsd: 0.1, outputPer1mUsd: 0.4, cachedReadPer1mUsd: 0.025, cachedWritePer1mUsd: 0.1, reasoningPer1mUsd: 1.5 },
   'gemini-3-pro': {
     inputPer1mUsd: 2.0, outputPer1mUsd: 12.0, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 2.0, reasoningPer1mUsd: 12.0,
     contextThresholdTokens: 200_000, inputOverThresholdPer1mUsd: 4.0, outputOverThresholdPer1mUsd: 18.0, cachedReadOverThresholdPer1mUsd: 1.0, cachedWriteOverThresholdPer1mUsd: 4.0, reasoningOverThresholdPer1mUsd: 18.0,

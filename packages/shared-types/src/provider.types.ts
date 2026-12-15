@@ -29,7 +29,7 @@ export type ProviderId =
 export type AgentRole = 'planner' | 'coder' | 'reviewer' | 'router' | 'cli-passthrough';
 
 /** Normalized thinking/reasoning intensity level across all LLM providers. */
-export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high';
+export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max';
 
 /** Dynamically discovered model capability record stored per API key or local runtime. */
 export interface DiscoveredModel {

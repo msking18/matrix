@@ -54,17 +54,14 @@ describe('Wave 2: Frontmatter Rules, Binary Clarify Gate & Pluggable Memory Back
     assert.doesNotMatch(out, /SWARM_ONLY_BODY/); // Mode excluded
   });
 
-  it('uses binary Clarify-Before-Editing prompt without percentage math and respects memoryBackend=mcp|none', () => {
+  it('omits removed Clarify-Before-Editing prompt and respects memoryBackend=mcp|none', () => {
     const msgsDefault = buildAgentMessages({ mode: 'project', prompt: 'Hello' }, [], {
-      confidenceGate: { enabled: true, thresholdPct: 95 },
       includeBuiltinMemory: true,
     });
-    assert.match(msgsDefault[0]!.content, /Clarify Before Editing:/);
-    assert.doesNotMatch(msgsDefault[0]!.content, /0-100%|95%/);
+    assert.doesNotMatch(msgsDefault[0]!.content, /Clarify Before Editing:/);
     assert.match(msgsDefault[0]!.content, /search_memory/);
 
     const msgsMcp = buildAgentMessages({ mode: 'project', prompt: 'Hello' }, [], {
-      confidenceGate: { enabled: false, thresholdPct: 95 },
       includeBuiltinMemory: false,
     });
     assert.doesNotMatch(msgsMcp[0]!.content, /Clarify Before Editing:/);

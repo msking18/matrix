@@ -10,6 +10,8 @@ export function mountShellDock(dockEl, { ctx, onToggle } = {}) {
   if (!dockEl) return { refresh: async () => {}, toggle: () => {}, setTab: () => {}, destroy: () => {} };
   let activeTab = 'terminal';
   let disposed = false;
+  let anyRunning = false;
+  const openTasks = new Map();
 
   const savedH = Number(typeof localStorage !== 'undefined' ? localStorage.getItem(DOCK_H_KEY) : 0);
   if (savedH >= 120 && savedH <= 560) document.documentElement.style.setProperty('--mx-dock-h', `${savedH}px`);
@@ -65,16 +67,29 @@ export function mountShellDock(dockEl, { ctx, onToggle } = {}) {
       body.replaceChildren(h('div', { className: 'mx-ink-3' }, 'No terminal or background shell runs in this workspace yet.'));
       return;
     }
-    body.replaceChildren(...tasks.slice(0, 20).map((t) => {
+    const visible = tasks.slice(0, 20);
+    const prevScroll = new Map();
+    for (const pre of body.querySelectorAll('pre[data-task-id]')) prevScroll.set(pre.dataset.taskId, { top: pre.scrollTop, atEnd: pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24 });
+    anyRunning = visible.some((t) => t.status === 'running');
+    body.replaceChildren(...visible.map((t) => {
       const st = getStateMeta(t.status);
-      const row = h('div', { className: 'mx-dock-row' },
+      const running = t.status === 'running';
+      const out = [t.stdoutTail, t.stderrTail ? `${t.stdoutTail ? '\n' : ''}[stderr]\n${t.stderrTail}` : ''].filter(Boolean).join('');
+      const head = h('summary', { className: 'mx-dock-row' },
         h('div', { className: 'mx-dock-row-left' },
           icon(st.icon, { size: 16 }),
           h('span', { className: 'mx-mono' }, t.command || t.title || t.id),
         ),
-        h('span', { className: 'mx-ink-3 mx-tabular' }, st.label),
+        h('span', { className: 'mx-ink-3 mx-tabular' }, st.label + (t.exitCode != null && !running ? ` (exit ${t.exitCode})` : '')),
       );
-      return row;
+      const pre = h('pre', { className: 'mx-dock-output mx-mono', dataset: { taskId: t.id } }, out || (running ? 'Waiting for output...' : '(no output)'));
+      const details = h('details', { className: 'mx-dock-task', dataset: { taskId: t.id } }, head, pre);
+      // Running commands are expanded by default so live logs are visible; user toggles are remembered.
+      details.open = openTasks.has(t.id) ? openTasks.get(t.id) : running;
+      details.addEventListener('toggle', () => { openTasks.set(t.id, details.open); });
+      const prev = prevScroll.get(t.id);
+      queueMicrotask(() => { pre.scrollTop = (!prev || prev.atEnd) ? pre.scrollHeight : prev.top; });
+      return details;
     }));
   }
 
@@ -106,6 +121,8 @@ export function mountShellDock(dockEl, { ctx, onToggle } = {}) {
   }
 
   const onEvt = () => { if (!dockEl.hidden) void refresh(); };
+  // Shell output isn't pushed over the event bus, so poll while a command is running to stream live logs.
+  const pollTimer = setInterval(() => { if (!dockEl.hidden && activeTab === 'terminal' && anyRunning) void refresh(); }, 1000);
   window.addEventListener('matrix:task-updated', onEvt);
 
   return {
@@ -113,6 +130,6 @@ export function mountShellDock(dockEl, { ctx, onToggle } = {}) {
     toggle: () => setOpen(),
     setTab,
     isOpen: () => !dockEl.hidden,
-    destroy: () => { disposed = true; window.removeEventListener('matrix:task-updated', onEvt); onUp(); },
+    destroy: () => { disposed = true; clearInterval(pollTimer); window.removeEventListener('matrix:task-updated', onEvt); onUp(); },
   };
 }

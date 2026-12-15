@@ -117,12 +117,12 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
     let started;
     try {
       if (rt.hasWorkspace) {
-        started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
+        started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId });
       } else {
         const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'impromptu';
         if (noWsMode === 'require_workspace') throw new Error('No active project workspace is open (Settings: require_workspace).');
         createdImpromptuId = globalRegistry.impromptu.create({ title: 'Global Automation Run', provider, modelId }).id;
-        started = await runner.startTurn({ mode: 'impromptu', conversationId: createdImpromptuId, prompt: effectivePrompt, role, provider, modelId, skipConfidenceGate: true });
+        started = await runner.startTurn({ mode: 'impromptu', conversationId: createdImpromptuId, prompt: effectivePrompt, role, provider, modelId });
       }
     } catch (err) {
       cleanup();

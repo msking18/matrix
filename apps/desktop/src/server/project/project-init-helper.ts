@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { WorkspaceContextPayload, WorkspaceService } from '../workspace/workspace-service.ts';
+import { ensureMatrixGitExcluded } from '../workspace/workspace-scratch.helper.ts';
 
 function initProjectMemorySafe(workspaceService: WorkspaceService, workspaceDir: string, projectName?: string, dataRoot?: string): void {
   const s = workspaceService.getSettings();
@@ -23,6 +24,8 @@ export interface OpenOrCreateProjectInput {
   mode: 'NEW' | 'LOCAL' | 'REMOTE';
   path: string;
   name?: string;
+  usePathAsRoot?: boolean;
+  createSubfolder?: boolean;
   remoteUrl?: string;
   initGit?: boolean;
 }
@@ -44,11 +47,12 @@ export async function openOrCreateProjectWorkspace(
     return ctx;
   }
   if (input.mode === 'NEW') {
-    const targetDir = input.name?.trim() ? resolve(input.path, input.name.trim()) : resolve(input.path);
+    const targetDir = !input.usePathAsRoot && input.name?.trim() ? resolve(input.path, input.name.trim()) : resolve(input.path);
     mkdirSync(targetDir, { recursive: true });
     if (input.initGit !== false) {
       try { execSync('git init', { cwd: targetDir, timeout: 3000, stdio: 'ignore' }); } catch { /* ignore */ }
     }
+    ensureMatrixGitExcluded(targetDir);
     const ctx = await workspaceService.switchWorkspace(targetDir);
     initProjectMemorySafe(workspaceService, ctx.workspaceDir, ctx.workspaceName, agMemoryDataDir);
     onWorkspaceActivated?.(ctx.workspaceDir);

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS impromptu_conversations (
   total_input_cost_usd REAL NOT NULL DEFAULT 0, total_output_cost_usd REAL NOT NULL DEFAULT 0,
   archived_at TEXT, promoted_workspace_dir TEXT,
   promoted_node_id TEXT, thinking_level TEXT NOT NULL DEFAULT 'auto', orchestrate_enabled INTEGER NOT NULL DEFAULT 0,
+  orchestration_json TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS impromptu_turns (
@@ -50,6 +51,7 @@ const IMPROMPTU_COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['impromptu_conversations', 'approved_caps_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['impromptu_conversations', 'thinking_level', "TEXT NOT NULL DEFAULT 'auto'"],
   ['impromptu_conversations', 'orchestrate_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'orchestration_json', 'TEXT'],
 ];
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -80,6 +82,7 @@ export const mapConv = (r: SqlRow): ImpromptuConversationView => ({
   promotedNodeId: (r.promoted_node_id as string | null) ?? null,
   thinkingLevel: (r.thinking_level as ThinkingLevel | null) ?? 'auto',
   orchestrateEnabled: Boolean(r.orchestrate_enabled),
+  ...(r.orchestration_json ? { orchestrationOverride: parseJson(r.orchestration_json, 'null') } : {}),
   createdAt: String(r.created_at), updatedAt: String(r.updated_at),
 });
 

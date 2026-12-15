@@ -57,6 +57,19 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
     contextThresholdTokens: 100_000, inputOverThresholdPer1mUsd: 0.5, outputOverThresholdPer1mUsd: 2.5,
     cachedReadOverThresholdPer1mUsd: 0.05, cachedWriteOverThresholdPer1mUsd: 0.625, reasoningOverThresholdPer1mUsd: 2.5,
   },
+  'claude-opus-4-6': { inputPer1mUsd: 5.0, outputPer1mUsd: 25.0, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 6.25, reasoningPer1mUsd: 25.0 },
+  'claude-opus-4-5': { inputPer1mUsd: 5.0, outputPer1mUsd: 25.0, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 6.25, reasoningPer1mUsd: 25.0 },
+  'claude-sonnet-4-6': {
+    inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.3, cachedWritePer1mUsd: 3.75, reasoningPer1mUsd: 15.0,
+    contextThresholdTokens: 200_000, inputOverThresholdPer1mUsd: 6.0, outputOverThresholdPer1mUsd: 22.5,
+    cachedReadOverThresholdPer1mUsd: 0.6, cachedWriteOverThresholdPer1mUsd: 7.5, reasoningOverThresholdPer1mUsd: 22.5,
+  },
+  'claude-sonnet-4-5': {
+    inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.3, cachedWritePer1mUsd: 3.75, reasoningPer1mUsd: 15.0,
+    contextThresholdTokens: 200_000, inputOverThresholdPer1mUsd: 6.0, outputOverThresholdPer1mUsd: 22.5,
+    cachedReadOverThresholdPer1mUsd: 0.6, cachedWriteOverThresholdPer1mUsd: 7.5, reasoningOverThresholdPer1mUsd: 22.5,
+  },
+  'claude-haiku-4-5': { inputPer1mUsd: 1.0, outputPer1mUsd: 5.0, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 1.25, reasoningPer1mUsd: 5.0 },
   'claude-sonnet-4': {
     inputPer1mUsd: 3.0,
     outputPer1mUsd: 15.0,
@@ -71,6 +84,11 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
     cachedWritePer1mUsd: 18.75,
     reasoningPer1mUsd: 75.0,
   },
+  'gpt-5.2': { inputPer1mUsd: 1.75, outputPer1mUsd: 14.0, cachedReadPer1mUsd: 0.175, cachedWritePer1mUsd: 1.75, reasoningPer1mUsd: 14.0 },
+  'gpt-5.1': { inputPer1mUsd: 1.25, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.125, cachedWritePer1mUsd: 1.25, reasoningPer1mUsd: 10.0 },
+  'gpt-5': { inputPer1mUsd: 1.25, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.125, cachedWritePer1mUsd: 1.25, reasoningPer1mUsd: 10.0 },
+  'gpt-5-mini': { inputPer1mUsd: 0.25, outputPer1mUsd: 2.0, cachedReadPer1mUsd: 0.025, cachedWritePer1mUsd: 0.25, reasoningPer1mUsd: 2.0 },
+  'gpt-5-nano': { inputPer1mUsd: 0.05, outputPer1mUsd: 0.4, cachedReadPer1mUsd: 0.005, cachedWritePer1mUsd: 0.05, reasoningPer1mUsd: 0.4 },
   'gpt-4.1': {
     inputPer1mUsd: 2.0,
     outputPer1mUsd: 8.0,
@@ -78,6 +96,12 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
     cachedWritePer1mUsd: 2.0,
     reasoningPer1mUsd: 8.0,
   },
+  'gpt-4.1-mini': { inputPer1mUsd: 0.4, outputPer1mUsd: 1.6, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 0.4, reasoningPer1mUsd: 1.6 },
+  'gpt-4.1-nano': { inputPer1mUsd: 0.1, outputPer1mUsd: 0.4, cachedReadPer1mUsd: 0.025, cachedWritePer1mUsd: 0.1, reasoningPer1mUsd: 0.4 },
+  'gpt-4o': { inputPer1mUsd: 2.5, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 1.25, cachedWritePer1mUsd: 2.5, reasoningPer1mUsd: 10.0 },
+  'gpt-4o-mini': { inputPer1mUsd: 0.15, outputPer1mUsd: 0.6, cachedReadPer1mUsd: 0.075, cachedWritePer1mUsd: 0.15, reasoningPer1mUsd: 0.6 },
+  'o3': { inputPer1mUsd: 2.0, outputPer1mUsd: 8.0, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 2.0, reasoningPer1mUsd: 8.0 },
+  'o3-mini': { inputPer1mUsd: 1.1, outputPer1mUsd: 4.4, cachedReadPer1mUsd: 0.55, cachedWritePer1mUsd: 1.1, reasoningPer1mUsd: 4.4 },
   'o4-mini': {
     inputPer1mUsd: 1.1,
     outputPer1mUsd: 4.4,
@@ -96,14 +120,27 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
   'llama-3.1-8b-instant': { inputPer1mUsd: 0.05, outputPer1mUsd: 0.08, cachedReadPer1mUsd: 0.025, cachedWritePer1mUsd: 0.05, reasoningPer1mUsd: 0.08 },
   'qwen/qwen3-32b': { inputPer1mUsd: 0.29, outputPer1mUsd: 0.59, cachedReadPer1mUsd: 0.145, cachedWritePer1mUsd: 0.29, reasoningPer1mUsd: 0.59 },
   'openai/gpt-oss-120b': { inputPer1mUsd: 0.15, outputPer1mUsd: 0.6, cachedReadPer1mUsd: 0.075, cachedWritePer1mUsd: 0.15, reasoningPer1mUsd: 0.6 },
+  'openai/gpt-oss-20b': { inputPer1mUsd: 0.075, outputPer1mUsd: 0.3, cachedReadPer1mUsd: 0.0375, cachedWritePer1mUsd: 0.075, reasoningPer1mUsd: 0.3 },
+  'meta-llama/llama-4-scout-17b-16e-instruct': { inputPer1mUsd: 0.11, outputPer1mUsd: 0.34, cachedReadPer1mUsd: 0.055, cachedWritePer1mUsd: 0.11, reasoningPer1mUsd: 0.34 },
+  'meta-llama/llama-4-maverick-17b-128e-instruct': { inputPer1mUsd: 0.2, outputPer1mUsd: 0.6, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 0.2, reasoningPer1mUsd: 0.6 },
   'deepseek-chat': { inputPer1mUsd: 0.27, outputPer1mUsd: 1.1, cachedReadPer1mUsd: 0.07, cachedWritePer1mUsd: 0.27, reasoningPer1mUsd: 1.1 },
   'deepseek-reasoner': { inputPer1mUsd: 0.55, outputPer1mUsd: 2.19, cachedReadPer1mUsd: 0.14, cachedWritePer1mUsd: 0.55, reasoningPer1mUsd: 2.19 },
+  'grok-4': { inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.75, cachedWritePer1mUsd: 3.0, reasoningPer1mUsd: 15.0 },
+  'grok-4-fast': { inputPer1mUsd: 0.2, outputPer1mUsd: 0.5, cachedReadPer1mUsd: 0.05, cachedWritePer1mUsd: 0.2, reasoningPer1mUsd: 0.5 },
+  'grok-code-fast': { inputPer1mUsd: 0.2, outputPer1mUsd: 1.5, cachedReadPer1mUsd: 0.02, cachedWritePer1mUsd: 0.2, reasoningPer1mUsd: 1.5 },
   'grok-3': { inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.75, cachedWritePer1mUsd: 3.0, reasoningPer1mUsd: 15.0 },
   'grok-3-mini': { inputPer1mUsd: 0.3, outputPer1mUsd: 0.5, cachedReadPer1mUsd: 0.075, cachedWritePer1mUsd: 0.3, reasoningPer1mUsd: 0.5 },
   'codestral-latest': { inputPer1mUsd: 0.3, outputPer1mUsd: 0.9, cachedReadPer1mUsd: 0.3, cachedWritePer1mUsd: 0.3, reasoningPer1mUsd: 0.9 },
+  'devstral-medium': { inputPer1mUsd: 0.4, outputPer1mUsd: 2.0, cachedReadPer1mUsd: 0.4, cachedWritePer1mUsd: 0.4, reasoningPer1mUsd: 2.0 },
+  'devstral-small': { inputPer1mUsd: 0.1, outputPer1mUsd: 0.3, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 0.1, reasoningPer1mUsd: 0.3 },
+  'magistral-medium': { inputPer1mUsd: 2.0, outputPer1mUsd: 5.0, cachedReadPer1mUsd: 2.0, cachedWritePer1mUsd: 2.0, reasoningPer1mUsd: 5.0 },
+  'magistral-small': { inputPer1mUsd: 0.5, outputPer1mUsd: 1.5, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 0.5, reasoningPer1mUsd: 1.5 },
   'mistral-large-latest': { inputPer1mUsd: 2.0, outputPer1mUsd: 6.0, cachedReadPer1mUsd: 2.0, cachedWritePer1mUsd: 2.0, reasoningPer1mUsd: 6.0 },
+  'mistral-medium-latest': { inputPer1mUsd: 0.4, outputPer1mUsd: 2.0, cachedReadPer1mUsd: 0.4, cachedWritePer1mUsd: 0.4, reasoningPer1mUsd: 2.0 },
+  'mistral-small-latest': { inputPer1mUsd: 0.1, outputPer1mUsd: 0.3, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 0.1, reasoningPer1mUsd: 0.3 },
   'llama-3.3-70b': { inputPer1mUsd: 0.85, outputPer1mUsd: 1.2, cachedReadPer1mUsd: 0.85, cachedWritePer1mUsd: 0.85, reasoningPer1mUsd: 1.2 },
   'qwen-3-32b': { inputPer1mUsd: 0.4, outputPer1mUsd: 0.8, cachedReadPer1mUsd: 0.4, cachedWritePer1mUsd: 0.4, reasoningPer1mUsd: 0.8 },
+  'qwen-3-235b-a22b': { inputPer1mUsd: 0.6, outputPer1mUsd: 1.2, cachedReadPer1mUsd: 0.6, cachedWritePer1mUsd: 0.6, reasoningPer1mUsd: 1.2 },
 };
 
 /**
@@ -118,11 +155,13 @@ export function getModelPricing(
   provider: ProviderId,
   modelId: string,
   customCatalog?: Record<string, ModelPricing>,
+  discoveredPricing?: { inputCostPer1mUsd?: number; outputCostPer1mUsd?: number; cachedReadCostPer1mUsd?: number } | null,
 ): ModelPricing {
   if (LOCAL_PROVIDERS.has(provider)) {
     return { ...ZERO_PRICING };
   }
 
+  const providerKey = `${provider}::${modelId}`;
   const slashIdx = modelId.lastIndexOf('/');
   const bareModelId = slashIdx >= 0 ? modelId.slice(slashIdx + 1) : modelId;
 
@@ -133,14 +172,23 @@ export function getModelPricing(
   };
 
   const matched =
+    customCatalog?.[providerKey] ??
     customCatalog?.[modelId] ??
     customCatalog?.[bareModelId] ??
+    DEFAULT_PRICING_CATALOG[providerKey] ??
     DEFAULT_PRICING_CATALOG[modelId] ??
     DEFAULT_PRICING_CATALOG[bareModelId] ??
     findByPrefix(customCatalog) ??
     findByPrefix(DEFAULT_PRICING_CATALOG);
 
-  return matched ? { ...matched } : { ...ZERO_PRICING };
+  if (matched) return { ...matched };
+  if (discoveredPricing && ((discoveredPricing.inputCostPer1mUsd ?? 0) > 0 || (discoveredPricing.outputCostPer1mUsd ?? 0) > 0)) {
+    const inp = Math.max(0, discoveredPricing.inputCostPer1mUsd ?? 0);
+    const out = Math.max(0, discoveredPricing.outputCostPer1mUsd ?? 0);
+    const cRead = Math.max(0, discoveredPricing.cachedReadCostPer1mUsd ?? inp);
+    return { inputPer1mUsd: inp, outputPer1mUsd: out, cachedReadPer1mUsd: cRead, cachedWritePer1mUsd: inp, reasoningPer1mUsd: out };
+  }
+  return { ...ZERO_PRICING };
 }
 
 /** Clamps non-finite or negative token counts to `0`. */

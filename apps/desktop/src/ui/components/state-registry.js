@@ -9,6 +9,7 @@ const STATES = {
   blocked: { key: 'blocked', label: 'Blocked', icon: 'blocked', tone: 'secondary' },
   conflict: { key: 'conflict', label: 'Conflict', icon: 'conflict', tone: 'danger' },
   done: { key: 'done', label: 'Done', icon: 'done', tone: 'secondary' },
+  stopped: { key: 'stopped', label: 'Stopped', icon: 'stop', tone: 'muted' },
   skipped: { key: 'skipped', label: 'Skipped', icon: 'skipped', tone: 'muted' },
   deadEnd: { key: 'dead-end', label: 'Dead end', icon: 'dead-end', tone: 'muted' },
   failed: { key: 'failed', label: 'Failed', icon: 'failed', tone: 'danger' },
@@ -25,6 +26,7 @@ export function getStateMeta(rawStatus) {
   if (s === 'BLOCKED') return STATES.blocked;
   if (s === 'CONFLICT') return STATES.conflict;
   if (s === 'COMPLETED' || s === 'DONE' || s === 'MERGED') return STATES.done;
+  if (s === 'KILLED' || s === 'STOPPED' || s === 'ABORTED') return STATES.stopped;
   if (s === 'SKIPPED' || s === 'CANCELLED') return STATES.skipped;
   if (s === 'DEAD_END' || s === 'DEADEND') return STATES.deadEnd;
   if (s === 'FAILED' || s === 'ERROR') return STATES.failed;

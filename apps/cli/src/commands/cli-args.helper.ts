@@ -121,6 +121,7 @@ export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): Parsed
         if (!PERMISSION_MODES.has(v)) throw new Error(`Invalid ${flag} "${v}". Expected: read-only, supervised, autonomous.`);
         out.permissionMode = v; break;
       }
+      case '--standalone': break;
       default: throw new Error(`Unknown flag "${flag}". Run "matrix --help" for usage.`);
     }
   }

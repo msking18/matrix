@@ -5,11 +5,13 @@ import { mxButton } from './mx-primitives.js';
 import { createComposerPalette } from './composer-palette.js';
 import { renderComposerChips } from './harness-composer-chips.js';
 import { buildThinkingSelect, readAttachmentFile } from './harness-composer-helpers.js';
+import { applyThinkingOptions, getSupportedThinkingLevels } from './thinking-levels.helper.js';
 import { buildInlineMentionToken, hydrateDraftInlineMentions, syncComposerHighlightBackdrop } from './harness-composer-mentions.js';
 import { submitComposerWithMcpSlash } from './composer-slash-mcp.helper.js';
 import { clearHarnessDraft, loadHarnessDraft, saveHarnessDraft, saveLastModelSelection } from './harness-draft-store.js';
 import { buildStreamingConcurrencyControls, normalizePastedFile } from './harness-concurrency.js';
 import { mountLlmSwitcher } from './llm-switcher.js';
+import { createComposerContextPill } from './harness-context-pill.js';
 
 /** Builds the Matrix v3 Node Harness prompt composer. */
 export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSubmit, onAbort, onSlashCommand, onPersistPrefs }) {
@@ -27,7 +29,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const orchModel = ctx?.state?.orchestration?.orchestrator?.modelId || ctx?.state?.settings?.orchestration?.orchestrator?.modelId || 'same as chat';
   const orchBtn = mxButton({
     label: 'Orchestrate: off', size: 'sm', iconName: 'swarm',
-    title: `Two-tier Orchestrator planning pass (${orchModel})`,
+    title: `Run Planner (${orchModel}) before Executor`,
     onClick: () => { setOrchestrate(!orchestrateEnabled); onPersistPrefs?.({ orchestrateEnabled }); },
   });
   orchBtn.classList.add('orch-toggle-btn');
@@ -39,17 +41,30 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   };
   setOrchestrate(false);
 
-  const confEnabled = ctx?.state?.settings?.confidenceGateEnabled ?? true;
-  const confBadge = h('span', { className: 'mx-small mx-tabular' }, icon('gate', { size: 16 }), confEnabled ? 'Clarify: on' : 'Clarify: off');
+  const ctxPill = createComposerContextPill({
+    showCompact: isProj,
+    onCompact: () => onSlashCommand?.({ command: 'compact', args: '' }),
+    onChangeCapMode: (patch) => {
+      if (ctx?.state) ctx.state.settings = { ...(ctx.state.settings || {}), ...patch };
+      ctx?.state?.syncHarnessContext?.();
+      const ch = ctx?.state?.workspaceDir ? 'settings:updateProjectOverrides' : 'settings:updateGlobal';
+      void ctx?.invokeIpc?.(ch, patch)?.then((snap) => {
+        if (snap?.effective && ctx?.state) { ctx.state.settings = snap.effective; ctx.state.syncHarnessContext?.(); }
+      })?.catch((e) => ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error'));
+    },
+  });
   const modelPickerMount = h('div', { className: 'llm-switcher-wrap' });
   if (ctx?.invokeIpc || ctx?.state) mountLlmSwitcher(modelPickerMount, ctx, { hideThinking: true });
   const topRow = h('div', { className: 'harness-composer-row' },
     h('div', { className: 'harness-composer-ctrl' }, modelPickerMount, attachBtn, fileInput, thinkSel, orchBtn),
-    h('div', { className: 'harness-composer-ctrl' }, confBadge),
+    h('div', { className: 'harness-composer-ctrl' }, ctxPill.el),
   );
 
   const chipRow = h('div', { className: 'wb-chip-row harness-chip-row', dataset: { empty: 'true' } });
-  const persistDraft = () => { if (draftKey) saveHarnessDraft(draftKey, { prompt: textarea.value, thinkingLevel: thinkSel.value, attachments }); };
+  let draftTimer = 0;
+  const persistDraftNow = () => { clearTimeout(draftTimer); draftTimer = 0; if (draftKey) saveHarnessDraft(draftKey, { prompt: textarea.value, thinkingLevel: thinkSel.value, attachments }); ctxPill.update({ draftChars: textarea.value.length, thinkingLevel: thinkSel.value }); };
+  // Debounced: synchronous localStorage writes on every keystroke block the main thread.
+  const persistDraft = () => { if (!draftKey) { clearTimeout(draftTimer); draftTimer = setTimeout(() => { draftTimer = 0; ctxPill.update({ draftChars: textarea.value.length, thinkingLevel: thinkSel.value }); }, 300); return; } clearTimeout(draftTimer); draftTimer = setTimeout(persistDraftNow, 300); };
   const drawChips = () => {
     renderComposerChips(chipRow, { attachments, workspaceId: ctx?.state?.workspaceId, onChange: () => { drawChips(); syncStreaming(); persistDraft(); } });
     chipRow.dataset.empty = String(attachments.length === 0);
@@ -63,10 +78,43 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   });
 
   const syncBackdrop = () => syncComposerHighlightBackdrop(backdrop, textarea);
-  const autoGrow = () => {
-    textarea.style.height = 'auto';
-    const px = `${Math.min(200, Math.max(36, textarea.scrollHeight))}px`;
-    textarea.style.height = px; backdrop.style.height = px; syncBackdrop();
+  let lastHeightPx = '', prevTextLen = 0, growRaf = 0;
+  const applyHeight = (px) => {
+    if (px === lastHeightPx) return;
+    lastHeightPx = px;
+    textarea.style.height = px;
+    backdrop.style.height = px;
+    backdrop.scrollTop = textarea.scrollTop;
+  };
+  const autoGrow = (immediate = false) => {
+    const val = textarea.value;
+    const shrank = val.length < prevTextLen;
+    prevTextLen = val.length;
+    const measure = () => {
+      growRaf = 0;
+      if (disposed) return;
+      if (!val) { applyHeight('36px'); return; }
+      if (!shrank && lastHeightPx) {
+        // Growing: read scrollHeight without collapsing to 'auto' (avoids full-page reflow on every keystroke).
+        const cur = parseInt(lastHeightPx, 10) || 36;
+        if (textarea.scrollHeight > cur) applyHeight(`${Math.min(200, textarea.scrollHeight)}px`);
+        return;
+      }
+      if (shrank && lastHeightPx === '36px') return;
+      textarea.style.height = 'auto';
+      const px = `${Math.min(200, Math.max(36, textarea.scrollHeight))}px`;
+      lastHeightPx = px;
+      textarea.style.height = px;
+      backdrop.style.height = px;
+      backdrop.scrollTop = textarea.scrollTop;
+    };
+    if (immediate || typeof requestAnimationFrame !== 'function') {
+      if (growRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(growRaf); growRaf = 0; }
+      measure();
+    } else if (!growRaf) {
+      growRaf = requestAnimationFrame(measure);
+    }
+    syncBackdrop();
   };
   const stripTrigger = (trig, replacement = '') => {
     textarea.value = `${textarea.value.slice(0, trig.start)}${replacement}${textarea.value.slice(trig.end)}`;
@@ -96,15 +144,23 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const inputWrap = h('div', { className: 'composer-input-wrap' }, palette.el, editorBox);
   const bottomRow = h('div', { className: 'harness-composer-bottom' }, inputWrap, concCtrl.modeSel, concCtrl.followupBtn, submitBtn);
 
+  let lastStreamingState = null, lastHasContentState = null;
   const syncStreaming = () => {
     const streaming = Boolean(isStreamingRef?.current);
     const hasContent = textarea.value.trim().length > 0 || attachments.length > 0;
-    submitBtn.className = streaming ? 'mx-btn mx-btn--danger' : 'mx-btn mx-btn--primary';
-    submitBtn.replaceChildren(icon(streaming ? 'stop' : 'send', { size: 16 }), streaming ? 'Stop' : 'Send');
-    submitBtn.disabled = streaming ? false : !hasContent;
-    concCtrl.sync(streaming, hasContent);
+    if (streaming !== lastStreamingState) {
+      lastStreamingState = streaming;
+      submitBtn.className = streaming ? 'mx-btn mx-btn--danger' : 'mx-btn mx-btn--primary';
+      submitBtn.replaceChildren(icon(streaming ? 'stop' : 'send', { size: 16 }), streaming ? 'Stop' : 'Send');
+    }
+    if (streaming !== lastStreamingState || hasContent !== lastHasContentState || submitBtn.disabled !== (streaming ? false : !hasContent)) {
+      lastHasContentState = hasContent;
+      submitBtn.disabled = streaming ? false : !hasContent;
+      concCtrl.sync(streaming, hasContent);
+    }
   };
   const resetInputs = () => {
+    clearTimeout(draftTimer); draftTimer = 0;
     textarea.value = ''; autoGrow(); palette.hide();
     filesSet.clear(); foldersSet.clear(); skillsSet.clear(); mcpSet.clear(); attachments = [];
     drawChips(); syncStreaming(); clearHarnessDraft(draftKey);
@@ -115,10 +171,10 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     attachments = Array.isArray(draft?.attachments) ? [...draft.attachments] : [];
     autoGrow(); drawChips(); syncStreaming(); textarea.focus();
   };
-  const syncThinking = (supportsThinking, level) => {
-    thinkSel.disabled = !supportsThinking;
+  const syncThinking = (supportsThinking, level, provider, modelId) => {
+    const opts = getSupportedThinkingLevels(provider || ctx?.state?.activeProvider, modelId || ctx?.state?.activeModelId, supportsThinking);
+    applyThinkingOptions(thinkSel, opts, level, !supportsThinking);
     thinkSel.title = supportsThinking ? 'Thinking / Reasoning effort' : 'Model does not advertise thinking controls';
-    if (level && [...thinkSel.options].some((o) => o.value === level)) thinkSel.value = level;
   };
 
   const addLocalFiles = async (fileList, fromPaste = false) => {
@@ -165,7 +221,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     if (topThink && !topThink.disabled) topThink.value = thinkSel.value;
     onPersistPrefs?.({ thinkingLevel: thinkSel.value }); persistDraft();
   });
-  textarea.addEventListener('input', onTextUpdate); textarea.addEventListener('change', onTextUpdate); textarea.addEventListener('scroll', syncBackdrop); textarea.addEventListener('keyup', syncStreaming);
+  textarea.addEventListener('input', onTextUpdate); textarea.addEventListener('change', onTextUpdate); textarea.addEventListener('scroll', syncBackdrop);
   textarea.addEventListener('focus', () => clearTimeout(blurTimer)); textarea.addEventListener('click', () => palette.refresh());
   textarea.addEventListener('blur', () => { clearTimeout(blurTimer); blurTimer = setTimeout(() => { if (document.activeElement !== textarea) palette.hide(); }, 140); });
   textarea.addEventListener('keydown', (ev) => {
@@ -179,5 +235,5 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const savedDraft = loadHarnessDraft(draftKey);
   if (savedDraft) { textarea.value = savedDraft.prompt; thinkSel.value = savedDraft.thinkingLevel || 'auto'; attachments = savedDraft.attachments || []; drawChips(); autoGrow(); }
   syncStreaming();
-  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, focus: () => textarea.focus(), dispose: () => { disposed = true; palette.hide(); } };
+  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, syncContextStats: (info) => ctxPill.update({ ...info, draftChars: textarea.value.length, thinkingLevel: thinkSel.value }), focus: () => textarea.focus(), dispose: () => { if (growRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(growRaf); if (draftTimer) persistDraftNow(); ctxPill.dispose(); disposed = true; palette.hide(); } };
 }

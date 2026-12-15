@@ -34,6 +34,7 @@ export const COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['conversation_nodes', 'read_only', 'INTEGER NOT NULL DEFAULT 0'],
   ['conversation_nodes', 'active_thinking_level', "TEXT NOT NULL DEFAULT 'auto'"],
   ['conversation_nodes', 'orchestrate_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ['conversation_nodes', 'orchestration_json', 'TEXT'],
 ];
 
 /** Applies all additive column migrations inside a single SQLite transaction. */

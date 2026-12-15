@@ -51,9 +51,14 @@ export function buildGeminiPayload(request: LLMChatRequest): Record<string, unkn
 
   const payload: Record<string, unknown> = { contents };
   if (systemParts.length > 0) payload.systemInstruction = { parts: systemParts };
+  const geminiTools: Array<Record<string, unknown>> = [];
   if (request.tools?.length) {
-    payload.tools = [{ functionDeclarations: request.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parametersSchema })) }];
+    geminiTools.push({ functionDeclarations: request.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parametersSchema })) });
   }
+  if (request.nativeWebSearch) {
+    geminiTools.push({ googleSearch: {} });
+  }
+  if (geminiTools.length > 0) payload.tools = geminiTools;
   const genConfig: Record<string, unknown> = {};
   if (request.temperature !== undefined) genConfig.temperature = request.temperature;
   if (request.maxOutputTokens !== undefined) genConfig.maxOutputTokens = request.maxOutputTokens;

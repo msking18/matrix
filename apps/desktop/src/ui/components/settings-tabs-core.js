@@ -1,10 +1,10 @@
 /** @fileoverview Settings tabs 1-3: Models & Providers, Agent & Safety, Hardware & Budget. */
 import { h } from './dom.js';
 import { mxButton, mxProviderChip, mxSwitch } from './mx-primitives.js';
+import { applyThinkingOptions, getSupportedThinkingLevels } from './thinking-levels.helper.js';
 
 const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
 const LOCAL_URLS = [['ollama', 'Ollama Base URL'], ['lm-studio', 'LM Studio URL'], ['llama-cpp', 'llama.cpp Server URL'], ['vllm', 'vLLM Server URL']];
-const THINKING_OPTS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const REC_PREFIXES = ['git status', 'git diff', 'git log', 'git show', 'git branch', 'git rev-parse', 'git remote -v', 'git tag', 'git ls-files', 'gh run list', 'gh run view', 'gh pr list', 'gh pr view', 'gh pr diff', 'gh issue list', 'gh issue view', 'node --version', 'node --test', 'node --check', 'npm --version', 'npm test', 'npm run', 'pnpm --version', 'pnpm test', 'pnpm run', 'yarn --version', 'yarn test', 'tsc', 'eslint', 'prettier --check', 'vitest', 'jest', 'python --version', 'pytest', 'ruff check', 'cargo check', 'cargo test', 'go version', 'go test', 'ls', 'dir', 'pwd', 'which', 'where', 'echo', 'cat', 'head', 'tail', 'wc', 'find', 'rg', 'grep', 'tree'];
 
 function mkField(lbl, ctrl, hint, path, fieldCtx) {
@@ -75,14 +75,33 @@ function mkModelSelect(availableModels, cur, onSelect, includeInherit = false) {
 /** Renders Tab 1: Model Orchestration, Vault summary, Role Routing, and Local Runtime URLs. */
 export function renderModelsTab(host, draft, setField, ctx, vaultKeys, availableModels = [], fieldCtx = null) {
   const orch = draft.orchestration || {};
+  const findAvail = (cfg) => availableModels.find((m) => m.provider === cfg?.provider && m.modelId === cfg?.modelId);
+  const mkRoleThinking = (roleKey, cfg) => {
+    const info = findAvail(cfg);
+    const supports = info ? info.supportsThinking !== false : true;
+    const opts = getSupportedThinkingLevels(cfg?.provider, cfg?.modelId, supports);
+    const sel = mkSel(opts, cfg?.thinkingLevel || 'auto', (v) => setField(['orchestration', roleKey, 'thinkingLevel'], v));
+    applyThinkingOptions(sel, opts, cfg?.thinkingLevel || 'auto', !supports);
+    return sel;
+  };
+  const plannerThinkSel = mkRoleThinking('orchestrator', orch.orchestrator);
+  const subAgentThinkSel = mkRoleThinking('subAgent', orch.subAgent);
+  const syncRoleThink = (sel, roleKey, modelCfg) => {
+    const info = findAvail(modelCfg);
+    const supports = info ? info.supportsThinking !== false : true;
+    const opts = getSupportedThinkingLevels(modelCfg?.provider, modelCfg?.modelId, supports);
+    const clamped = applyThinkingOptions(sel, opts, sel.value || 'auto', !supports);
+    setField(['orchestration', roleKey, 'thinkingLevel'], clamped);
+  };
   const orchCard = h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'Model Orchestration (Parent & Sub-Agent Delegation)'),
+    h('h3', { className: 'mx-sec-title' }, 'Model Orchestration (Planner & Executor)'),
+    h('div', { className: 'mx-small' }, '2-tier routing: the active chat model acts as Executor (and default Sub-Agent). Toggle "Orchestrate" in chat to run the Planner before execution.'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Orchestrator Model (Parent)', mkModelSelect(availableModels, orch.orchestrator, (v) => v && setField(['orchestration', 'orchestrator'], { ...(draft.orchestration?.orchestrator || {}), ...v })), null, ['orchestration', 'orchestrator'], fieldCtx),
-      mkField('Orchestrator Default Thinking', mkSel(THINKING_OPTS, orch.orchestrator?.thinkingLevel || 'auto', (v) => setField(['orchestration', 'orchestrator', 'thinkingLevel'], v)), null, ['orchestration', 'orchestrator', 'thinkingLevel'], fieldCtx),
-      mkField('Sub-Agent Model (Default Child)', mkModelSelect(availableModels, orch.subAgent, (v) => v && setField(['orchestration', 'subAgent'], { ...(draft.orchestration?.subAgent || {}), ...v })), null, ['orchestration', 'subAgent'], fieldCtx),
-      mkField('Sub-Agent Default Thinking', mkSel(THINKING_OPTS, orch.subAgent?.thinkingLevel || 'auto', (v) => setField(['orchestration', 'subAgent', 'thinkingLevel'], v)), null, ['orchestration', 'subAgent', 'thinkingLevel'], fieldCtx),
-      mkField('Max Sub-Agent Steps (1-20)', mkIn('number', orch.maxSubAgentSteps ?? 6, { min: '1', max: '20' }, (v) => setField(['orchestration', 'maxSubAgentSteps'], Math.max(1, Math.min(20, Number(v) || 6)), { debounce: true })), null, ['orchestration', 'maxSubAgentSteps'], fieldCtx),
+      mkField('Planner Model (Orchestrator)', mkModelSelect(availableModels, orch.orchestrator, (v) => { if (!v) return; setField(['orchestration', 'orchestrator'], { ...(draft.orchestration?.orchestrator || {}), ...v }); syncRoleThink(plannerThinkSel, 'orchestrator', v); }), 'Runs a planning pass before the Executor when Orchestrate is enabled.', ['orchestration', 'orchestrator'], fieldCtx),
+      mkField('Planner Default Thinking', plannerThinkSel, null, ['orchestration', 'orchestrator', 'thinkingLevel'], fieldCtx),
+      mkField('Sub-Agent Model Override (Optional)', mkModelSelect(availableModels, orch.subAgent, (v) => { if (!v) return; setField(['orchestration', 'subAgent'], { ...(draft.orchestration?.subAgent || {}), ...v }); syncRoleThink(subAgentThinkSel, 'subAgent', v); }), 'Optional cheaper/faster model for delegated sub-agents; falls back to Executor when unset.', ['orchestration', 'subAgent'], fieldCtx),
+      mkField('Sub-Agent Default Thinking', subAgentThinkSel, null, ['orchestration', 'subAgent', 'thinkingLevel'], fieldCtx),
+      mkField('Max Sub-Agent Steps (1-100)', mkIn('number', orch.maxSubAgentSteps ?? 25, { min: '1', max: '100' }, (v) => setField(['orchestration', 'maxSubAgentSteps'], Math.max(1, Math.min(100, Number(v) || 25)), { debounce: true })), null, ['orchestration', 'maxSubAgentSteps'], fieldCtx),
       mkField('Default Swarm Budget (Tokens)', mkIn('number', orch.defaultSwarmBudgetTokens ?? '', { min: '100', max: '10000000', placeholder: 'Unlimited (unset)' }, (v) => setField(['orchestration', 'defaultSwarmBudgetTokens'], v === '' || Number(v) <= 0 ? null : Math.max(100, Math.min(10000000, Math.round(Number(v)))), { debounce: true })), null, ['orchestration', 'defaultSwarmBudgetTokens'], fieldCtx),
     ),
     h('div', { className: 'mx-small' }, 'Optional Per-Role Overrides (falls back to Sub-Agent Default when unset):'),
@@ -121,34 +140,106 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
     ),
   );
 
-  const genCard = h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'Inference & Local Runtime Endpoints'),
+  const customCapField = mkField('Custom Context Cap (Tokens)', mkIn('number', draft.contextWindowCapTokens ?? 200000, { min: '16000', max: '2000000', step: '8000' }, (v) => setField(['contextWindowCapTokens'], Math.max(16000, Math.min(2000000, Math.round(Number(v) || 200000))), { debounce: true })), 'Minimum 16,000, maximum 2,000,000 tokens.', ['contextWindowCapTokens'], fieldCtx);
+  customCapField.hidden = (draft.contextWindowCapMode || 'auto') !== 'custom';
+
+  const maxRetriesField = mkField('Max Model API Retries (0-10)', mkIn('number', draft.apiMaxRetries ?? 2, { min: '0', max: '10', step: '1' }, (v) => setField(['apiMaxRetries'], Math.max(0, Math.min(10, Math.round(Number(v) || 0))), { debounce: true })), 'Applies exponential backoff before failing a turn on transient provider errors.', ['apiMaxRetries'], fieldCtx);
+  maxRetriesField.hidden = (draft.apiRetryEnabled ?? true) === false;
+
+  const inferenceCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Inference & Native Tools'),
     h('div', { className: 'mx-form-grid' },
       mkField('Default Temperature (0-2)', mkIn('number', draft.defaultTemperature ?? 0.2, { min: '0', max: '2', step: '0.05' }, (v) => setField(['defaultTemperature'], v, { debounce: true })), null, ['defaultTemperature'], fieldCtx),
-      mkField('Max Output Tokens', mkIn('number', draft.maxOutputTokens ?? 8192, { min: '256', max: '131072', step: '256' }, (v) => setField(['maxOutputTokens'], v, { debounce: true })), null, ['maxOutputTokens'], fieldCtx),
+      mkField('Max Output Tokens', mkIn('number', (draft.maxOutputTokens ?? 0) > 0 ? draft.maxOutputTokens : '', { min: '0', max: '131072', step: '256', placeholder: 'Auto (model default)' }, (v) => setField(['maxOutputTokens'], v === '' || Number(v) <= 0 ? 0 : Math.max(256, Math.min(131072, Math.round(Number(v)))), { debounce: true })), 'Leave blank or 0 for Auto (uses model native output limit without capping).', ['maxOutputTokens'], fieldCtx),
+      mkField('Agent Thinking Style', mkSel([['concise', 'Concise (Recommended)'], ['verbose', 'Verbose (Deep Reasoning)']], draft.thinkingVerbosity || 'concise', (v) => setField(['thinkingVerbosity'], v)), 'Concise keeps reasoning brief and action-oriented to save output tokens; Verbose encourages detailed step-by-step analysis.', ['thinkingVerbosity'], fieldCtx),
     ),
+    mxSwitch({ label: 'Enable Provider-Native Web Search (Gemini Google Search / Anthropic Web Search)', checked: draft.nativeWebSearchEnabled ?? false, onChange: (v) => setField(['nativeWebSearchEnabled'], v) }),
+  );
+
+  const compactPctInit = Math.max(50, Math.min(95, Math.round(Number(draft.autoCompactTriggerPct ?? 78))));
+  const compactValEl = h('span', { className: 'mx-range-val mx-mono mx-tabular' }, `${compactPctInit}%`);
+  const compactSlider = h('input', {
+    className: 'mx-range',
+    type: 'range',
+    min: '50',
+    max: '95',
+    step: '1',
+    value: String(compactPctInit),
+    onInput: () => {
+      const next = Math.max(50, Math.min(95, Math.round(Number(compactSlider.value) || 78)));
+      compactValEl.textContent = `${next}%`;
+      setField(['autoCompactTriggerPct'], next, { debounce: true });
+    },
+  });
+
+  const contextCacheCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Context Window & Prompt Caching'),
+    h('div', { className: 'mx-form-grid' },
+      mkField('Context Window Cap', mkSel([['auto', 'Auto Sweet Spot (200k / Pricing Cliff)'], ['full', 'Full Model Window (No Cap)'], ['custom', 'Custom Token Cap']], draft.contextWindowCapMode || 'auto', (v) => { customCapField.hidden = v !== 'custom'; setField(['contextWindowCapMode'], v); }), 'Controls whether large-context models (>256k) auto-cap at a quality/cost sweet spot or use their full window.', ['contextWindowCapMode'], fieldCtx),
+      customCapField,
+      mkField('Auto-Compaction Threshold (%)', h('div', { className: 'mx-range-row' }, compactSlider, compactValEl), 'Triggers Epoch Compaction when estimated input reaches this percentage of the effective budget (50%–95%).', ['autoCompactTriggerPct'], fieldCtx),
+      mkField('Anthropic & OpenRouter Cache TTL', mkSel([['5m', '5 minutes (Standard · 1.25× write)'], ['1h', '1 hour (Extended · 2× write)']], draft.anthropicCacheTtl || '5m', (v) => setField(['anthropicCacheTtl'], v)), 'Applies to Anthropic direct and Anthropic models via OpenRouter. Cache reads remain 0.1× input price.', ['anthropicCacheTtl'], fieldCtx),
+      mkField('OpenAI Cache Retention', mkSel([['in_memory', 'In-Memory (Standard · 5–10m)'], ['24h', '24 hours (Extended · GPT-4.1 / GPT-5)']], draft.openaiCacheRetention || 'in_memory', (v) => setField(['openaiCacheRetention'], v)), 'Keeps KV tensors cached up to 24h on supported GPT-4.1 / GPT-5 models at no extra write fee.', ['openaiCacheRetention'], fieldCtx),
+    ),
+  );
+
+  const reliabilityCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Reliability, Retries & Failover'),
+    mxSwitch({ label: 'Auto-Retry Transient Model API Errors (429 / 5xx / Network)', checked: draft.apiRetryEnabled ?? true, onChange: (v) => { maxRetriesField.hidden = !v; setField(['apiRetryEnabled'], v); } }),
+    h('div', { className: 'mx-form-grid' }, maxRetriesField),
     mxSwitch({ label: 'Enable Auto-Fallback & Quota Failover Routing', checked: draft.autoFallbackEnabled ?? true, onChange: (v) => setField(['autoFallbackEnabled'], v) }),
+  );
+
+  const localCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Local Runtime Endpoints'),
     h('div', { className: 'mx-form-grid' },
       LOCAL_URLS.map(([k, lbl]) => mkField(lbl, mkIn('url', draft.localRuntimeUrls?.[k] || '', { mono: true }, (v) => setField(['localRuntimeUrls', k], v, { debounce: true })), null, ['localRuntimeUrls', k], fieldCtx)),
     ),
   );
 
-  host.replaceChildren(orchCard, vaultCard, rolesCard, genCard);
+  host.replaceChildren(orchCard, vaultCard, rolesCard, inferenceCard, contextCacheCard, reliabilityCard, localCard);
 }
 
 /** Renders Tab 2: Agent Harness, Governance Gates, Sandbox & Approved Shell Prefixes. */
-export function renderHarnessTab(host, draft, setField, fieldCtx = null) {
+export function renderHarnessTab(host, draft, setField, fieldCtx = null, ctx = null) {
   const gatesCard = h('section', { className: 'mx-settings-card' },
     h('h3', { className: 'mx-sec-title' }, 'Execution Governance & Safety Gates'),
     h('div', { className: 'mx-form-grid' },
       mkField('Sandbox Isolation Tier', mkSel([['TIER1_KERNEL', 'TIER1_KERNEL (OS Sandbox)'], ['TIER2_CONTAINER', 'TIER2_CONTAINER (Container)']], draft.sandboxMode || 'TIER1_KERNEL', (v) => setField(['sandboxMode'], v)), null, ['sandboxMode'], fieldCtx),
-      mkField('Max Autonomous Tool Steps', mkIn('number', draft.maxAgentSteps ?? 25, { min: '1', max: '100' }, (v) => setField(['maxAgentSteps'], v, { debounce: true })), null, ['maxAgentSteps'], fieldCtx),
-      mkField('Global Automation (No Open Workspace)', mkSel([['impromptu', 'Run via Impromptu Conversation (Recommended)'], ['require_workspace', 'Require Open Project Workspace']], draft.globalAutomationNoWorkspaceMode || 'impromptu', (v) => setField(['globalAutomationNoWorkspaceMode'], v)), null, ['globalAutomationNoWorkspaceMode'], fieldCtx),
+      mkField('Max Autonomous Tool Steps', mkIn('number', draft.maxAgentSteps ?? 50, { min: '0', max: '250' }, (v) => setField(['maxAgentSteps'], v, { debounce: true })), '0 = unlimited (up to 500 safety cap); default 50.', ['maxAgentSteps'], fieldCtx),
+      mkField('Global Automation (No Open Workspace)', mkSel([['impromptu', 'Run via Quick Chat (Recommended)'], ['require_workspace', 'Require Open Project Workspace']], draft.globalAutomationNoWorkspaceMode || 'impromptu', (v) => setField(['globalAutomationNoWorkspaceMode'], v)), null, ['globalAutomationNoWorkspaceMode'], fieldCtx),
     ),
-    mxSwitch({ label: 'Clarify Before Editing (Ambiguous Requests)', checked: draft.confidenceGateEnabled ?? true, onChange: (v) => setField(['confidenceGateEnabled'], v) }),
     mxSwitch({ label: 'Pre-Turn Workspace Checkpoint Snapshots', checked: draft.preTurnCheckpointsEnabled ?? true, onChange: (v) => setField(['preTurnCheckpointsEnabled'], v) }),
     mxSwitch({ label: 'Auto-Clean Worktrees on Project Removal', checked: draft.worktreeAutoCleanup ?? false, onChange: (v) => setField(['worktreeAutoCleanup'], v) }),
     mxSwitch({ label: 'Zero Retention Mode (Disable Extra Telemetry)', checked: draft.zeroRetentionMode ?? false, onChange: (v) => setField(['zeroRetentionMode'], v) }),
+  );
+
+  const cleanupBtn = mxButton({
+    label: 'Clean Up Checkpoints Now',
+    iconName: 'trash',
+    size: 'sm',
+    onClick: async () => {
+      if (!ctx?.invokeIpc) return;
+      cleanupBtn.disabled = true;
+      try {
+        const res = await ctx.invokeIpc('checkpoints:cleanup', { scope: 'all' });
+        const freedKb = ((res?.reclaimedBytes ?? 0) / 1024).toFixed(1);
+        ctx?.showToast?.(`Cleaned ${res?.removedCheckpoints ?? 0} checkpoint(s) & ${res?.removedObjects ?? 0} blob(s) (${freedKb} KB freed) across ${res?.scannedWorkspaces ?? 0} project(s).`);
+      } catch (err) {
+        ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+      } finally {
+        cleanupBtn.disabled = false;
+      }
+    },
+  });
+
+  const checkpointCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Checkpoint Storage & Retention'),
+    h('div', { className: 'mx-form-grid' },
+      mkField('Checkpoint Retention Limit (per project)', mkIn('number', draft.checkpointRetentionCount ?? 50, { min: '0', max: '1000' }, (v) => setField(['checkpointRetentionCount'], v, { debounce: true })), 'Max recent checkpoints kept per workspace (older ones and orphaned blobs are pruned).', ['checkpointRetentionCount'], fieldCtx),
+      mkField('Boot Checkpoint Cleanup', mkSel([['auto', 'Auto on Boot (Recommended)'], ['manual', 'Manual Only']], draft.checkpointCleanupMode || 'auto', (v) => setField(['checkpointCleanupMode'], v)), 'Controls whether cross-project checkpoint pruning runs automatically on startup.', ['checkpointCleanupMode'], fieldCtx),
+    ),
+    h('div', { className: 'mx-inline-actions' }, cleanupBtn),
   );
 
   const ta = h('textarea', {
@@ -175,7 +266,7 @@ export function renderHarnessTab(host, draft, setField, fieldCtx = null) {
     mkField('Allowed Prefixes (one per line)', ta, 'Commands outside this list require explicit elevation; destructive commands are always blocked.', ['approvedShellPrefixes'], fieldCtx),
     h('div', { className: 'mx-inline-actions' }, mergeBtn),
   );
-  host.replaceChildren(gatesCard, shellCard);
+  host.replaceChildren(gatesCard, checkpointCard, shellCard);
 }
 
 /** Renders Tab 3: Hardware VRAM Governor, FinOps Budget Caps, and Local Proxy. */
@@ -191,15 +282,21 @@ export function renderFinOpsTab(host, draft, setField, fieldCtx = null) {
   );
 
   const finCard = h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'FinOps Global Budget Caps & Local Proxy'),
+    h('h3', { className: 'mx-sec-title' }, 'FinOps Global Budget Caps'),
     h('div', { className: 'mx-form-grid' },
       mkField('Daily Spend Cap (USD)', mkIn('number', draft.dailyBudgetUsd ?? 10, { min: '0', step: '0.5' }, (v) => setField(['dailyBudgetUsd'], v, { debounce: true })), null, ['dailyBudgetUsd'], fieldCtx),
       mkField('Monthly Spend Cap (USD)', mkIn('number', draft.monthlyBudgetUsd ?? 100, { min: '0', step: '5' }, (v) => setField(['monthlyBudgetUsd'], v, { debounce: true })), null, ['monthlyBudgetUsd'], fieldCtx),
       mkField('Budget Soft Warning Threshold (%)', mkIn('number', draft.budgetWarningPct ?? 80, { min: '10', max: '100' }, (v) => setField(['budgetWarningPct'], v, { debounce: true })), null, ['budgetWarningPct'], fieldCtx),
-      mkField('Local OpenAI-Compat Proxy Port', mkIn('number', draft.localProxyPort ?? 11435, { min: '1024', max: '65535' }, (v) => setField(['localProxyPort'], v, { debounce: true })), null, ['localProxyPort'], fieldCtx),
     ),
-    mxSwitch({ label: 'Enable Local Loopback Proxy (127.0.0.1)', checked: draft.localProxyEnabled ?? true, onChange: (v) => setField(['localProxyEnabled'], v) }),
   );
 
-  host.replaceChildren(hwCard, finCard);
+  const proxyCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Local Loopback Proxy'),
+    mxSwitch({ label: 'Enable Local Loopback Proxy (127.0.0.1)', checked: draft.localProxyEnabled ?? true, onChange: (v) => setField(['localProxyEnabled'], v) }),
+    h('div', { className: 'mx-form-grid' },
+      mkField('Local OpenAI-Compat Proxy Port', mkIn('number', draft.localProxyPort ?? 11435, { min: '1024', max: '65535' }, (v) => setField(['localProxyPort'], v, { debounce: true })), null, ['localProxyPort'], fieldCtx),
+    ),
+  );
+
+  host.replaceChildren(hwCard, finCard, proxyCard);
 }

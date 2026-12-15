@@ -60,6 +60,7 @@ export function createHarnessTrailNav(trailEl) {
 
   let entries = [];
   let rafId = null;
+  let lastSig = '';
 
   const isNearBottom = () => {
     const gap = trailEl.scrollHeight - trailEl.scrollTop - trailEl.clientHeight;
@@ -88,16 +89,25 @@ export function createHarnessTrailNav(trailEl) {
     const userTurns = Array.from(trailEl.querySelectorAll('article.harness-turn.is-user'));
     if (userTurns.length === 0) {
       entries = [];
+      lastSig = '';
       rail.replaceChildren();
       rail.classList.add('is-hidden');
       updateJumpVisibility();
       return;
     }
     rail.classList.remove('is-hidden');
+    const infos = userTurns.map((turnEl) => ({ status: getTurnStatus(turnEl), snippet: getUserSnippet(turnEl) }));
+    const sig = infos.map((i) => `${i.status}\u0000${i.snippet}`).join('\u0001');
+    // Streaming fires sync() every frame; skip the DOM rebuild when nothing user-visible changed.
+    if (sig === lastSig && entries.length === userTurns.length && entries.every((e, i) => e.el === userTurns[i])) {
+      updateJumpVisibility();
+      updateActiveBullet();
+      return;
+    }
+    lastSig = sig;
     const frag = document.createDocumentFragment();
     entries = userTurns.map((turnEl, idx) => {
-      const status = getTurnStatus(turnEl);
-      const snippet = getUserSnippet(turnEl);
+      const { status, snippet } = infos[idx];
       const label = `Turn ${idx + 1}: ${snippet}`;
       const btn = mk('button', `harness-bullet-btn ${bulletStatusClass(status)}`, null, {
         type: 'button',

@@ -225,7 +225,7 @@ export async function mountSettingsView(container, ctx, opts = {}) {
     syncControls();
     if (ctx?.state) { ctx.state.settingsTab = activeTab; ctx.state.settingsScope = scope; }
     if (activeTab === 'models') renderModelsTab(pane, draft, setField, ctx, vaultKeys, availableModels, fieldCtx);
-    else if (activeTab === 'harness') renderHarnessTab(pane, draft, setField, fieldCtx);
+    else if (activeTab === 'harness') renderHarnessTab(pane, draft, setField, fieldCtx, ctx);
     else if (activeTab === 'finops') renderFinOpsTab(pane, draft, setField, fieldCtx);
     else if (activeTab === 'appearance') renderAppearanceTab(pane, draft, setField, ctx, fieldCtx);
     else if (activeTab === 'workspace-policy') await renderWorkspacePolicyPane({ pane, ctx, state: wsState, effectiveSettings: snap.effective, onSave: () => { void flushWorkspaceSave(); } });

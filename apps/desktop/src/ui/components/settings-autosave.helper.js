@@ -3,7 +3,6 @@ import { h } from './dom.js';
 import { mxEmptyState, mxTabs } from './mx-primitives.js';
 import {
   renderFoldersSection,
-  renderGovernanceSection,
   renderPermissionsSection,
   renderRulesSkillsSection,
 } from './workspace-settings-sections.js';
@@ -12,7 +11,6 @@ const WS_TABS = [
   ['permissions', 'Permissions & Presets'],
   ['folders', 'Project Folders'],
   ['rules-skills', 'Rules, Skills & MCP'],
-  ['governance', 'Confidence & Gates'],
 ];
 
 export const deepClone = (obj) => JSON.parse(JSON.stringify(obj || {}));
@@ -90,10 +88,9 @@ export async function renderWorkspacePolicyPane({ pane, ctx, state, effectiveSet
   }
   const sectionHost = h('div', { className: 'mx-settings-pane' });
   const paintWsSection = () => {
-    if (state.wsTab === 'permissions') renderPermissionsSection(sectionHost, state.wsDraft, onSave);
-    else if (state.wsTab === 'folders') renderFoldersSection(sectionHost, state.wsDraft, state.wsSubdirs, ctx, onSave);
+    if (state.wsTab === 'folders') renderFoldersSection(sectionHost, state.wsDraft, state.wsSubdirs, ctx, onSave);
     else if (state.wsTab === 'rules-skills') renderRulesSkillsSection(sectionHost, state.wsDraft, state.wsCatalog, onSave);
-    else renderGovernanceSection(sectionHost, state.wsDraft, effectiveSettings || {}, onSave);
+    else renderPermissionsSection(sectionHost, state.wsDraft, onSave);
   };
   const tabs = mxTabs({
     items: WS_TABS,

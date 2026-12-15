@@ -20,7 +20,7 @@ export function openPromoteProjectModal(ctx, conversation, onPromoted) {
     const summary = el('div', 'card');
     const sumHead = el('div', 'card-header', null, null, { marginBottom: '4px' });
     sumHead.append(
-      el('span', 'card-title', conversation.title || 'Impromptu Chat'),
+      el('span', 'card-title', conversation.title || 'Quick Chat'),
       el('span', 'badge badge-gold mono', `${conversation.provider} / ${conversation.modelId}`),
     );
     summary.append(
@@ -75,7 +75,7 @@ export function openPromoteProjectModal(ctx, conversation, onPromoted) {
       if (!targetPath || (mode === 'NEW' && !folderName)) return;
       void runSubmit(ctx, submitBtn, async () => {
         const payload = mode === 'NEW'
-          ? { conversationId: conversation.id, mode: 'NEW', path: targetPath, name: folderName, initGit: gitCb.checked, title }
+          ? { conversationId: conversation.id, mode: 'NEW', path: targetPath, name: folderName, createSubfolder: true, initGit: gitCb.checked, title }
           : { conversationId: conversation.id, mode: 'LOCAL', path: targetPath, title };
         const res = await ctx.invokeIpc('impromptu:promoteToProject', payload);
         ctx.applyWorkspaceContext?.(res.workspace);

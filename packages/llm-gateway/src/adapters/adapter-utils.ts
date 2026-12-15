@@ -9,6 +9,7 @@ export {
   buildByteStableMessages,
   buildNormalizedUsage,
   parseJsonArgs,
+  parseToolCallArgs,
   sanitizeMistralToolCallIds,
   subtractIncluded,
   toOpenAIChatMessages,
@@ -77,35 +78,71 @@ export async function requireApiKey(
   return await resolveSecret(apiKeyId);
 }
 
-/** Executes an HTTP request via `fetchFn` and parses JSON, throwing `GatewayHttpError` on failure. */
+/** Returns true if an error represents a transient network, rate-limit (429), or 5xx availability failure. */
+export function isRetryableGatewayError(err: unknown): boolean {
+  if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') return false;
+  if (err instanceof GatewayHttpError) return err.retryable;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /\bHTTP\s+(?:429|502|503|504)\b|rate.?limit|too many requests|overloaded|temporarily unavailable|ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network\/timeout/i.test(msg);
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(t); reject(signal?.reason ?? new Error('AbortError')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Executes an HTTP request via `fetchFn` with transient 429/5xx/network backoff and parses JSON. */
 export async function fetchJson<T>(
   fetchFn: FetchLike,
   url: string,
   init: RequestInit,
   provider: ProviderId,
   timeoutMs = 30_000,
+  maxRetries = 2,
 ): Promise<{ data: T; headers: Headers }> {
-  const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
-  let response: Response;
-  try {
-    response = await fetchFn(url, { ...init, signal });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new GatewayHttpError(`${provider} network/timeout error: ${msg}`, 504, { retryable: true, provider });
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (init.signal?.aborted) throw init.signal.reason ?? new Error('AbortError');
+    const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
+    let response: Response;
+    try {
+      response = await fetchFn(url, { ...init, signal });
+    } catch (err) {
+      if (init.signal?.aborted) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErr = new GatewayHttpError(`${provider} network/timeout error: ${msg}`, 504, { retryable: true, provider });
+      if (attempt < maxRetries) { await sleepAbortable(400 * (2 ** attempt), init.signal ?? undefined); continue; }
+      throw lastErr;
+    }
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => '');
+      const gwErr = new GatewayHttpError(
+        `${provider} HTTP ${response.status}: ${bodyText || response.statusText}`,
+        response.status,
+        { provider, bodyText },
+      );
+      if (gwErr.retryable && attempt < maxRetries) {
+        const ra = parseNumericHeader(response.headers, 'retry-after');
+        const delay = ra && ra > 0 ? Math.min(5_000, ra * 1_000) : 400 * (2 ** attempt);
+        await sleepAbortable(delay, init.signal ?? undefined);
+        lastErr = gwErr;
+        continue;
+      }
+      throw gwErr;
+    }
+    try {
+      const data = (await response.json()) as T;
+      return { data, headers: response.headers };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErr = new GatewayHttpError(`${provider} invalid JSON response: ${msg}`, 502, { retryable: true, provider });
+      if (attempt < maxRetries) { await sleepAbortable(400 * (2 ** attempt), init.signal ?? undefined); continue; }
+      throw lastErr;
+    }
   }
-  if (!response.ok) {
-    const bodyText = await response.text().catch(() => '');
-    throw new GatewayHttpError(
-      `${provider} HTTP ${response.status}: ${bodyText || response.statusText}`,
-      response.status,
-      { provider, bodyText },
-    );
-  }
-  try {
-    const data = (await response.json()) as T;
-    return { data, headers: response.headers };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new GatewayHttpError(`${provider} invalid JSON response: ${msg}`, 502, { retryable: true, provider });
-  }
+  throw lastErr;
 }

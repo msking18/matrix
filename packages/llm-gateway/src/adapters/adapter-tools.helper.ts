@@ -10,17 +10,41 @@ import type {
   NormalizedToolDefinition,
 } from '../../../shared-types/src/index.ts';
 
+/** Parses a JSON tool-argument string into `{ args, parseError }`, surfacing truncation or invalid JSON instead of failing silently. */
+export function parseToolCallArgs(
+  rawArgs?: string,
+  finishReason?: string,
+): { args: Record<string, unknown>; parseError?: string } {
+  if (!rawArgs || !rawArgs.trim()) return { args: {} };
+  const trimmed = rawArgs.trim();
+  const tryParseObj = (text: string): { ok: true; args: Record<string, unknown> } | { ok: false; err: string } => {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        return { ok: true, args: parsed as Record<string, unknown> };
+      }
+      return { ok: false, err: 'Tool arguments must be a JSON object' };
+    } catch (e) {
+      return { ok: false, err: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const direct = tryParseObj(trimmed);
+  if (direct.ok) return { args: direct.args };
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced?.[1]) {
+    const unfenced = tryParseObj(fenced[1].trim());
+    if (unfenced.ok) return { args: unfenced.args };
+  }
+  const isTruncated = /^(length|max_tokens)$/i.test(finishReason ?? '') || !trimmed.endsWith('}');
+  const parseError = isTruncated
+    ? 'Tool call JSON arguments were truncated mid-stream (likely hit max output tokens). Write large files in smaller chunks: create a concise initial file with write_file, then expand sections with edit_file, or split into smaller files.'
+    : `Tool call arguments contained invalid JSON (${direct.err}; ${trimmed.length} chars). Re-issue the tool call with valid JSON escaping or break large content into smaller write_file + edit_file steps.`;
+  return { args: {}, parseError };
+}
+
 /** Parses a JSON tool-argument string into a plain object without throwing. */
 export function parseJsonArgs(rawArgs?: string): Record<string, unknown> {
-  if (!rawArgs) return {};
-  try {
-    const parsed = JSON.parse(rawArgs) as unknown;
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
+  return parseToolCallArgs(rawArgs).args;
 }
 
 /**

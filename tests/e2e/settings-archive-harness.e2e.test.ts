@@ -71,7 +71,7 @@ describe('Phase 14: Archive/Remove, Full Settings, FinOps Series, @/ Composer & 
 
   it('2. supports Global + Project Settings inheritance and reset', async () => {
     const init = await ipcOk<{ global: { maxAgentSteps: number; uiDensity: string }; effective: { maxAgentSteps: number } }>(baseUrl, 'settings:getEffective');
-    assert.equal(init.result.global.maxAgentSteps, 25);
+    assert.equal(init.result.global.maxAgentSteps, 50);
     assert.equal(init.result.global.uiDensity, 'cozy');
 
     const updGlob = await ipcOk<{ global: { maxAgentSteps: number; dailyBudgetUsd: number }; effective: { maxAgentSteps: number; dailyBudgetUsd: number } }>(

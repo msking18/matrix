@@ -100,6 +100,20 @@ test('ensureProjectMemoryInitialized handles empty scratch workspace cleanly', (
     const listed = listAllProjectMemories(workspace, { dataRoot });
     assert.equal(listed.initialized, true);
     assert.ok(listed.nodes.some((n) => n.summary.includes('Empty / Scratch Workspace')));
+    const stackNode = listed.nodes.find((n) => n.id === 'arch-tech-stack');
+    assert.ok(stackNode?.tags.includes('bootstrap-empty'));
+
+    writeFileSync(join(workspace, 'package.json'), JSON.stringify({ name: 'scaffolded-app', scripts: { dev: 'vite' }, dependencies: { react: '^19.0.0' } }), 'utf8');
+    mkdirSync(join(workspace, 'src'), { recursive: true });
+    writeFileSync(join(workspace, 'src', 'index.ts'), 'export const ok = true;\n', 'utf8');
+
+    const refreshed = ensureProjectMemoryInitialized(workspace, { dataRoot });
+    assert.equal(refreshed.alreadyInitialized, false);
+    assert.equal(refreshed.seededCount, 3);
+    const afterRefresh = listAllProjectMemories(workspace, { dataRoot });
+    const refreshedStack = afterRefresh.nodes.find((n) => n.id === 'arch-tech-stack');
+    assert.ok(refreshedStack?.summary.includes('package.json'));
+    assert.ok(!refreshedStack?.tags.includes('bootstrap-empty'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

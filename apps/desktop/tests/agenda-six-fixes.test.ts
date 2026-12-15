@@ -172,13 +172,13 @@ describe('7-Component Agenda Fixes', () => {
   it('7. Thinking mode UI files preserve thinkingLevel and support Orchestrator/Sub-Agent defaults', () => {
     const settingsJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/settings-tabs-core.js'), 'utf8');
     const switcherJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/llm-switcher.js'), 'utf8');
-    assert.match(settingsJs, /Orchestrator Default Thinking/);
+    assert.match(settingsJs, /(Planner|Orchestrator) Default Thinking/);
     assert.match(settingsJs, /Sub-Agent Default Thinking/);
     assert.match(switcherJs, /updateRoleOrch/);
   });
 
-  it('8. maxAgentSteps defaults to 25 and runMaxStepsWrapUp prevents silent empty completion', async () => {
-    assert.equal(DEFAULT_MATRIX_SETTINGS.maxAgentSteps, 25);
+  it('8. maxAgentSteps defaults to 50 and runMaxStepsWrapUp prevents silent empty completion', async () => {
+    assert.equal(DEFAULT_MATRIX_SETTINGS.maxAgentSteps, 50);
     let streamed = '';
     const out = await runMaxStepsWrapUp({
       apiKeyId: null, modelId: 'gemini-4-hydrogen', role: 'coder', messages: [{ role: 'user', content: 'fix' }],

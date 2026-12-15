@@ -57,11 +57,9 @@ export function renderAppearanceTab(host, draft, setField, ctx, fieldCtx = null)
     onInput: () => setField(['defaultProjectsDir'], dirIn.value, { debounce: true }),
   });
 
-  const uiCard = h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'Appearance & Workspace Preferences'),
+  const appearanceCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Appearance & Interface'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Default Start Screen', mkSel([['launchpad', 'Home (Ctrl+0)'], ['dag', 'Active Conversation Graph (Ctrl+1)']], draft.defaultStartView || 'launchpad', (v) => setField(['defaultStartView'], v)), ['defaultStartView'], fieldCtx),
-      mkField('Interface Density', mkSel([['compact', 'Compact'], ['cozy', 'Cozy (Default)'], ['comfortable', 'Comfortable']], draft.uiDensity || 'cozy', (v) => setField(['uiDensity'], v)), ['uiDensity'], fieldCtx),
       mkField('Theme', mkSel([
         ['graphite', 'Graphite (Dark)'],
         ['ink', 'Ink (Deep Dark)'],
@@ -70,15 +68,30 @@ export function renderAppearanceTab(host, draft, setField, ctx, fieldCtx = null)
         ['mochi', 'Sakura Mochi (Light)'],
         ['system', 'System (Follow OS)'],
       ], draft.uiTheme || 'graphite', (v) => setField(['uiTheme'], v)), ['uiTheme'], fieldCtx),
+      mkField('Interface Density', mkSel([['compact', 'Compact'], ['cozy', 'Cozy (Default)'], ['comfortable', 'Comfortable']], draft.uiDensity || 'cozy', (v) => setField(['uiDensity'], v)), ['uiDensity'], fieldCtx),
       mkField('Base UI Font Size (px)', fontIn, ['fontSizePx'], fieldCtx),
       mkField('Chat Composer Send Key', mkSel([['ctrl-enter', 'Ctrl / Cmd + Enter'], ['enter', 'Enter (Shift+Enter for newline)']], draft.composerSendKey || 'ctrl-enter', (v) => setField(['composerSendKey'], v)), ['composerSendKey'], fieldCtx),
+    ),
+  );
+
+  const workspaceCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Workspace & Conversations'),
+    h('div', { className: 'mx-form-grid' },
+      mkField('Default Start Screen', mkSel([['launchpad', 'Home (Ctrl+0)'], ['dag', 'Active Conversation Graph (Ctrl+1)']], draft.defaultStartView || 'launchpad', (v) => setField(['defaultStartView'], v)), ['defaultStartView'], fieldCtx),
       mkField('Imported Conversation Mode', mkSel([['forkable', 'Forkable / Continuable DAG'], ['read-only', 'Read-Only Reference Graph']], draft.importedGraphMode || 'forkable', (v) => setField(['importedGraphMode'], v)), ['importedGraphMode'], fieldCtx),
-      mkField('Memory Backend', mkSel([['builtin', 'Built-in (.ag-memory-mcp SQLite)'], ['mcp', 'External Memory MCP (BYO)'], ['none', 'Disabled']], draft.memoryBackend || 'builtin', (v) => setField(['memoryBackend'], v)), ['memoryBackend'], fieldCtx),
     ),
     mkField('Default New-Project Parent Directory', attachBrowseButton(ctx, dirIn, { title: 'Default Projects Folder' }), ['defaultProjectsDir'], fieldCtx),
+  );
+
+  const memoryCard = h('section', { className: 'mx-settings-card' },
+    h('h3', { className: 'mx-sec-title' }, 'Project Memory'),
+    h('div', { className: 'mx-form-grid' },
+      mkField('Memory Backend', mkSel([['builtin', 'Built-in (.ag-memory-mcp SQLite)'], ['mcp', 'External Memory MCP (BYO)'], ['none', 'Disabled']], draft.memoryBackend || 'builtin', (v) => setField(['memoryBackend'], v)), ['memoryBackend'], fieldCtx),
+    ),
     mxSwitch({ label: 'Auto-Hydrate Built-in Project Context', checked: draft.agMemoryAutoHydrate ?? true, onChange: (v) => setField(['agMemoryAutoHydrate'], v) }),
   );
-  host.replaceChildren(uiCard);
+
+  host.replaceChildren(appearanceCard, workspaceCard, memoryCard);
 }
 
 /** Renders Tab 5: Keyboard Shortcuts Reference & Custom Bindings. */
@@ -139,10 +152,10 @@ export async function renderDataArchiveTab(host, draft, ctx, onImportJson, onRel
     ));
   }
   for (const c of archImp) {
-    archItems.push(mkRow(`Impromptu: ${c.title}`, `${c.provider}/${c.modelId} · archived ${String(c.archivedAt || '').slice(0, 10)}`,
+    archItems.push(mkRow(`Quick Chat: ${c.title}`, `${c.provider}/${c.modelId} · archived ${String(c.archivedAt || '').slice(0, 10)}`,
       async () => { await ctx.invokeIpc('impromptu:setArchived', { conversationId: c.id, archived: false }); await ctx.refreshQuickChats?.(); ctx.showToast?.(`Restored "${c.title}"`); },
       () => openMxConfirmDialog({
-        title: 'Delete impromptu chat',
+        title: 'Delete quick chat',
         message: `Permanently delete "${c.title}" and its transcript?`,
         confirmLabel: 'Delete permanently',
         destructive: true,

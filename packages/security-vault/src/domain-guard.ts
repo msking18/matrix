@@ -40,7 +40,7 @@ const DEFAULT_TOKEN_TTL_MS = 5 * 60 * 1000;
 const PROTECTED_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /(^|[/\\])matrix\.db(-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to encrypted Matrix vault database is forbidden' },
   { pattern: /(^|[/\\])userdata([/\\]|$)/i, reason: 'Access to Electron userData vault directory is forbidden' },
-  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins)(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
+  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch)(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
   { pattern: /(^|[/\\])\.git[/\\](hooks|config)([/\\]|$)/i, reason: 'Modification or inspection of .git/hooks or .git/config is forbidden' },
   { pattern: /(^|[~/\\])\.(ssh|aws)([/\\]|$)/i, reason: 'Access to user SSH or AWS credential directories is forbidden' },
   { pattern: /\.config[/\\]gcloud([/\\]|$)/i, reason: 'Access to gcloud credential directory is forbidden' },

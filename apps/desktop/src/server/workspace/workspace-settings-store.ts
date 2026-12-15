@@ -32,7 +32,6 @@ export interface WorkspaceSettings {
   disabledMcpServers: string[];
   disabledMcpTools: string[];
   trustedWorkspaceMcpServers?: string[];
-  confidenceGateOverride?: { enabled?: boolean; thresholdPct?: number } | null;
   updatedAt: string;
 }
 
@@ -46,7 +45,6 @@ export interface WorkspaceSettingsPatch {
   disabledMcpServers?: string[];
   disabledMcpTools?: string[];
   trustedWorkspaceMcpServers?: string[];
-  confidenceGateOverride?: { enabled?: boolean; thresholdPct?: number } | null;
 }
 
 export const WORKSPACE_PERMISSION_PRESETS: Record<Exclude<WorkspacePermissionPreset, 'custom'>, WorkspacePermissions> = {
@@ -65,7 +63,6 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   disabledMcpServers: [],
   disabledMcpTools: [],
   trustedWorkspaceMcpServers: [],
-  confidenceGateOverride: null,
   updatedAt: '',
 };
 
@@ -107,7 +104,6 @@ function applyWorkspacePatch(base: WorkspaceSettings, patch: WorkspaceSettingsPa
     disabledMcpServers: [...base.disabledMcpServers],
     disabledMcpTools: [...(base.disabledMcpTools ?? [])],
     trustedWorkspaceMcpServers: [...(base.trustedWorkspaceMcpServers ?? [])],
-    confidenceGateOverride: base.confidenceGateOverride ? { ...base.confidenceGateOverride } : null,
     updatedAt: base.updatedAt || new Date().toISOString(),
   };
   if (patch.preset && patch.preset !== 'custom' && WORKSPACE_PERMISSION_PRESETS[patch.preset]) {
@@ -127,17 +123,6 @@ function applyWorkspacePatch(base: WorkspaceSettings, patch: WorkspaceSettingsPa
   if (patch.disabledMcpServers !== undefined) next.disabledMcpServers = uniqueStrs(patch.disabledMcpServers);
   if (patch.disabledMcpTools !== undefined) next.disabledMcpTools = uniqueStrs(patch.disabledMcpTools);
   if (patch.trustedWorkspaceMcpServers !== undefined) next.trustedWorkspaceMcpServers = uniqueStrs(patch.trustedWorkspaceMcpServers);
-  if (patch.confidenceGateOverride !== undefined) {
-    if (patch.confidenceGateOverride === null) next.confidenceGateOverride = null;
-    else if (typeof patch.confidenceGateOverride === 'object') {
-      const ov: { enabled?: boolean; thresholdPct?: number } = {};
-      if (typeof patch.confidenceGateOverride.enabled === 'boolean') ov.enabled = patch.confidenceGateOverride.enabled;
-      if (typeof patch.confidenceGateOverride.thresholdPct === 'number' && Number.isFinite(patch.confidenceGateOverride.thresholdPct)) {
-        ov.thresholdPct = Math.max(50, Math.min(100, Math.round(patch.confidenceGateOverride.thresholdPct)));
-      }
-      next.confidenceGateOverride = Object.keys(ov).length ? ov : null;
-    }
-  }
   return next;
 }
 

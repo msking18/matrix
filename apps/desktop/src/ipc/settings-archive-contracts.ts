@@ -9,8 +9,9 @@ import type {
 import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
 import type { ProviderId } from '../../../../packages/shared-types/src/index.ts';
 import type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig } from '../server/registry/global-settings-store.ts';
+import type { CrossProjectCheckpointCleanupResult } from '../server/workspace/checkpoint-cleanup.helper.ts';
 
-export type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
+export type { CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
 
 /** Snapshot of global defaults, sparse project overrides, and resolved effective settings. */
 export interface EffectiveSettingsPayload {
@@ -46,7 +47,7 @@ export interface SettingsArchiveIpcChannelMap {
     res: NodeDeleteResult;
   };
   'conversation:listArchived': { req: undefined; res: ArchivedDagItems };
-  'conversation:compactNode': { req: { nodeId: string }; res: CompactNodeResult };
+  'conversation:compactNode': { req: { nodeId: string; focus?: string }; res: CompactNodeResult };
   'workspace:searchFiles': {
     req: { query?: string; limit?: number; includeFolders?: boolean } | undefined;
     res: { files: string[]; folders?: string[] };
@@ -55,5 +56,9 @@ export interface SettingsArchiveIpcChannelMap {
   'finops:updateModelPricing': {
     req: { provider: ProviderId; modelId: string; pricing: Partial<ModelPricing> | null; recalculateExisting?: boolean };
     res: { updatedCount: number; effectivePricing: ModelPricing; settings: EffectiveSettingsPayload };
+  };
+  'checkpoints:cleanup': {
+    req: { scope?: 'active' | 'all' } | undefined;
+    res: CrossProjectCheckpointCleanupResult;
   };
 }

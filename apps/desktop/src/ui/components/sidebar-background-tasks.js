@@ -96,6 +96,7 @@ export function mountSidebarBackgroundTasks({ listEl, clearBtn, invokeIpc, showT
   if (!listEl) return { refresh: async () => {}, destroy: () => {} };
   let timer = null;
   let busy = false;
+  let lastSig = '';
 
   const act = async (fn, msg) => {
     try { await fn(); if (msg) showToast?.(msg); } catch (err) { showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
@@ -153,6 +154,14 @@ export function mountSidebarBackgroundTasks({ listEl, clearBtn, invokeIpc, showT
     try {
       const [tasks, subagents] = await Promise.all([safeFetchTasks(invokeIpc), safeFetchSubagents(invokeIpc)]);
       if (!listEl.isConnected) return;
+      const sig = !tasks.length && !subagents.length
+        ? 'empty'
+        : JSON.stringify([
+            tasks.map((t) => [t?.id || t?.taskId || '', t?.status || '', t?.command || '', t?.exitCode ?? '']),
+            subagents.map((s) => [s?.subagentId || s?.childNodeId || s?.id || '', s?.status || '', s?.role || '', s?.provider || '', s?.modelId || '']),
+          ]);
+      if (sig === lastSig) return;
+      lastSig = sig;
       if (!tasks.length && !subagents.length) {
         listEl.replaceChildren(h('div', { className: 'mx-conv-empty' }, 'No background tasks'));
         return;

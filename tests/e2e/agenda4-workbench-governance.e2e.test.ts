@@ -35,13 +35,9 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
     assert.ok(dom.children.some((c) => c.tagName === 'DIV' && c.className === 'md-code-wrap'));
   });
 
-  it('2. Step 0 Confidence Gate: honors custom thresholdPct, prompt injection, and PAUSED_GATE on CLARIFICATION_REQUIRED:', async () => {
-    assert.equal(evaluateConfidenceGate({ turnIndex: 1, confidencePct: 96, thresholdPct: 98, hasMultipleValidApproaches: false }).allowed, false);
-    assert.equal(evaluateConfidenceGate({ turnIndex: 1, confidencePct: 85, thresholdPct: 80, hasMultipleValidApproaches: false }).allowed, true);
-    const sysOn = buildAgentMessages({ mode: 'project', prompt: 'Add auth' }, [], { confidenceGate: { enabled: true, thresholdPct: 95 } })[0]!.content;
-    const sysOff = buildAgentMessages({ mode: 'project', prompt: 'Add auth' }, [], { confidenceGate: { enabled: false, thresholdPct: 95 } })[0]!.content;
-    assert.match(sysOn, /Clarify Before Editing:/);
-    assert.doesNotMatch(sysOff, /Clarify Before Editing:/);
+  it('2. Step 0 Confidence Gate removed: no Clarify prompt injection and turn completes normally', async () => {
+    const sys = buildAgentMessages({ mode: 'project', prompt: 'Add auth' }, [], {})[0]!.content;
+    assert.doesNotMatch(sys, /Clarify Before Editing:/);
 
     const root = mkdtempSync(join(tmpdir(), 'matrix-ag4-gate-'));
     const ws = join(root, 'ws'), globalDbPath = join(root, 'global.db');
@@ -56,8 +52,8 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
       assert.equal(started.status, 'STARTED');
       await new Promise((r) => setTimeout(r, 150));
       const tx = rt.turnsRepo.listNodeTranscript(nodeId);
-      assert.equal(tx[tx.length - 1]?.status, 'PAUSED_GATE');
-      assert.equal(rt.dagRepo.getWorkspaceGraph(rt.projectId).nodes[0]?.status, 'PAUSED_GATE');
+      assert.equal(tx[tx.length - 1]?.status, 'COMPLETED');
+      assert.equal(rt.dagRepo.getWorkspaceGraph(rt.projectId).nodes[0]?.status, 'COMPLETED');
     } finally { rt.close(); globalRegistry.close(); rmSync(root, { recursive: true, force: true }); }
   });
 

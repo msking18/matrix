@@ -140,7 +140,7 @@ export async function runMatrixAgentRepl(parsed: ParsedCliArgs, io: AgentReplIo)
       const started = await runtime.runner.startTurn({
         mode: state.target.mode, ...(state.target.mode === 'project' ? { nodeId: state.target.nodeId } : { conversationId: state.target.nodeId }),
         prompt: m.cleanPrompt || line, provider: state.target.provider, modelId: state.target.modelId,
-        ...(state.thinkingLevel ? { thinkingLevel: state.thinkingLevel } : {}), ...(parsed.noConfidenceGate ? { confidencePct: 100, disableConfidenceGate: true } : {}),
+        ...(state.thinkingLevel ? { thinkingLevel: state.thinkingLevel } : {}),
         ...(m.filePaths.length ? { filePaths: m.filePaths } : {}), ...(m.folderPaths.length ? { folderPaths: m.folderPaths } : {}),
         ...(m.skillNames.length ? { skillNames: m.skillNames } : {}), ...(m.mcpServerIds.length ? { mcpServerIds: m.mcpServerIds } : {}),
       });

@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS conversation_nodes (
   cognitive_handoff_md TEXT, memory_node_ids_json TEXT DEFAULT '[]',
   status TEXT DEFAULT 'IDLE', created_at TEXT NOT NULL, archived_at TEXT,
   source TEXT NOT NULL DEFAULT 'matrix', external_id TEXT, read_only INTEGER NOT NULL DEFAULT 0,
-  active_thinking_level TEXT NOT NULL DEFAULT 'auto', orchestrate_enabled INTEGER NOT NULL DEFAULT 0
+  active_thinking_level TEXT NOT NULL DEFAULT 'auto', orchestrate_enabled INTEGER NOT NULL DEFAULT 0,
+  orchestration_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_project ON conversation_nodes(project_id, created_at, id);
 

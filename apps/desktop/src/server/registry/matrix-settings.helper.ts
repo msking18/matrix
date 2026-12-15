@@ -9,7 +9,7 @@ import { cloneCustomPricingCatalog, mergeCustomPricingPatch } from './pricing-ov
 /** Default provider and model routing configured per core agent execution role. */
 export type AgentRoleRouting = Record<'planner' | 'coder' | 'reviewer', { provider: ProviderId; modelId: string }>;
 /** Model + thinking configuration for orchestrator, sub-agent, or role overrides. */
-export interface RoleModelConfig { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel; }
+export interface RoleModelConfig { provider: ProviderId; modelId: string; apiKeyId?: string; thinkingLevel?: ThinkingLevel; }
 /** Multi-agent orchestration routing and bounded sub-agent delegation limits. */
 export interface OrchestrationSettings {
   orchestrator: RoleModelConfig; subAgent: RoleModelConfig;
@@ -23,10 +23,10 @@ export interface LocalRuntimeUrls { ollama: string; 'lm-studio': string; 'llama-
 
 /** Complete Matrix user preferences spanning Models, Harness, Hardware/FinOps, UI, and Shortcuts. */
 export interface MatrixSettings {
-  defaultRoles: AgentRoleRouting; defaultTemperature: number; maxOutputTokens: number; autoFallbackEnabled: boolean;
+  defaultRoles: AgentRoleRouting; defaultTemperature: number; maxOutputTokens: number; thinkingVerbosity: 'concise' | 'verbose'; contextWindowCapMode: 'auto' | 'full' | 'custom'; contextWindowCapTokens: number; autoCompactTriggerPct: number; anthropicCacheTtl: '5m' | '1h'; openaiCacheRetention: 'in_memory' | '24h'; autoFallbackEnabled: boolean; apiRetryEnabled: boolean; apiMaxRetries: number; nativeWebSearchEnabled: boolean;
   localRuntimeUrls: LocalRuntimeUrls; sandboxMode: 'TIER1_KERNEL' | 'TIER2_CONTAINER'; maxAgentSteps: number;
-  approvedShellPrefixes: string[]; preTurnCheckpointsEnabled: boolean; worktreeAutoCleanup: boolean; zeroRetentionMode: boolean;
-  confidenceGateEnabled: boolean; confidenceThresholdPct: number; threeStrikeEnabled: boolean; planRigidityEnabled: boolean;
+  approvedShellPrefixes: string[]; preTurnCheckpointsEnabled: boolean; checkpointRetentionCount: number; checkpointCleanupMode: 'auto' | 'manual'; worktreeAutoCleanup: boolean; zeroRetentionMode: boolean;
+  threeStrikeEnabled: boolean; planRigidityEnabled: boolean;
   maxVramThresholdPct: number; vramOverflowAction: 'QUEUE' | 'UNLOAD_IDLE' | 'CLOUD_FLASH'; minGpuResidencyPct: number;
   telemetryPollIntervalMs: number; dailyBudgetUsd: number; monthlyBudgetUsd: number; budgetWarningPct: number;
   localProxyPort: number; localProxyEnabled: boolean; daemonProxyEnabled: boolean; defaultStartView: 'launchpad' | 'dag';
@@ -60,12 +60,12 @@ export const DEFAULT_APPROVED_SHELL_PREFIXES: readonly string[] = [
 
 export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
-  defaultTemperature: 0.2, maxOutputTokens: 8192, autoFallbackEnabled: true,
+  defaultTemperature: 0.2, maxOutputTokens: 0, thinkingVerbosity: 'concise', contextWindowCapMode: 'auto', contextWindowCapTokens: 200000, autoCompactTriggerPct: 78, anthropicCacheTtl: '5m', openaiCacheRetention: 'in_memory', autoFallbackEnabled: true, apiRetryEnabled: true, apiMaxRetries: 2, nativeWebSearchEnabled: false,
   localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:8080', vllm: 'http://127.0.0.1:8000' },
-  sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 25,
+  sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 50,
   approvedShellPrefixes: [...DEFAULT_APPROVED_SHELL_PREFIXES],
-  preTurnCheckpointsEnabled: true, worktreeAutoCleanup: false, zeroRetentionMode: false,
-  confidenceGateEnabled: true, confidenceThresholdPct: 95, threeStrikeEnabled: true, planRigidityEnabled: true,
+  preTurnCheckpointsEnabled: true, checkpointRetentionCount: 50, checkpointCleanupMode: 'auto', worktreeAutoCleanup: false, zeroRetentionMode: false,
+  threeStrikeEnabled: true, planRigidityEnabled: true,
   maxVramThresholdPct: 85, vramOverflowAction: 'CLOUD_FLASH', minGpuResidencyPct: 80,
   telemetryPollIntervalMs: 10000, dailyBudgetUsd: 10, monthlyBudgetUsd: 100, budgetWarningPct: 80,
   localProxyPort: 11435, localProxyEnabled: true, daemonProxyEnabled: false, defaultStartView: 'launchpad',
@@ -73,25 +73,53 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultProjectsDir: '', memoryBackend: 'builtin', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'impromptu',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
   modelThinkingDefaults: {}, customPricingCatalog: {},
-  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 6, defaultSwarmBudgetTokens: null },
+  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 25, defaultSwarmBudgetTokens: null },
 };
 
 const ROLES = ['planner', 'coder', 'reviewer'] as const;
 const URL_KEYS = ['ollama', 'lm-studio', 'llama-cpp', 'vllm'] as const;
-const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
-const BOOL_KEYS = ['autoFallbackEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'confidenceGateEnabled', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'daemonProxyEnabled', 'agMemoryAutoHydrate'] as const;
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'max']);
+const BOOL_KEYS = ['autoFallbackEnabled', 'apiRetryEnabled', 'nativeWebSearchEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'daemonProxyEnabled', 'agMemoryAutoHydrate'] as const;
 const NUM_BOUNDS: ReadonlyArray<[keyof MatrixSettings, number, number]> = [
-  ['defaultTemperature', 0, 2], ['maxOutputTokens', 256, 131072], ['maxAgentSteps', 1, 100], ['confidenceThresholdPct', 50, 100],
+  ['defaultTemperature', 0, 2], ['contextWindowCapTokens', 16000, 2000000], ['autoCompactTriggerPct', 50, 95], ['apiMaxRetries', 0, 10], ['maxAgentSteps', 0, 250], ['checkpointRetentionCount', 0, 1000],
   ['maxVramThresholdPct', 10, 100], ['minGpuResidencyPct', 20, 100], ['telemetryPollIntervalMs', 1000, 120000], ['dailyBudgetUsd', 0, 100000],
   ['monthlyBudgetUsd', 0, 1000000], ['budgetWarningPct', 10, 100], ['localProxyPort', 1024, 65535], ['fontSizePx', 11, 18],
 ];
 const ENUM_SETS: ReadonlyArray<[keyof MatrixSettings, ReadonlyArray<string>]> = [
-  ['sandboxMode', ['TIER1_KERNEL', 'TIER2_CONTAINER']], ['vramOverflowAction', ['QUEUE', 'UNLOAD_IDLE', 'CLOUD_FLASH']],
+  ['sandboxMode', ['TIER1_KERNEL', 'TIER2_CONTAINER']], ['checkpointCleanupMode', ['auto', 'manual']], ['vramOverflowAction', ['QUEUE', 'UNLOAD_IDLE', 'CLOUD_FLASH']],
   ['defaultStartView', ['launchpad', 'dag']], ['uiTheme', ['graphite', 'ink', 'contrast', 'dusk', 'mochi', 'system']], ['uiDensity', ['compact', 'cozy', 'comfortable']],
   ['glassIntensity', ['high', 'reduced', 'solid']], ['composerSendKey', ['ctrl-enter', 'enter']],
   ['importedGraphMode', ['read-only', 'forkable']], ['globalAutomationNoWorkspaceMode', ['impromptu', 'require_workspace']],
-  ['memoryBackend', ['builtin', 'mcp', 'none']],
+  ['memoryBackend', ['builtin', 'mcp', 'none']], ['thinkingVerbosity', ['concise', 'verbose']], ['contextWindowCapMode', ['auto', 'full', 'custom']], ['anthropicCacheTtl', ['5m', '1h']], ['openaiCacheRetention', ['in_memory', '24h']],
 ];
+
+/** Resolves the sweet-spot context cap override from settings (`null` disables the cap, `undefined` keeps auto). */
+export function resolveSweetSpotCapTokens(
+  settings?: Pick<MatrixSettings, 'contextWindowCapMode' | 'contextWindowCapTokens'> | null,
+): number | null | undefined {
+  const mode = settings?.contextWindowCapMode ?? 'auto';
+  if (mode === 'full') return null;
+  if (mode === 'custom') {
+    const raw = Number(settings?.contextWindowCapTokens ?? 200_000);
+    return Number.isFinite(raw) ? Math.max(16_000, Math.min(2_000_000, Math.round(raw))) : 200_000;
+  }
+  return undefined;
+}
+
+/** Resolves effective `maxOutputTokens` (`undefined` when `0`/unset = Auto, or explicit cap with `16384` floor for high/max thinking). */
+export function resolveEffectiveMaxOutputTokens(
+  maxOutputTokens?: number,
+  thinkingLevel?: ThinkingLevel,
+): number | undefined {
+  if (typeof maxOutputTokens !== 'number' || !Number.isFinite(maxOutputTokens) || maxOutputTokens <= 0) {
+    return undefined;
+  }
+  const rounded = Math.round(maxOutputTokens);
+  if (thinkingLevel === 'high' || thinkingLevel === 'max') {
+    return Math.min(131072, Math.max(rounded, 16384));
+  }
+  return rounded;
+}
 
 /** Deep-clones a `MatrixSettings` object. */
 export function cloneMatrixSettings(s: MatrixSettings): MatrixSettings {
@@ -111,6 +139,8 @@ function mergeRoleCfg(base: RoleModelConfig, patch: unknown): RoleModelConfig {
   const p = patch as Partial<RoleModelConfig>, next = { ...base };
   if (typeof p.provider === 'string' && p.provider) next.provider = p.provider as ProviderId;
   if (typeof p.modelId === 'string' && p.modelId.trim()) next.modelId = p.modelId.trim();
+  if (typeof p.apiKeyId === 'string' && p.apiKeyId.trim()) next.apiKeyId = p.apiKeyId.trim();
+  else if (p.apiKeyId === null || p.apiKeyId === '') delete next.apiKeyId;
   if (typeof p.thinkingLevel === 'string' && THINKING_LEVELS.has(p.thinkingLevel as ThinkingLevel)) next.thinkingLevel = p.thinkingLevel as ThinkingLevel;
   return next;
 }
@@ -138,6 +168,14 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
     if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) nextRec[key as string] = v;
     else if (strict) throw new Error(`${String(key)} must be between ${min} and ${max}`);
   }
+  if (patch.maxOutputTokens !== undefined) {
+    const rawOut = patch.maxOutputTokens;
+    if (typeof rawOut === 'number' && Number.isFinite(rawOut) && (rawOut === 0 || (rawOut >= 256 && rawOut <= 131072))) {
+      next.maxOutputTokens = Math.round(rawOut);
+    } else if (strict) {
+      throw new Error('maxOutputTokens must be 0 (Auto) or between 256 and 131072');
+    }
+  }
   for (const key of BOOL_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key] as boolean;
   for (const [key, allowed] of ENUM_SETS) if (typeof patch[key as string] === 'string' && allowed.includes(patch[key as string] as string)) nextRec[key as string] = patch[key as string];
   if (typeof patch.defaultProjectsDir === 'string') next.defaultProjectsDir = patch.defaultProjectsDir.trim();
@@ -152,8 +190,8 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
     if (op.roleOverrides && typeof op.roleOverrides === 'object') for (const r of ROLES) if ((op.roleOverrides as Record<string, unknown>)[r] && typeof (op.roleOverrides as Record<string, unknown>)[r] === 'object') next.orchestration.roleOverrides[r] = mergeRoleCfg(next.orchestration.roleOverrides[r] ?? { ...next.defaultRoles[r], thinkingLevel: 'auto' }, (op.roleOverrides as Record<string, unknown>)[r]);
     if (typeof op.maxSubAgentDepth === 'number' && Number.isFinite(op.maxSubAgentDepth) && op.maxSubAgentDepth >= 0 && op.maxSubAgentDepth <= 3) next.orchestration.maxSubAgentDepth = Math.round(op.maxSubAgentDepth);
     else if (op.maxSubAgentDepth !== undefined && strict) throw new Error('maxSubAgentDepth must be between 0 and 3');
-    if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 32) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
-    else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 32');
+    if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 100) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
+    else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 100');
     if (op.defaultSwarmBudgetTokens === null) next.orchestration.defaultSwarmBudgetTokens = null;
     else if (typeof op.defaultSwarmBudgetTokens === 'number' && Number.isFinite(op.defaultSwarmBudgetTokens) && op.defaultSwarmBudgetTokens >= 100 && op.defaultSwarmBudgetTokens <= 10_000_000) next.orchestration.defaultSwarmBudgetTokens = Math.round(op.defaultSwarmBudgetTokens);
     else if (op.defaultSwarmBudgetTokens !== undefined && strict) throw new Error('defaultSwarmBudgetTokens must be null or between 100 and 10000000');

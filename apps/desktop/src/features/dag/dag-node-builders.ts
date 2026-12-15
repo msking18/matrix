@@ -153,12 +153,13 @@ export function buildReactFlowGraph(input: BuildGraphInput): ReactFlowGraphPaylo
       data: {
         label: node.title, subtitle: node.activeModelId, provider: node.activeProvider,
         themeColor: node.nodeType === 'DEAD_END' ? 'crimson' : PROVIDER_THEME_MAP[node.activeProvider],
-        modelId: node.activeModelId, role: node.role, status: node.status,
+        modelId: node.activeModelId, activeApiKeyId: node.activeApiKeyId ?? null, role: node.role, status: node.status,
         costUsd: metrics?.costUsd ?? 0, tokens: metrics?.tokens ?? 0,
         isolatedWorkspacePath: node.isolatedWorkspacePath ?? null, memoryNodeIds: node.memoryNodeIds,
         nodeType: node.nodeType, isRoot,
         source: node.source ?? 'matrix', externalId: node.externalId ?? null, readOnly: Boolean(node.readOnly),
         thinkingLevel: node.activeThinkingLevel ?? 'auto', orchestrateEnabled: Boolean(node.orchestrateEnabled),
+        orchestrationOverride: node.orchestrationOverride ?? null,
       },
     });
   }

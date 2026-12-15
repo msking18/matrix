@@ -40,6 +40,7 @@ function countApprovalsByWorkspace(approvals) {
 export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPopoutWorkspace, onCloseWorkspace, onShowApprovals }) {
   if (!el) return { render: () => {}, update: () => {}, destroy: () => {} };
   let disposed = false;
+  let lastSig = '';
 
   const render = () => {
     if (disposed) return;
@@ -50,6 +51,10 @@ export function mountProjectBar(el, { state, onSelectWorkspace, onOpenNew, onPop
       : allWorkspaces;
     const approvals = Array.isArray(state?.pendingApprovals) ? state.pendingApprovals : [];
     const byWs = countApprovalsByWorkspace(approvals);
+    const sig = `${isPopout}|${state?.workspaceId || ''}|${state?.workspaceDir || ''}|${workspaces.map((w) => `${w.workspaceId}:${w.workspaceName}:${w.activeTurns}:${w.activeSubagents}:${w.activeBgTasks}`).join(',')}|${approvals.length}:${[...byWs.entries()].join(',')}`;
+    // Skip DOM rebuilds when nothing changed so hovered tab buttons aren't destroyed mid-click.
+    if (sig === lastSig) return;
+    lastSig = sig;
 
     const nodes = [];
     for (const w of workspaces) {

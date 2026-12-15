@@ -37,6 +37,7 @@ export function applySmallWindowCompaction(
 }
 
 const IMAGE_MASK_NOTE = '\n[Earlier image attachment(s) omitted from subsequent tool steps to save bandwidth]';
+const NEVER_MASK_TOOLS = new Set(['consult_planner']);
 
 interface WireAttachmentLike {
   kind?: string;
@@ -97,7 +98,8 @@ export function buildStepWireMessages(
     const meta = base.toolCallId ? callMeta.get(base.toolCallId) : undefined;
     const round = meta?.round ?? totalRounds;
     const isOldRound = totalRounds > keepRecent && round <= totalRounds - keepRecent;
-    if (isOldRound && base.content.length > minMaskChars && !isToolErrorOutput(base.content)) {
+    const isExemptTool = Boolean(base.toolName && NEVER_MASK_TOOLS.has(base.toolName));
+    if (isOldRound && !isExemptTool && base.content.length > minMaskChars && !isToolErrorOutput(base.content)) {
       const lineCount = base.content.split(/\r?\n/).length;
       const target = meta?.target ? ` ${meta.target}` : '';
       base.content = `[${base.toolName ?? 'tool'}${target} — ${lineCount} lines (${base.content.length} chars) inspected in step ${round}; re-run tool if exact lines are needed]`;

@@ -135,19 +135,21 @@ describe('Phase 2A: Backend @folder/ Discovery, Hydration & Prompt Context', () 
       assert.equal(saved.attachments[0]?.kind, 'folder');
 
       const runner = new AgentTurnRunner({
-        globalRegistry: {} as never,
+        globalRegistry: { vault: {}, settings: { getGlobalSettings: () => ({ localRuntimeUrls: {} }) } } as never,
         getActiveWorkspace: () => ({
           workspaceDir: tmpdir(), projectId: 'proj-1', dagRepo, turnsRepo,
-          getSettings: () => ({ confidenceGateEnabled: true, confidenceThresholdPct: 95, sandboxMode: 'AUTO', orchestration: {} } as never),
+          getSettings: () => ({ sandboxMode: 'AUTO', orchestration: {} } as never),
         } as never),
       });
       const res = await runner.startTurn({
-        mode: 'project', nodeId: 'node-1', prompt: 'Review @src/api/', confidencePct: 40,
+        mode: 'project', nodeId: 'node-1', prompt: 'Review @src/api/',
         attachments: [{ kind: 'file', name: 'index.ts', path: 'src/api/index.ts', sizeBytes: 42 }],
         filePaths: ['src/api/index.ts', 'src/ui/app.ts'],
         folderPaths: ['src/api/', 'src/api', 'src/ui'],
       });
-      assert.equal(res.status, 'CLARIFICATION_REQUIRED');
+      assert.equal(res.status, 'STARTED');
+      if (res.runId) runner.abortRun(res.runId);
+      await new Promise((r) => setTimeout(r, 30));
       const persistedUser = turnsRepo.listNodeTranscript('node-1').find((t) => t.id === res.userTurnId);
       assert.ok(persistedUser);
       assert.deepEqual(

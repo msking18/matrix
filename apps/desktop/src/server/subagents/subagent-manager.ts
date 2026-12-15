@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { ChatMessage } from '../../../../../packages/shared-types/src/index.ts';
 import type { AgentMessageKind, ProvenanceRepository } from '../../../../../packages/storage/src/index.ts';
-import { WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
+import { deleteCheckpointDir, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import type { SubAgentCancelResult, SubAgentRevertResult, SubAgentRunView, SubAgentSendMessageResult, SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
 import { type FileSnapshotEntry, rollbackFileSnapshots } from '../turns/agent-tools-executor.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
@@ -171,6 +171,7 @@ export class SubAgentManager {
     const wsDir = resolve(deps.workspaceDir), ckptId = run.checkpointId, ckptDir = join(wsDir, '.matrix', 'checkpoints', ckptId), restored = new Set<string>();
     if (existsSync(join(ckptDir, 'files.json'))) { try { for (const e of JSON.parse(readFileSync(join(ckptDir, 'files.json'), 'utf8')) as FileSnapshotEntry[]) if (e?.filePath) restored.add(e.filePath); } catch { /* ignore */ } rollbackFileSnapshots(wsDir, ckptId); }
     if (existsSync(join(ckptDir, 'manifest.json'))) { try { const m = JSON.parse(readFileSync(join(ckptDir, 'manifest.json'), 'utf8')) as { files?: Array<{ path?: string }> }; for (const f of m.files ?? []) if (f?.path) restored.add(f.path); } catch { /* ignore */ } new WorkspaceCheckpointer().rollbackToCheckpoint(wsDir, ckptId); }
+    try { deleteCheckpointDir(wsDir, ckptId, { sweep: true }); } catch { /* best-effort checkpoint cleanup */ }
     let revertedSpans = 0;
     if (deps.provRepo && deps.projectId) for (const s of deps.provRepo.listProjectSpans(deps.projectId)) if (s.conversationNodeId === subagentId && s.status === 'DIRTY') { deps.provRepo.updateSpanStatus(s.id, 'REVERTED'); revertedSpans++; }
     const restoredFiles = [...restored], stored = this.completedRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);

@@ -55,6 +55,13 @@ export function formatMcpTargetPreview(target: Pick<McpCallTarget, 'serverId' | 
   return riskHint ? `${base} ${riskHint}` : base;
 }
 
+/** Returns the stable `serverId::toolName` cache key for session `Always Allow` (excluding hash-drift prompts). */
+export function getMcpApprovalKey(meta?: McpToolAuthMeta): string | null {
+  if (!meta?.mcpApprovalRequired || !meta.serverId || !meta.toolName) return null;
+  if (meta.targetPreview?.includes('[HASH DRIFT')) return null;
+  return `${meta.serverId}::${meta.toolName}`;
+}
+
 /** Resolves server metadata and pinned tool annotations for `call_mcp_tool` and eager `mcp__*` calls. */
 export function resolveMcpCallTarget(
   call: NormalizedToolCall,

@@ -2,7 +2,8 @@
 
 /**
  * Coalesces rapid `schedule()` calls into at most one `renderFn()` per animation frame
- * (or `minIntervalMs` window). Falls back to synchronous execution in non-browser tests.
+ * (or `minIntervalMs` window). `minIntervalMs` may be a function returning the current interval,
+ * letting callers back off as work per frame grows. Falls back to synchronous execution in non-browser tests.
  */
 export function createStreamFrameScheduler(renderFn, minIntervalMs = 32) {
   let dirty = false, rafId = 0, timerId = 0, lastRun = 0;
@@ -22,7 +23,8 @@ export function createStreamFrameScheduler(renderFn, minIntervalMs = 32) {
   };
   const queue = () => {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const wait = Math.max(0, minIntervalMs - (now - lastRun));
+    const interval = typeof minIntervalMs === 'function' ? minIntervalMs() : minIntervalMs;
+    const wait = Math.max(0, interval - (now - lastRun));
     if (wait > 4) {
       timerId = setTimeout(() => { timerId = 0; rafId = requestAnimationFrame(run); }, wait);
     } else {

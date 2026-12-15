@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../security-vault/src/index.ts';
+import { isSafeCheckpointId, readCasBlob, writeCasBlob } from './checkpoint-cas.helper.ts';
 import { createGitignoreMatcher, type GitignoreMatcher } from './gitignore.ts';
 
 /** Result returned after capturing a pre-turn workspace checkpoint. */
@@ -19,13 +20,12 @@ export interface CheckpointSummary { checkpointId: string; treeHash: string; fil
 export interface RollbackSummary { restoredFiles: number; removedFiles: number; }
 
 interface ManifestFileEntry { path: string; sha256: string; }
-interface CheckpointManifest { checkpointId: string; treeHash: string; files: ManifestFileEntry[]; }
+interface CheckpointManifest { version?: number; checkpointId: string; treeHash: string; createdAt?: string; files: ManifestFileEntry[]; }
 
 const IGNORED_DIRS = new Set(['.git', '.matrix', 'node_modules']);
-const SAFE_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 function validateTurnOrCheckpointId(id: string): string {
-  if (!id || id === '.' || id === '..' || !SAFE_ID_PATTERN.test(id)) throw new Error(`Invalid checkpoint identifier: "${id}"`);
+  if (!isSafeCheckpointId(id)) throw new Error(`Invalid checkpoint identifier: "${id}"`);
   return id;
 }
 
@@ -134,8 +134,7 @@ export class WorkspaceCheckpointer {
       const existing = JSON.parse(readFileSync(manifestPath, 'utf8')) as CheckpointManifest;
       return { checkpointId: existing.checkpointId, treeHash: existing.treeHash, fileCount: existing.files.length };
     }
-    const filesDir = path.join(checkpointDir, 'files');
-    mkdirSync(filesDir, { recursive: true });
+    mkdirSync(checkpointDir, { recursive: true });
 
     const matcher = createGitignoreMatcher(root);
     const relPaths: string[] = [];
@@ -145,13 +144,13 @@ export class WorkspaceCheckpointer {
     const files: ManifestFileEntry[] = [];
     for (const relPath of relPaths) {
       const srcPath = path.join(root, relPath);
-      const destPath = path.join(filesDir, relPath);
-      mkdirSync(path.dirname(destPath), { recursive: true });
-      copyFileSync(srcPath, destPath);
-      files.push({ path: relPath, sha256: sha256Buffer(readFileSync(srcPath)) });
+      const data = readFileSync(srcPath);
+      const sha256 = sha256Buffer(data);
+      writeCasBlob(root, sha256, data);
+      files.push({ path: relPath, sha256 });
     }
     const treeHash = sha256Buffer(Buffer.from(files.map((f) => `${f.path}:${f.sha256}`).join('\n'), 'utf8'));
-    const manifest: CheckpointManifest = { checkpointId, treeHash, files };
+    const manifest: CheckpointManifest = { version: 2, checkpointId, treeHash, createdAt: new Date().toISOString(), files };
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
     return { checkpointId, treeHash, fileCount: files.length };
   }
@@ -175,10 +174,14 @@ export class WorkspaceCheckpointer {
     let restoredFiles = 0;
     for (const entry of manifest.files) {
       const targetPath = validatedTargets.get(entry.path)!;
-      const snapshotPath = path.join(filesDir, entry.path);
       if (!existsSync(targetPath) || sha256Buffer(readFileSync(targetPath)) !== entry.sha256) {
         mkdirSync(path.dirname(targetPath), { recursive: true });
-        copyFileSync(snapshotPath, targetPath);
+        const legacySnapshotPath = path.join(filesDir, entry.path);
+        if (existsSync(legacySnapshotPath)) {
+          copyFileSync(legacySnapshotPath, targetPath);
+        } else {
+          writeFileSync(targetPath, readCasBlob(root, entry.sha256));
+        }
         restoredFiles++;
       }
     }

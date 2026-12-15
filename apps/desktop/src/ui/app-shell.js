@@ -167,6 +167,7 @@ export function createAppController() {
   const sidebarTasks = mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   workspaceNav = createWorkspaceNavController({
     state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
+    syncActivity: () => syncPooledActivity(ctx, projectBar),
     refreshTopTelemetry, refreshSidebarTasks: () => sidebarTasks?.refresh?.(), switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
   });
   projectBar = mountProjectBar(els['project-bar'], {

@@ -23,6 +23,7 @@ import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspect
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
+import { runBuiltInWebBrowse, runBuiltInWebSearch } from './headless-browser.helper.ts';
 import { executeTaskTool, isTaskTool } from './agent-tools-tasks.helper.ts';
 import { executeSwarmTool, isSwarmTool } from './agent-tools-swarm.helper.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
@@ -55,7 +56,7 @@ const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecC
 
 /** Execution context injected into {@link executeAgentTool}. */
 export interface ToolExecContext {
-  mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; conversationId?: string; runId?: string;
+  mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; scratchDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; conversationId?: string; runId?: string;
   turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
   fileLeaseGuard?: FileLeaseGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
@@ -73,6 +74,7 @@ export interface ToolExecContext {
   sendAgentMessage?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   swarmOrchestrator?: SwarmOrchestrator; swarmMailbox?: SwarmIpcMailbox; swarmArtifactStore?: SwarmArtifactStore;
   agentId?: string; agentName?: string; swarmId?: string | null; swarmParentNodeId?: string;
+  consultPlanner?: (args: { reason: string; statusReport: string }) => Promise<string>;
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 
@@ -86,6 +88,7 @@ const DEFAULT_DLP = new DlpSecretFirewall();
 
 /** Executes a single mode-scoped agent tool call with containment, permissions, snapshots, and DLP scrubbing. */
 export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string }> {
+  if (call.parseError) throw new Error(call.parseError);
   const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;
   const scrub = (res: { output: string; diffText?: string; editedFile?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}) });
   if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
@@ -100,11 +103,18 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   const wsDir = ctx.mode === 'impromptu' ? effectiveWsDir : (ctx.workspaceDir ? resolve(ctx.workspaceDir) : '');
   const scanner = ctx.scanner ?? new CustomizationsScanner(wsDir || process.cwd()), skillsMgr = ctx.skillsManager ?? new SkillsManagerService(wsDir || process.cwd());
   const baseFolders = ctx.mode === 'impromptu' ? undefined : liveWs?.folders;
-  const folders = extraExt && baseFolders ? { ...baseFolders, externalFolders: [...baseFolders.externalFolders, extraExt] } : extraExt ? { includedSubdirs: [], excludedSubdirs: [], externalFolders: [extraExt] } : baseFolders;
+  const extraDirs = [extraExt, ctx.mode === 'project' ? ctx.scratchDir : undefined].filter((d): d is string => Boolean(d));
+  const folders = extraDirs.length > 0
+    ? { includedSubdirs: baseFolders?.includedSubdirs ?? [], excludedSubdirs: baseFolders?.excludedSubdirs ?? [], externalFolders: [...new Set([...(baseFolders?.externalFolders ?? []), ...extraDirs])] }
+    : baseFolders;
 
   if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
   if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
   if (isSwarmTool(call.name)) return scrub({ output: await executeSwarmTool(ctx, call) });
+  if (call.name === 'consult_planner') {
+    if (!ctx.consultPlanner) return scrub({ output: JSON.stringify({ ok: false, error: 'Planner escalation is unavailable (enable Orchestrate with a distinct Planner model).' }) });
+    return scrub({ output: await ctx.consultPlanner({ reason: String(args.reason ?? ''), statusReport: String(args.statusReport ?? '') }) });
+  }
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
   if (call.name === 'load_skill') {
     const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();
@@ -119,6 +129,8 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     const mcpServers = formatCapabilitiesMcpServers(ctx.mcpRegistry, ctx.mode, liveWs);
     return scrub({ output: buildCompactCapabilitiesJson({ mode: ctx.mode, tools: getModeToolDefinitions(ctx.mode).map((t) => t.name), skills, mcpServers, query: typeof args.query === 'string' ? args.query : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }) });
   }
+  if (call.name === 'web_search') return scrub({ output: await runBuiltInWebSearch({ query: String(args.query ?? ''), limit: typeof args.limit === 'number' ? args.limit : undefined }, { signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
+  if (call.name === 'web_browse') return scrub({ output: await runBuiltInWebBrowse({ url: String(args.url ?? ''), useHeadless: typeof args.useHeadless === 'boolean' ? args.useHeadless : undefined, maxChars: typeof args.maxChars === 'number' ? args.maxChars : undefined }, { signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
   const driftReapprove = ctx.authorizeTool ? async ({ serverId, toolName }: { serverId: string; toolName: string }) => (await ctx.authorizeTool!('codeExec', call, { mcpApprovalRequired: true, targetPreview: `${serverId}::${toolName} [HASH DRIFT - RE-APPROVE]`, serverId, toolName })).allowed : undefined;
   if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });

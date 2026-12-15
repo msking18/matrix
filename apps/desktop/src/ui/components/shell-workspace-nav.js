@@ -12,7 +12,7 @@ const mk = (tag, cls, text, props) => {
 
 /** Manages per-workspace UI view/chat memory and pooled open/switch/close flows. */
 export function createWorkspaceNavController({
-  state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
+  state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth, syncActivity,
   refreshTopTelemetry, refreshSidebarTasks, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
 }) {
   const viewMemory = new Map();
@@ -124,18 +124,20 @@ export function createWorkspaceNavController({
     chatTabs?.clearProject?.(wsId);
     const remaining = Array.isArray(res?.workspaces) ? res.workspaces : [];
     state.openWorkspaces = remaining;
-    if (state.workspaceId !== wsId) { await syncActivity(); return; }
+    if (state.workspaceId !== wsId) { await syncActivity?.(); return; }
     if (remaining.length > 0) {
       await switchWorkspace(remaining[0].workspaceId);
       return;
     }
+    state.activeHarnessCleanup?.();
+    state.activeHarnessCleanup = null;
     Object.assign(state, {
       workspaceId: '', workspaceDir: '', workspaceName: '', vcsKind: 'none',
       conversations: [], workspaceFiles: [], workspaceFolders: [], selectedNodeId: null,
       selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, finops: null,
     });
     applyWorkspaceContext({ workspaceId: '', workspaceDir: '', workspaceName: '', vcsKind: 'none' });
-    await Promise.all([loadHealth(), syncActivity(), refreshTopTelemetry()]);
+    await Promise.all([syncActivity?.(), refreshTopTelemetry()]);
     await switchView('launchpad');
     showToast?.('Closed last project tab');
   }

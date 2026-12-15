@@ -12,6 +12,7 @@ import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
 import { addUsageSample, createUsageAccumulator } from '../turns/turn-usage-recorder.ts';
 import { buildStepWireMessages } from '../turns/context-compactor.helper.ts';
 import { registerSubCheckpoint } from '../turns/turn-revert-service.ts';
+import { resolveEffectiveMaxOutputTokens } from '../registry/matrix-settings.helper.ts';
 import { buildSubAgentContext, executeSubAgentToolCalls, finalizeSubAgentFailure, finalizeSubAgentSuccess, isModel404, setupSubAgentDagAndStore } from './subagent-context.helper.ts';
 
 type RoleCfg = { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel };
@@ -88,10 +89,11 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       return { ok: false, status: 'FAILED', subagentId: subId, childNodeId, checkpointId: subCkptId, error, provider: resolved.provider, modelId: resolved.modelId, role: childRole, editedFiles: [] };
     }
     const includeBuiltinMemory = (params.settings?.memoryBackend ?? 'builtin') === 'builtin';
-    const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, includeBuiltinMemory, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
+    const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, includeBuiltinMemory, thinkingVerbosity: settings?.thinkingVerbosity, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
     let activeAdapter = adapter, activeKeyId = apiKeyId, retried404 = false;
     const drainInputs = () => { for (const msg of params.consumeUserInputs?.() ?? []) { messages.push({ role: 'user', content: msg }); pushStep({ kind: 'user', text: msg }); } };
-    const maxSteps = Math.max(1, Math.min(16, Number(settings?.orchestration?.maxSubAgentSteps ?? 6)));
+    const maxSteps = Math.max(1, Math.min(100, Number(settings?.orchestration?.maxSubAgentSteps ?? 25)));
+    const effectiveMaxOutputTokens = resolveEffectiveMaxOutputTokens(settings?.maxOutputTokens, childThinking);
     for (let step = 0; step < maxSteps; step++) {
       if (signal.aborted) throw signal.reason ?? Object.assign(new Error('Sub-agent aborted'), { name: 'AbortError' });
       drainInputs();
@@ -102,7 +104,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       const calls: NormalizedToolCall[] = [];
       const thinkingBlocks: Array<{ type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string }> = [];
       const streamStep = async () => {
-        for await (const c of activeAdapter.chatStream({ modelId: activeModelId, role: childRole, messages: buildStepWireMessages(messages), tools, temperature: settings?.defaultTemperature, maxOutputTokens: settings?.maxOutputTokens, thinkingLevel: childThinking, cacheKey: subId }, activeKeyId, signal)) {
+        for await (const c of activeAdapter.chatStream({ modelId: activeModelId, role: childRole, messages: buildStepWireMessages(messages), tools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel: childThinking, cacheKey: subId }, activeKeyId, signal)) {
           if (c.type === 'thought') {
             const rawThought = c.text ?? c.reasoningContent;
             if (rawThought) { const t = scrub(rawThought); if (c.text) pendingThinking += c.text; stepThought += t; reasoningText += t; emitTurn('thought_delta', { text: t }); }

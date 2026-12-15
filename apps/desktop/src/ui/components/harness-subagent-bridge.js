@@ -17,7 +17,9 @@ export function createSubAgentHarnessBridge({ ctx, initialRun, trail, header, dr
   const syncRun = (nextRun) => {
     if (!nextRun || isDisposed?.()) return;
     curRun = nextRun;
-    trail.renderTranscript(buildSubAgentTranscript(curRun));
+    trail.renderTranscript(buildSubAgentTranscript(curRun), undefined, {
+      isExternalActive: curRun.status === 'RUNNING' || curRun.status === 'QUEUED',
+    });
     header.syncSubAgent?.(curRun);
     for (const fp of curRun.editedFiles || []) drawer?.recordModifiedFile?.(fp, '', 'edit_file');
     header.syncStats(curRun.costUsd, curRun.totalTokens);

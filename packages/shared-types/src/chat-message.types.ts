@@ -64,6 +64,8 @@ export interface NormalizedToolCall {
   arguments: Record<string, unknown>;
   /** Optional provider thought signature (e.g. Gemini functionCall thoughtSignature). */
   thoughtSignature?: string;
+  /** Non-fatal argument JSON parse/truncation error captured by the streaming adapter. */
+  parseError?: string;
 }
 
 /** Multimodal attachment part carried alongside a user chat message. */
@@ -127,8 +129,12 @@ export interface LLMChatRequest {
   /** Thinking token budget (for Gemini `thinkingConfig`, Claude, or OpenAI reasoning). */
   thinkingBudgetTokens?: number;
   thinkingLevel?: ThinkingLevel;
+  /** Optional opt-in to provider-native web search / grounding tools (Gemini googleSearch / Anthropic web_search). */
+  nativeWebSearch?: boolean;
   /** Optional per-conversation/node cache affinity key for provider KV routing. */
   cacheKey?: string;
+  /** Optional prompt cache TTL policy ('default' = provider standard, 'extended' = 1h Anthropic/OpenRouter, 24h OpenAI). */
+  cacheTtl?: 'default' | 'extended';
   /** OpenRouter provider routing guardrails (require_parameters, quantizations). */
   openRouterProviderPrefs?: {
     order?: string[];

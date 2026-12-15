@@ -2,16 +2,17 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentRole, ChatMessage, ConversationNodeRecord, LLMProviderAdapter, NormalizedToolCall, NormalizedToolDefinition, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
-import { evaluateConfidenceGate } from '../../../../../packages/matrix-core/src/index.ts';
 import type { ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { PersistedTurnView, StartTurnInput, StartTurnResult, TurnStreamEvent, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { formatApiError } from '../../../../../packages/llm-gateway/src/index.ts';
+import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { SubAgentCompletionReceipt } from '../subagents/subagent-completion.helper.ts';
 import { executeAgentTool, type ToolExecContext } from './agent-tools-executor.ts';
 import { buildAgentMessages } from './agent-turn-fallback.ts';
 import { createImpromptuTurnStore, createProjectTurnStore, type TurnStore } from './turn-store.ts';
 import { computeRetryBudgets, parsePayloadTooLargeError } from './prompt-budget.ts';
+import { isRetryableGatewayError } from '../../../../../packages/llm-gateway/src/adapters/adapter-utils.ts';
 import { ensureStepSeparator, parseReceiptFromToolOutput, runForcedSubAgentSynthesis, runMaxStepsWrapUp } from './turn-runner-helpers.ts';
 import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './turn-usage-recorder.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunnerDeps, RunEventListener } from './agent-turn-runner.ts';
@@ -51,19 +52,16 @@ export function resolveTurnTarget(deps: AgentTurnRunnerDeps, input: StartTurnInp
   const conv = deps.globalRegistry.impromptu.get(convId); if (!conv) throw new Error(`Unknown impromptu conversation "${convId}".`);
   return { scopeKey: `impromptu:${conv.id}`, turnStore: createImpromptuTurnStore(deps.globalRegistry.impromptu, conv.id), ws: deps.getActiveWorkspace(), conversationId: conv.id, title: conv.title, role: 'planner', provider: input.provider ?? conv.provider, modelId: input.modelId?.trim() || conv.modelId, isTemporary: false };
 }
-/** Evaluates pre-turn Step 0 Confidence Gate and persists a PAUSED_GATE clarification turn when blocked. */
-export function maybePauseForConfidenceGate(p: { input: StartTurnInput; prompt: string; target: TargetBinding; gateEnabled: boolean; gateThreshold: number; attMeta?: Array<{ kind: string; name: string; path?: string; sizeBytes?: number }> }): (StartTurnResult & { userTurnId?: string; userTurnIndex?: number; assistantTurnId?: string }) | null {
-  if (!p.gateEnabled || p.input.confidencePct === undefined || p.input.confidencePct >= p.gateThreshold) return null;
-  const gate = evaluateConfidenceGate({ turnIndex: 1, confidencePct: p.input.confidencePct, thresholdPct: p.gateThreshold, hasMultipleValidApproaches: false, questions: ['Confirm target files and architectural approach before editing'] });
-  if (gate.allowed) return null;
-  const userTurn = p.target.turnStore.createTurn({ role: 'user', status: 'COMPLETED', provider: p.target.provider, modelId: p.target.modelId, content: p.prompt, attachments: p.attMeta, skills: p.input.skillNames, mcpTools: p.input.mcpServerIds });
-  const gateTurn = p.target.turnStore.createTurn({ role: 'system', status: 'PAUSED_GATE', provider: p.target.provider, modelId: p.target.modelId, content: gate.clarificationPrompt! });
-  if (p.target.node && p.target.ws) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, 'PAUSED_GATE');
-  return { status: 'CLARIFICATION_REQUIRED', turnId: gateTurn.id, userTurnId: userTurn.id, userTurnIndex: userTurn.turnIndex, clarificationPrompt: gate.clarificationPrompt!, transcript: p.target.turnStore.getTranscript() };
-}
-/** Attempts single-retry context trimming or chat-only fallback when a stream call fails before emitting output. */
-export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOutput: boolean; input: StartTurnInput; history: PersistedTurnView[]; messages: ChatMessage[]; activeTools?: NormalizedToolDefinition[]; msgDeps: Parameters<typeof buildAgentMessages>[2]; emit: EmitFn }): { retry: boolean; activeTools?: NormalizedToolDefinition[] } {
-  if (p.attempt !== 0 || p.hasOutput) return { retry: false, activeTools: p.activeTools };
+/** Attempts context trimming, chat-only fallback, or transient 429/5xx/network backoff when a stream call fails before emitting output. */
+export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOutput: boolean; maxTransientRetries?: number; input: StartTurnInput; history: PersistedTurnView[]; messages: ChatMessage[]; activeTools?: NormalizedToolDefinition[]; msgDeps: Parameters<typeof buildAgentMessages>[2]; emit: EmitFn }): { retry: boolean; activeTools?: NormalizedToolDefinition[]; delayMs?: number } {
+  if (p.hasOutput) return { retry: false, activeTools: p.activeTools };
+  const maxTr = Math.max(0, Math.min(10, Math.round(p.maxTransientRetries ?? 2)));
+  if (maxTr > 0 && p.attempt < maxTr && isRetryableGatewayError(p.err)) {
+    const delayMs = Math.min(8_000, 500 * (2 ** Math.min(p.attempt, 4)));
+    p.emit('status', { state: 'TRANSIENT_ERROR_RETRY', attempt: p.attempt + 1, maxRetries: maxTr, delayMs, message: `Provider temporarily unavailable; retrying (${p.attempt + 1}/${maxTr}) in ${delayMs}ms...` });
+    return { retry: true, activeTools: p.activeTools, delayMs };
+  }
+  if (p.attempt !== 0) return { retry: false, activeTools: p.activeTools };
   const tooLarge = parsePayloadTooLargeError(p.err);
   if (tooLarge.matched) {
     const b = computeRetryBudgets({ input: p.input, limitTokens: tooLarge.limitTokens, sysLen: p.messages[0]?.content.length ?? 0, toolsActive: Boolean(p.activeTools?.length) });
@@ -122,6 +120,7 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
     if (seg.parallel && canParallelRead && seg.items.length >= 2) {
       for (const call of seg.items) p.emit('tool_start', { callId: call.id, toolName: call.name, arguments: call.arguments }, call.name);
       const settled = await Promise.all(seg.items.map(async (call) => {
+        if (call.parseError) return { call, err: new Error(call.parseError) };
         try { return { call, res: await execTool(toolCtxWithBrowser, call) }; }
         catch (err) { return { call, err }; }
       }));
@@ -132,6 +131,7 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
       if (p.sig.aborted) throw p.sig.reason ?? new Error('AbortError');
       const effectiveCall = call.name === 'spawn_subagent' && stepBatchId ? { ...call, arguments: { ...(call.arguments ?? {}), batchId: stepBatchId } } : call;
       p.emit('tool_start', { callId: call.id, toolName: call.name, arguments: call.arguments }, call.name);
+      if (call.parseError) { recordOutcome(call, { err: new Error(call.parseError) }); continue; }
       try { recordOutcome(call, { res: await execTool(toolCtxWithBrowser, effectiveCall) }); }
       catch (err) { recordOutcome(call, { err }); }
     }
@@ -160,7 +160,15 @@ export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; turnId: 
     p.target.ws.provRepo.backfillTurnSpanMetadata(p.turnId, { totalCostUsd: summary.costUsd, resolvedModelId: summary.resolvedModel, upstreamProvider });
   }
   if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'IDLE' : 'COMPLETED', { activeProvider: p.target.provider, activeModelId: p.target.modelId, ...(p.ckptId ? { checkpointTreeHash: p.ckptId } : {}) });
-  p.emit('turn_completed', { turnId: p.turnId, status: finalStatus, ...(p.warningCode ? { warning: p.warningCode } : {}), content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, resolvedModelId: summary.resolvedModel, ...(p.ckptId ? { checkpointId: p.ckptId } : {}) });
+  if (p.mode === 'project' && p.target.ws && !p.target.isTemporary && finalStatus === 'COMPLETED') {
+    const wsSettings = p.target.ws.getSettings?.();
+    if ((wsSettings?.memoryBackend ?? 'builtin') === 'builtin' && (wsSettings?.agMemoryAutoHydrate ?? true)) {
+      try {
+        ensureProjectMemoryInitialized(p.target.ws.workspaceDir, { dataRoot: p.target.ws.scanner?.getAgMemoryDataDir?.() });
+      } catch { /* non-fatal empty-stub refresh */ }
+    }
+  }
+  p.emit('turn_completed', { turnId: p.turnId, status: finalStatus, ...(p.warningCode ? { warning: p.warningCode } : {}), content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, lastStepPromptTokens: summary.lastStepPromptTokens, resolvedModelId: summary.resolvedModel, ...(p.ckptId ? { checkpointId: p.ckptId } : {}) });
 }
 /** Persists aborted or failed turn outcome, records dead-end usage when present, and emits `turn_aborted`/`turn_error`. */
 export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: 'project' | 'impromptu'; turnId: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; fullContent: string; fullReasoning: string; t0: number; dlp: DlpSecretFirewall; globalRegistry: GlobalRegistryService; emit: EmitFn }): void {

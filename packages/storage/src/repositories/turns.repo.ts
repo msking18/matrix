@@ -105,15 +105,22 @@ export class TurnsRepository {
   }
 
   /** Lists all turns for a conversation node chronologically with hydrated `events`. */
-  listNodeTranscript(nodeId: string): PersistedNodeTurn[] {
+  listNodeTranscript(nodeId: string, opts?: { skipConsolidatedDeltas?: boolean }): PersistedNodeTurn[] {
     const turnRows = this.#db.raw
       .prepare('SELECT * FROM node_turns WHERE conversation_node_id = ? ORDER BY turn_index ASC, created_at ASC, id ASC')
       .all(nodeId) as SqlRow[];
     if (turnRows.length === 0) return [];
-    const eventRows = this.#db.raw.prepare(
-      `SELECT e.* FROM node_turn_events e INNER JOIN node_turns t ON t.id = e.turn_id
-       WHERE t.conversation_node_id = ? ORDER BY e.turn_id ASC, e.seq ASC, e.created_at ASC, e.id ASC`,
-    ).all(nodeId) as SqlRow[];
+    const sql = opts?.skipConsolidatedDeltas
+      ? `SELECT e.* FROM node_turn_events e INNER JOIN node_turns t ON t.id = e.turn_id
+         WHERE t.conversation_node_id = ?
+           AND NOT (t.status != 'STREAMING' AND (
+             (e.event_type = 'thought_delta' AND length(COALESCE(t.reasoning_text, '')) > 0) OR
+             (e.event_type = 'assistant_delta' AND length(COALESCE(t.content, '')) > 0)
+           ))
+         ORDER BY e.turn_id ASC, e.seq ASC, e.created_at ASC, e.id ASC`
+      : `SELECT e.* FROM node_turn_events e INNER JOIN node_turns t ON t.id = e.turn_id
+         WHERE t.conversation_node_id = ? ORDER BY e.turn_id ASC, e.seq ASC, e.created_at ASC, e.id ASC`;
+    const eventRows = this.#db.raw.prepare(sql).all(nodeId) as SqlRow[];
     return hydrateTurnsWithEvents(turnRows, eventRows);
   }
 

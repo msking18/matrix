@@ -142,14 +142,16 @@ export async function listAvailableModels(
 ): Promise<AvailableModelOption[]> {
   const byKey = new Map<string, AvailableModelOption>();
   const put = (opt: AvailableModelOption): void => {
-    const k = `${opt.provider}::${opt.modelId}`;
+    const k = opt.apiKeyId ? `${opt.provider}::${opt.apiKeyId}::${opt.modelId}` : `${opt.provider}::${opt.modelId}`;
     if (!byKey.has(k)) byKey.set(k, opt);
   };
   const thinkingMap = settings?.modelThinkingDefaults ?? {};
-  const activeKeyIds = new Set(keysRepo.listKeys().filter((k) => k.status === 'ACTIVE').map((k) => k.id));
+  const activeKeyById = new Map(keysRepo.listKeys().filter((k) => k.status === 'ACTIVE').map((k) => [k.id, k]));
   const providersWithKeyModels = new Set<ProviderId>();
   for (const m of keysRepo.listDiscoveredModels()) {
-    if (!m.apiKeyId || !activeKeyIds.has(m.apiKeyId)) continue;
+    if (!m.apiKeyId) continue;
+    const keyRec = activeKeyById.get(m.apiKeyId);
+    if (!keyRec) continue;
     providersWithKeyModels.add(m.provider);
     if (m.isVisible === false) continue;
     put({
@@ -158,6 +160,7 @@ export async function listAvailableModels(
       contextWindow: m.contextWindow, supportsTools: m.supportsTools, supportsThinking: m.supportsThinking,
       supportsCaching: m.supportsCaching, isLoadedInVram: m.isLoadedInVram,
       defaultThinkingLevel: (m.defaultThinkingLevel ?? thinkingMap[`${m.provider}::${m.modelId}`] ?? 'auto') as ThinkingLevel,
+      apiKeyId: m.apiKeyId, keyLabel: keyRec.label, keyHint: keyRec.keyHint, isFreeTier: keyRec.isFreeTier,
     });
   }
   try {

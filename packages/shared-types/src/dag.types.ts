@@ -82,7 +82,21 @@ export interface ConversationNodeRecord {
   activeThinkingLevel?: ThinkingLevel;
   /** Whether dedicated two-tier Orchestrator planning is enabled for this node. */
   orchestrateEnabled?: boolean;
+  /** Per-chat Planner & Sub-Agent model/thinking overrides (falls back to project/global settings when unset). */
+  orchestrationOverride?: ChatOrchestrationOverride;
 }
+
+/** Per-chat Planner & Sub-Agent model/thinking override stored on conversation nodes and quick chats. */
+export interface ChatOrchestrationRoleCfg {
+  provider: ProviderId;
+  modelId: string;
+  thinkingLevel?: ThinkingLevel;
+}
+
+export type ChatOrchestrationOverride = {
+  orchestrator?: ChatOrchestrationRoleCfg;
+  subAgent?: ChatOrchestrationRoleCfg;
+} | null;
 
 /** Directed edge linking two nodes in the Feature & Conversation DAG. */
 export interface ConversationEdgeRecord {

@@ -170,4 +170,8 @@ export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
     turnIndex: { type: 'number', description: 'Optional 1-based turn index to read a single long turn with charOffset pagination.' },
     charOffset: { type: 'number', description: 'Optional 0-based character offset when paginating a long turn.' },
   }, ['sourceNodeId']),
+  def('consult_planner', 'Escalate back to the Planner (Orchestrator) mid-run when an assumption fails, a step fails twice, or an unaddressed architectural decision arises.', {
+    reason: { type: 'string', description: 'Why escalation is needed (blocked, failed assumption, repeated error, or design decision).' },
+    statusReport: { type: 'string', description: 'Concise report of completed steps, what failed, and what remains.' },
+  }, ['reason', 'statusReport']),
 ];

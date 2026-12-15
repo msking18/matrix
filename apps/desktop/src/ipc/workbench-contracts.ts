@@ -92,7 +92,7 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
     res: { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string };
   };
   'conversation:updateNode': {
-    req: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string };
+    req: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride };
     res: { nodeId: string; title?: string; overlay: ConversationNodeOverlay };
   };
   'conversation:linkNodes': {
@@ -132,13 +132,15 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'workspace:listRegistry': { req: { includeArchived?: boolean } | undefined; res: { active: WorkspaceRegistryItem[]; archived: WorkspaceRegistryItem[] } };
   'impromptu:list': { req: { includeArchived?: boolean } | undefined; res: { active: ImpromptuConversationView[]; archived: ImpromptuConversationView[] } };
   'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string } | undefined; res: { conversation: ImpromptuConversationView } };
-  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string }; res: { conversation: ImpromptuConversationView } };
+  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: ImpromptuConversationView } };
   'impromptu:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
   'impromptu:getTranscript': { req: { conversationId: string }; res: { conversation: ImpromptuConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
   'impromptu:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };
   'conversation:saveLayout': { req: SaveLayoutInput; res: { savedCount: number; positions: Record<string, { x: number; y: number }> } };
   'automation:update': { req: UpdateAutomationInput; res: AutomationRecord };
   'orchestrator:startTurn': { req: StartTurnInput; res: StartTurnResult };
+  'orchestrator:updatePendingMessage': { req: import('./harness-contracts.ts').UpdatePendingMessageInput; res: { updated: boolean } };
+  'orchestrator:deletePendingMessage': { req: import('./harness-contracts.ts').DeletePendingMessageInput; res: { deleted: boolean } };
   'vault:listAvailableModels': { req: undefined; res: { models: AvailableModelOption[]; defaultProvider: ProviderId; defaultModelId: string } };
   'mcp:upsertServer': { req: McpServerUpsertInput; res: McpServerCatalogItem };
   'mcp:deleteServer': { req: { serverId: string; scope: 'workspace' | 'global' }; res: { deleted: boolean; serverId: string } };

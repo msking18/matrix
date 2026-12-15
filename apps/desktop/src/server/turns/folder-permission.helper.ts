@@ -10,7 +10,7 @@ import { isProtectedPathOrCommand, isProtectedWorkspacePath } from '../../../../
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { WorkspaceFolderConfig, WorkspacePermissions } from '../workspace/workspace-settings-store.ts';
 import type { PermissionScope, ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
-import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
+import { getMcpApprovalKey, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 
 /** Optional blanket folder/shell permission flags stored in workspace settings. */
 export interface ProjectAgentPermissions {
@@ -40,6 +40,7 @@ export interface CreateProjectFolderAuthorizerParams {
   nodeId: string;
   workspaceId?: string;
   workspaceRoot: string;
+  scratchDir?: string;
   workspaceSettings?: ProjectFolderAuthorizerSettings | null;
   getWorkspaceSettings?: () => ProjectFolderAuthorizerSettings | null;
   approvalBroker: ToolApprovalBroker;
@@ -47,6 +48,7 @@ export interface CreateProjectFolderAuthorizerParams {
   emitStatus: (payload: Record<string, unknown>) => void;
   onPersistRootReadWrite?: () => void;
   onPersistExternalFolder?: (folderPath: string) => void;
+  approvedMcpTools?: Set<string>;
   onPersistShellExec?: () => void;
 }
 
@@ -90,11 +92,12 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
   const { runId, nodeId, workspaceId, workspaceSettings, approvalBroker, signal, emitStatus } = params;
   const rootAbs = resolve(params.workspaceRoot);
   const sessionExternalFolders = new Set<string>(
-    [...(workspaceSettings?.agentPermissions?.approvedExternalFolders ?? []), ...(workspaceSettings?.folders?.externalFolders ?? [])]
-      .filter(Boolean)
+    [...(workspaceSettings?.agentPermissions?.approvedExternalFolders ?? []), ...(workspaceSettings?.folders?.externalFolders ?? []), params.scratchDir]
+      .filter((f): f is string => Boolean(f))
       .map((f) => resolve(f)),
   );
   const sessionCaps = new Set<ToolCapability>();
+  const sessionMcpTools = params.approvedMcpTools ?? new Set<string>();
   let sessionRootAllowed = false;
   let sessionShellAllowed = false;
 
@@ -143,10 +146,15 @@ export function createProjectFolderAuthorizer(params: CreateProjectFolderAuthori
     }
 
     if (capability !== 'fileRead' && capability !== 'fileWrite') {
+      const mcpKey = getMcpApprovalKey(meta);
+      if (mcpKey && sessionMcpTools.has(mcpKey)) return { allowed: true };
       if (!meta?.mcpApprovalRequired && ((explicitMode ?? 'allow') === 'allow' || sessionCaps.has(capability))) return { allowed: true };
       const res = await promptUser({ capability, toolName: call.name, targetPreview: summarizeTarget(call, meta) });
       if (!res.approved) return { allowed: false, reason: res.reason || `User denied "${call.name}" (${capability}).` };
-      if (res.alwaysAllow && !meta?.mcpApprovalRequired) sessionCaps.add(capability);
+      if (res.alwaysAllow) {
+        if (mcpKey) sessionMcpTools.add(mcpKey);
+        else if (!meta?.mcpApprovalRequired) sessionCaps.add(capability);
+      }
       return { allowed: true };
     }
 

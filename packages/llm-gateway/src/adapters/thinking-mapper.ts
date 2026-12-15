@@ -5,14 +5,19 @@
 import type { LLMChatRequest, ThinkingLevel } from '../../../shared-types/src/index.ts';
 import type { LocalRuntimeId } from './local-runtime-probes.ts';
 
-const LEVEL_BUDGETS: Record<'low' | 'medium' | 'high', number> = {
+const LEVEL_BUDGETS: Record<'low' | 'medium' | 'high' | 'max', number> = {
   low: 2048,
   medium: 8192,
   high: 24576,
+  max: 32768,
 };
 
-function isEffortLevel(level?: ThinkingLevel): level is 'low' | 'medium' | 'high' {
-  return level === 'low' || level === 'medium' || level === 'high';
+function isEffortLevel(level?: ThinkingLevel): level is 'low' | 'medium' | 'high' | 'max' {
+  return level === 'low' || level === 'medium' || level === 'high' || level === 'max';
+}
+
+function toThreeTierEffort(level: 'low' | 'medium' | 'high' | 'max'): 'low' | 'medium' | 'high' {
+  return level === 'max' ? 'high' : level;
 }
 
 function budgetToEffort(budget: number): 'low' | 'medium' | 'high' {
@@ -45,7 +50,7 @@ export function applyAnthropicThinking(
     return;
   }
   if (isAdaptive) {
-    payload.thinking = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    payload.thinking = { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
     delete payload.temperature;
     if (isEffortLevel(request.thinkingLevel)) {
       payload.output_config = { ...(payload.output_config as Record<string, unknown> | undefined), effort: request.thinkingLevel };
@@ -73,7 +78,7 @@ export function applyOpenAIThinking(
     delete payload.temperature;
   }
   if (isEffortLevel(request.thinkingLevel)) {
-    payload.reasoning_effort = request.thinkingLevel;
+    payload.reasoning_effort = toThreeTierEffort(request.thinkingLevel);
     delete payload.temperature;
     return;
   }
@@ -100,7 +105,7 @@ export function applyGeminiThinking(
   }
   if (isEffortLevel(level)) {
     genConfig.thinkingConfig = /gemini-[34]/i.test(modelId)
-      ? { thinkingLevel: level, includeThoughts: true }
+      ? { thinkingLevel: toThreeTierEffort(level), includeThoughts: true }
       : { thinkingBudget: LEVEL_BUDGETS[level], includeThoughts: true };
     return;
   }
@@ -120,12 +125,12 @@ export function applyOpenRouterThinking(
 ): void {
   const level = request.thinkingLevel;
   const budget = request.thinkingBudgetTokens;
-  if (level === 'off' || (level !== 'low' && level !== 'medium' && level !== 'high' && budget === 0)) {
+  if (level === 'off' || (!isEffortLevel(level) && budget === 0)) {
     payload.reasoning = { enabled: false };
     return;
   }
   if (isEffortLevel(level)) {
-    payload.reasoning = { effort: level };
+    payload.reasoning = { effort: toThreeTierEffort(level) };
     return;
   }
   if (typeof budget === 'number' && budget > 0) {
@@ -145,11 +150,11 @@ export function applyLocalThinking(
     if (level === 'off') {
       payload.think = false;
     } else if (isEffortLevel(level)) {
-      payload.think = /gpt-oss/i.test(modelId) ? level : true;
+      payload.think = /gpt-oss/i.test(modelId) ? toThreeTierEffort(level) : true;
     }
     return;
   }
   if (isEffortLevel(level)) {
-    payload.reasoning_effort = level;
+    payload.reasoning_effort = toThreeTierEffort(level);
   }
 }

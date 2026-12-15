@@ -12,7 +12,7 @@ import { createCleanProcessEnv, DlpSecretFirewall, isProtectedPathOrCommand } fr
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { ImpromptuStore } from '../registry/impromptu-store.ts';
 import type { ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
-import type { McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
+import { getMcpApprovalKey, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 import type { SandboxExecResult } from './turn-execution-service.ts';
 
 const DEFAULT_SAFE_PREFIXES = DEFAULT_APPROVED_SHELL_PREFIXES;
@@ -105,10 +105,12 @@ const isInsideDir = (target: string, root: string): boolean => {
 export function createImpromptuToolAuthorizer(params: {
   runId: string; conversationId: string; workspaceId?: string; impromptuStore: ImpromptuStore;
   approvalBroker: ToolApprovalBroker; signal: AbortSignal; emitStatus: (payload: Record<string, unknown>) => void;
+  approvedMcpTools?: Set<string>;
 }) {
   const { runId, conversationId, workspaceId, impromptuStore, approvalBroker, signal, emitStatus } = params;
   const sessionApprovedFolders = new Set<string>();
   const sessionCaps = new Set<ToolCapability>();
+  const sessionMcpTools = params.approvedMcpTools ?? new Set<string>();
 
   return async (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta): Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; reason?: string }> => {
     const conv = impromptuStore.get(conversationId);
@@ -116,6 +118,11 @@ export function createImpromptuToolAuthorizer(params: {
     const fallbackDir = conv?.workingDir || defaultTempDir;
     const { proposedDir, preview } = resolveImpromptuCallTarget(call, fallbackDir);
     const isFileCap = capability === 'fileRead' || capability === 'fileWrite';
+    const mcpKey = getMcpApprovalKey(meta);
+
+    if (mcpKey && sessionMcpTools.has(mcpKey)) {
+      return { allowed: true, workingDir: conv?.workingDir };
+    }
 
     if (isFileCap) {
       for (const dir of sessionApprovedFolders) {
@@ -154,7 +161,10 @@ export function createImpromptuToolAuthorizer(params: {
       impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, ...(res.alwaysAllow ? { addCapability: 'fileRead' } : {}) });
       if (res.alwaysAllow) impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, addCapability: 'fileWrite' });
     } else {
-      if (res.alwaysAllow && !meta?.mcpApprovalRequired) {
+      if (res.alwaysAllow && mcpKey) {
+        sessionMcpTools.add(mcpKey);
+        impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir });
+      } else if (res.alwaysAllow && !meta?.mcpApprovalRequired) {
         sessionCaps.add(capability);
         impromptuStore.setWorkspacePolicy(conversationId, { workingDir: finalDir, addCapability: capability });
       } else {

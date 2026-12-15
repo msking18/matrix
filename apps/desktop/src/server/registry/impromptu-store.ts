@@ -14,11 +14,12 @@ import { initImpromptuSchema, mapConv, mapEvt, mapTurn, parseJson, type SqlRow, 
 import { ImpromptuUsageLedger, type ImpromptuUsageEntry, type ImpromptuUsageRecord, type ImpromptuUsageTotals } from './impromptu-usage-ledger.ts';
 import { ImpromptuTasksStore } from './impromptu-tasks-store.ts';
 import { cleanupImpromptuTempDir, resolveImpromptuTempDir } from '../turns/impromptu-workspace.helper.ts';
+import type { ChatOrchestrationOverride } from '../../../../../packages/shared-types/src/index.ts';
 
 /** Input payload for creating a global impromptu conversation. */
-export interface CreateImpromptuInput { id?: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; }
+export interface CreateImpromptuInput { id?: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; orchestrationOverride?: ChatOrchestrationOverride; }
 /** Input payload for updating metadata on an impromptu conversation. */
-export interface UpdateImpromptuInput { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; }
+export interface UpdateImpromptuInput { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; orchestrationOverride?: ChatOrchestrationOverride; }
 /** Input payload for persisting a new impromptu conversation turn. */
 export interface CreateImpromptuTurnInput {
   id?: string; conversationId: string; turnIndex?: number; role: 'user' | 'assistant' | 'system';
@@ -76,8 +77,8 @@ export class ImpromptuStore {
   }
   /** Creates a new global impromptu conversation record. */
   create(input: CreateImpromptuInput = {}): ImpromptuConversationView {
-    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`, title = input.title?.trim() || 'Untitled Impromptu Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro', thinkingLevel = input.thinkingLevel ?? 'auto', orchestrateEnabled = input.orchestrateEnabled ? 1 : 0;
-    this.#db.prepare('INSERT INTO impromptu_conversations (id, title, provider, model_id, thinking_level, orchestrate_enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, title, provider, modelId, thinkingLevel, orchestrateEnabled, now, now);
+    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`, title = input.title?.trim() || 'Untitled Impromptu Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro', thinkingLevel = input.thinkingLevel ?? 'auto', orchestrateEnabled = input.orchestrateEnabled ? 1 : 0, orchJson = input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null;
+    this.#db.prepare('INSERT INTO impromptu_conversations (id, title, provider, model_id, thinking_level, orchestrate_enabled, orchestration_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, title, provider, modelId, thinkingLevel, orchestrateEnabled, orchJson, now, now);
     return this.requireConversation(id);
   }
   /** Updates title, provider, or model metadata on an existing impromptu conversation. */
@@ -89,6 +90,7 @@ export class ImpromptuStore {
     if (input.modelId?.trim()) { sets.push('model_id = ?'); params.push(input.modelId.trim()); }
     if (input.thinkingLevel) { sets.push('thinking_level = ?'); params.push(input.thinkingLevel); }
     if (input.orchestrateEnabled !== undefined) { sets.push('orchestrate_enabled = ?'); params.push(input.orchestrateEnabled ? 1 : 0); }
+    if (input.orchestrationOverride !== undefined) { sets.push('orchestration_json = ?'); params.push(input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null); }
     params.push(input.conversationId);
     this.#db.prepare(`UPDATE impromptu_conversations SET ${sets.join(', ')} WHERE id = ?`).run(...params);
     return this.requireConversation(input.conversationId);
@@ -182,7 +184,15 @@ export class ImpromptuStore {
     const conversation = this.requireConversation(conversationId);
     const turnRows = this.#db.prepare('SELECT * FROM impromptu_turns WHERE conversation_id = ? ORDER BY turn_index ASC, created_at ASC, id ASC').all(conversationId) as SqlRow[];
     if (turnRows.length === 0) return { conversation, transcript: [] };
-    const eventRows = this.#db.prepare('SELECT e.* FROM impromptu_events e INNER JOIN impromptu_turns t ON t.id = e.turn_id WHERE t.conversation_id = ? ORDER BY e.turn_id ASC, e.seq ASC, e.created_at ASC, e.id ASC').all(conversationId) as SqlRow[];
+    const eventRows = this.#db.prepare(
+      `SELECT e.* FROM impromptu_events e INNER JOIN impromptu_turns t ON t.id = e.turn_id
+       WHERE t.conversation_id = ?
+         AND NOT (t.status != 'STREAMING' AND (
+           (e.event_type = 'thought_delta' AND length(COALESCE(t.reasoning_text, '')) > 0) OR
+           (e.event_type = 'assistant_delta' AND length(COALESCE(t.content, '')) > 0)
+         ))
+       ORDER BY e.turn_id ASC, e.seq ASC, e.created_at ASC, e.id ASC`,
+    ).all(conversationId) as SqlRow[];
     const byTurn = new Map<string, TurnStreamEvent[]>();
     for (const row of eventRows) { const evt = mapEvt(row), list = byTurn.get(evt.turnId); if (list) list.push(evt); else byTurn.set(evt.turnId, [evt]); }
     return { conversation, transcript: turnRows.map((row) => ({ ...mapTurn(row), events: byTurn.get(String(row.id)) ?? [] })) };

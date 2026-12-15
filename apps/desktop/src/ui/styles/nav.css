@@ -24,7 +24,8 @@
   display: none; align-items: center; justify-content: center; width: 18px; height: 18px;
   border: 0; background: transparent; color: var(--mx-ink-3); border-radius: var(--mx-r-data); cursor: pointer; padding: 0;
 }
-.mx-project-tab:hover .mx-tab-act, .mx-project-tab:focus-within .mx-tab-act { display: inline-flex; }
+.mx-project-tab:hover .mx-tab-act,
+.mx-project-tab:focus-within .mx-tab-act { display: inline-flex; }
 .mx-tab-act:hover { background: var(--mx-sel); color: var(--mx-ink-1); }
 .mx-tab-warn { display: inline-flex; align-items: center; gap: 3px; color: var(--mx-warn); font-size: var(--mx-fs-caption); font-variant-numeric: tabular-nums; }
 

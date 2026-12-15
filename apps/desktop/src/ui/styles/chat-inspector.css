@@ -3,7 +3,7 @@
 /* Composer & Task Bar overrides (no amber glow or glass blur) */
 .harness-composer { background: var(--mx-raised); border: 1px solid var(--mx-line-control); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .harness-composer:focus-within { border-color: var(--mx-focus); box-shadow: none; }
-.harness-trail { background: var(--mx-canvas); border: 1px solid var(--mx-line); }
+.harness-trail { background: var(--mx-canvas); border: 1px solid var(--mx-line); contain: layout style; }
 .composer-input-wrap, .composer-editor-box { background: transparent; }
 .harness-composer .composer-textarea { background: transparent; }
 .harness-composer-ctrl .harness-thinking-sel { background: var(--mx-panel); color: var(--mx-ink-1); border: 1px solid var(--mx-line-control); border-radius: var(--mx-r-control); }
@@ -81,6 +81,70 @@
   border-bottom: 1px solid var(--mx-line-subtle);
   font-weight: 600;
   font-size: var(--mx-fs-small);
+}
+.llm-key-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.llm-key-group + .llm-key-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--mx-line-subtle);
+}
+.llm-key-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--mx-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.llm-key-group-head:hover {
+  background: var(--mx-sel);
+  color: var(--mx-ink-1);
+}
+.llm-key-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.llm-key-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  transition: transform 0.14s ease;
+}
+.llm-key-group.is-collapsed .llm-key-group-chevron {
+  transform: rotate(-90deg);
+}
+.llm-key-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.llm-key-group.is-collapsed .llm-key-group-items {
+  display: none;
+}
+.llm-key-group-hint {
+  color: var(--mx-ink-3);
+  font-weight: 400;
+  font-size: 10px;
+}
+.llm-key-group-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .llm-flyout-item {
   display: flex;

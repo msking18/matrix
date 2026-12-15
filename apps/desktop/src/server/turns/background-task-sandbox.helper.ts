@@ -2,7 +2,7 @@
  * @fileoverview Sandbox classification, clean-room env construction, DLP scrubbing,
  * process-tree termination, types, and JSON persistence helpers for {@link BackgroundTaskManager}.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { classifyShellCommand, type ActualSandboxTier } from '../../../../../packages/sandbox/src/index.ts';
@@ -101,29 +101,40 @@ export function combineAndScrubOutput(
 }
 
 /** Terminates a spawned shell process and its child tree cleanly across Windows and POSIX. */
-export function terminateChildProcess(proc: ChildProcess): void {
+export function terminateChildProcess(proc: ChildProcess, sync = false): void {
   proc.stdout?.destroy();
   proc.stderr?.destroy();
   if (process.platform === 'win32' && typeof proc.pid === 'number') {
     try {
-      const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-      killer.unref?.();
-      setTimeout(() => { try { if (!killer.killed) killer.kill('SIGKILL'); } catch { /* ignore */ } }, 1500).unref?.();
+      const args = ['/pid', String(proc.pid), '/T', '/F'];
+      if (sync) {
+        spawnSync('taskkill', args, { stdio: 'ignore', windowsHide: true });
+      } else {
+        const killer = spawn('taskkill', args, { stdio: 'ignore', windowsHide: true });
+        killer.unref?.();
+        setTimeout(() => { try { if (!killer.killed) killer.kill('SIGKILL'); } catch { /* ignore */ } }, 1500).unref?.();
+      }
     } catch { /* fallback below */ }
-    setTimeout(() => { try { if (!proc.killed) proc.kill('SIGKILL'); } catch { /* ignore */ } }, 150).unref?.();
+    if (sync) {
+      try { if (!proc.killed) proc.kill('SIGKILL'); } catch { /* ignore */ }
+    } else {
+      setTimeout(() => { try { if (!proc.killed) proc.kill('SIGKILL'); } catch { /* ignore */ } }, 150).unref?.();
+    }
     return;
   }
   let signaledGroup = false;
   if (typeof proc.pid === 'number') {
-    try { process.kill(-proc.pid, 'SIGTERM'); signaledGroup = true; } catch { /* not a group leader */ }
+    try { process.kill(-proc.pid, sync ? 'SIGKILL' : 'SIGTERM'); signaledGroup = true; } catch { /* not a group leader */ }
   }
-  if (!signaledGroup) { try { proc.kill('SIGTERM'); } catch { /* ignore */ } }
-  setTimeout(() => {
-    try {
-      if (signaledGroup && typeof proc.pid === 'number') process.kill(-proc.pid, 'SIGKILL');
-      else if (!proc.killed) proc.kill('SIGKILL');
-    } catch { /* ignore */ }
-  }, 1500).unref?.();
+  if (!signaledGroup) { try { proc.kill(sync ? 'SIGKILL' : 'SIGTERM'); } catch { /* ignore */ } }
+  if (!sync) {
+    setTimeout(() => {
+      try {
+        if (signaledGroup && typeof proc.pid === 'number') process.kill(-proc.pid, 'SIGKILL');
+        else if (!proc.killed) proc.kill('SIGKILL');
+      } catch { /* ignore */ }
+    }, 1500).unref?.();
+  }
 }
 
 /** Loads persisted background task records from disk, marking stale running tasks as failed. */

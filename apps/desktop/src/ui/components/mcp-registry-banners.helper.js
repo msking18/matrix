@@ -59,7 +59,7 @@ export function renderRegistryBanners(bannerHost, { servers, hasWs, trustState, 
   if (hasWs && (trustState?.trusted === false || hasUntrustedWs)) {
     const card = createDecisionCard({
       title: 'Untrusted workspace',
-      detail: 'Workspace .matrix/mcp.json servers and Vault secrets are blocked until you trust this workspace.',
+      detail: 'Global MCP servers remain available. Project-local .matrix/mcp.json servers and workspace Vault secrets are blocked until you trust this workspace.',
       tone: 'danger',
       actions: [
         {

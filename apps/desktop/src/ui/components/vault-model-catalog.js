@@ -3,12 +3,12 @@ import { h } from './dom.js';
 import { mxButton, mxSegmented } from './mx-primitives.js';
 import { createModelSelectionController } from './vault-model-selection.js';
 import { createModelContextMenu } from './vault-model-context-menu.js';
+import { clampThinkingLevel, getSupportedThinkingLevels } from './thinking-levels.helper.js';
 
-const THINKING_OPTS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const CHIPS = [['all', 'All'], ['enabled', 'Enabled'], ['free', 'Free'], ['thinking', 'Thinking']];
 
 function buildThinkingSelect(m, ctx, onError) {
-  const opts = m.supportsThinking ? THINKING_OPTS : [['off', '—']];
+  const opts = getSupportedThinkingLevels(m.provider, m.modelId, m.supportsThinking);
   const sel = h('select', {
     className: 'mx-select mx-mono',
     disabled: !m.supportsThinking,
@@ -22,7 +22,7 @@ function buildThinkingSelect(m, ctx, onError) {
       } catch (err) { sel.value = prev; onError(err); } finally { if (sel.isConnected) sel.disabled = !m.supportsThinking; }
     },
   }, opts.map(([v, lbl]) => h('option', { value: v }, lbl)));
-  sel.value = m.supportsThinking ? (m.defaultThinkingLevel || 'auto') : 'off';
+  sel.value = m.supportsThinking ? clampThinkingLevel(m.defaultThinkingLevel || 'auto', opts) : 'off';
   return sel;
 }
 

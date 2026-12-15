@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { listAllProjectMemories, searchDualScopeMemory } from '../../../../../packages/memory-bridge/src/index.ts';
 import { HierarchicalRuleEngine, parseSkillFrontmatter, type RuleScope } from '../../../../../packages/matrix-core/src/index.ts';
 import type { DualScopeMemoryResult, DualScopeMemorySearchInput } from '../../ipc/harness-contracts.ts';
@@ -136,8 +136,8 @@ export class CustomizationsScanner {
     const scanRuleDir = (dir: string, scope: RuleScope): void => {
       for (const f of safeReadDir(dir)) if (!f.isDirectory() && f.name.toLowerCase().endsWith('.md')) addRule(scope, `rules/${f.name}`, join(dir, f.name), true, f.name.replace(/\.md$/i, ''));
     };
-    const globalPath = join(this.homeDir, '.gemini', 'GEMINI.md');
-    addRule('USER_GLOBAL', basename(globalPath), globalPath, false);
+    const matrixGlobalPath = join(dirname(this.rulesGlobalDir), 'MATRIX.md');
+    addRule('USER_GLOBAL', 'MATRIX.md', matrixGlobalPath, true);
     scanRuleDir(this.rulesGlobalDir, 'USER_GLOBAL');
     for (const r of this.pluginManager?.collectTier1Contributions(this.workspaceDir).rules ?? []) addRule('PLUGIN', r.sourceName, r.path, false);
     if (this.workspaceDir) {

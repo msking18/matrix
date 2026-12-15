@@ -5,7 +5,6 @@
 import { spawnSync } from 'node:child_process';
 import type { AgentRole, ConversationNodeRecord, ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type { ApiKeysRepository, DagRepository, PersistedNodeTurn, ProvenanceRepository, TurnsRepository, UsageLedgerRepository } from '../../../../../packages/storage/src/index.ts';
-import { evaluateConfidenceGate } from '../../../../../packages/matrix-core/src/index.ts';
 import { classifyShellCommand, resolveSandboxSpawnSpec, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
@@ -95,7 +94,7 @@ export class TurnExecutionService {
 
   /** Returns the node's transcript and checkpoints, lazily hydrating system invariants if empty. */
   getNodeTranscript(nodeId: string): { nodeId: string; transcript: NodeTurnEntry[]; checkpoints: string[] } {
-    const dbTurns = this.deps.turnsRepo?.listNodeTranscript(nodeId) ?? [];
+    const dbTurns = this.deps.turnsRepo?.listNodeTranscript(nodeId, { skipConsolidatedDeltas: true }) ?? [];
     if (dbTurns.length > 0) {
       const dbCkpts = dbTurns.map((t) => t.checkpointId).filter((c): c is string => Boolean(c));
       return { nodeId, transcript: dbTurns.map(mapTurn), checkpoints: Array.from(new Set([...(this.checkpoints.get(nodeId) ?? []), ...dbCkpts])) };
@@ -130,14 +129,6 @@ export class TurnExecutionService {
     const turnId = `turn-${Date.now().toString(36)}-${(++this.seq).toString(36)}`, now = new Date().toISOString();
     this.recordEntry(node.id, { turnId: `${turnId}-user`, role: 'user', content: prompt, provider, modelId, costUsd: 0, tokens: 0, timestamp: now, status: 'DISPATCHED', skills, files });
     const settings = this.deps.getSettings?.();
-    if ((settings?.confidenceGateEnabled ?? true) && input.confidencePct !== undefined) {
-      const gate = evaluateConfidenceGate({ turnIndex: 1, confidencePct: input.confidencePct, thresholdPct: settings?.confidenceThresholdPct ?? 95, hasMultipleValidApproaches: false, questions: ['Confirm target files and architectural approach before editing'] });
-      if (!gate.allowed) {
-        const transcript = this.recordEntry(node.id, { turnId: `${turnId}-gate`, role: 'system', content: gate.clarificationPrompt!, provider, modelId, costUsd: 0, tokens: 0, timestamp: now, status: 'PAUSED_GATE' });
-        this.deps.dagRepo.updateNodeStatus(node.id, 'PAUSED_GATE');
-        return { status: 'CLARIFICATION_REQUIRED', turnId, assistantMessage: gate.clarificationPrompt!, costUsd: 0, totalTokens: 0, clarificationPrompt: gate.clarificationPrompt!, transcript };
-      }
-    }
     const ckptId = `ckpt-${Date.now().toString(36)}-${this.seq.toString(36)}`;
     if (settings?.preTurnCheckpointsEnabled !== false) { try { this.checkpointer.createCheckpoint(this.workspaceDir, ckptId); } catch { /* Best-effort snapshot. */ } }
     this.checkpoints.set(node.id, [...(this.checkpoints.get(node.id) ?? []), ckptId]);

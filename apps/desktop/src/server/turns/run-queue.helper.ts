@@ -11,15 +11,25 @@ export type TurnConcurrencyMode = 'reject' | 'queue' | 'steer';
 
 /** Manages per-scope FIFO queued turns and per-run active steer prompt injection. */
 export class RunQueueManager {
-  private readonly queues = new Map<string, StartTurnInput[]>();
-  private readonly steers = new Map<string, string[]>();
+  private readonly queues = new Map<string, Array<{ id: string; input: StartTurnInput }>>();
+  private readonly steers = new Map<string, Array<{ id: string; prompt: string }>>();
 
-  /** Appends a follow-up turn input to `scopeKey` FIFO queue and returns 1-based position. */
-  enqueue(scopeKey: string, input: StartTurnInput): { position: number; queueLength: number } {
+  /** Appends a follow-up turn input to `scopeKey` FIFO queue and returns 1-based position & item id. */
+  enqueue(scopeKey: string, input: StartTurnInput): { id: string; position: number; queueLength: number } {
+    const id = randomUUID();
     const list = this.queues.get(scopeKey) ?? [];
-    list.push(input);
+    list.push({ id, input });
     this.queues.set(scopeKey, list);
-    return { position: list.length, queueLength: list.length };
+    return { id, position: list.length, queueLength: list.length };
+  }
+
+  /** Prepends a turn input to the front of `scopeKey` FIFO queue (used for unconsumed steers). */
+  unshift(scopeKey: string, input: StartTurnInput): { id: string; queueLength: number } {
+    const id = randomUUID();
+    const list = this.queues.get(scopeKey) ?? [];
+    list.unshift({ id, input });
+    this.queues.set(scopeKey, list);
+    return { id, queueLength: list.length };
   }
 
   /** Pops and returns the next queued turn input for `scopeKey`, if any. */
@@ -28,17 +38,67 @@ export class RunQueueManager {
     if (!list || list.length === 0) return undefined;
     const next = list.shift();
     if (list.length === 0) this.queues.delete(scopeKey);
-    return next;
+    return next?.input;
+  }
+
+  /** Updates a still-queued item's prompt in place; returns false if already popped/started. */
+  updateQueued(scopeKey: string, itemId: string, prompt: string): boolean {
+    const clean = prompt.trim();
+    if (!clean) return false;
+    const list = this.queues.get(scopeKey);
+    const hit = list?.find((item) => item.id === itemId);
+    if (!hit) return false;
+    hit.input = { ...hit.input, prompt: clean };
+    return true;
+  }
+
+  /** Removes a still-queued item before it starts; returns false if already popped/started. */
+  removeQueued(scopeKey: string, itemId: string): boolean {
+    const list = this.queues.get(scopeKey);
+    if (!list) return false;
+    const idx = list.findIndex((item) => item.id === itemId);
+    if (idx < 0) return false;
+    list.splice(idx, 1);
+    if (list.length === 0) this.queues.delete(scopeKey);
+    return true;
   }
 
   /** Buffers a steer prompt for an active `runId` and returns the buffered count. */
   pushSteer(runId: string, prompt: string): number {
+    return this.pushSteerWithId(runId, prompt).count;
+  }
+
+  /** Buffers a steer prompt for an active `runId` and returns `{ id, count }`. */
+  pushSteerWithId(runId: string, prompt: string): { id: string; count: number } {
     const clean = prompt.trim();
     const list = this.steers.get(runId) ?? [];
-    if (!clean) return list.length;
-    list.push(clean);
+    if (!clean) return { id: '', count: list.length };
+    const id = randomUUID();
+    list.push({ id, prompt: clean });
     this.steers.set(runId, list);
-    return list.length;
+    return { id, count: list.length };
+  }
+
+  /** Updates an unconsumed steer prompt for `runId`; returns false if already consumed. */
+  updateSteer(runId: string, itemId: string, prompt: string): boolean {
+    const clean = prompt.trim();
+    if (!clean) return false;
+    const list = this.steers.get(runId);
+    const hit = list?.find((item) => item.id === itemId);
+    if (!hit) return false;
+    hit.prompt = clean;
+    return true;
+  }
+
+  /** Removes an unconsumed steer prompt for `runId`; returns false if already consumed. */
+  removeSteer(runId: string, itemId: string): boolean {
+    const list = this.steers.get(runId);
+    if (!list) return false;
+    const idx = list.findIndex((item) => item.id === itemId);
+    if (idx < 0) return false;
+    list.splice(idx, 1);
+    if (list.length === 0) this.steers.delete(runId);
+    return true;
   }
 
   /** Drains and returns all buffered steer prompts for `runId` in FIFO order. */
@@ -46,7 +106,7 @@ export class RunQueueManager {
     const list = this.steers.get(runId);
     if (!list || list.length === 0) return [];
     this.steers.delete(runId);
-    return list;
+    return list.map((item) => item.prompt);
   }
 
   /** Clears any queued follow-up turns waiting on `scopeKey`. */
@@ -80,11 +140,11 @@ export function handleBusyScopeStart(params: {
     throw new Error(`Turn scope "${params.scopeKey}" is busy with active run ${params.activeRunId}.`);
   }
   if (mode === 'steer') {
-    params.runQueue.pushSteer(params.activeRunId, params.prompt);
-    return { status: 'STEERED', runId: params.activeRunId, turnId: params.activeRunId };
+    const { id } = params.runQueue.pushSteerWithId(params.activeRunId, params.prompt);
+    return { status: 'STEERED', runId: params.activeRunId, turnId: params.activeRunId, queueItemId: id };
   }
-  const { position } = params.runQueue.enqueue(params.scopeKey, params.input);
-  return { status: 'QUEUED', turnId: randomUUID(), queuePosition: position };
+  const { id, position } = params.runQueue.enqueue(params.scopeKey, params.input);
+  return { status: 'QUEUED', turnId: randomUUID(), queuePosition: position, queueItemId: id };
 }
 
 /** Drains queued steer prompts for `runId`, appends them as user messages, and emits status events. */

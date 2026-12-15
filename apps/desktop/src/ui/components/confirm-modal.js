@@ -76,7 +76,7 @@ export function promptDeleteNode(ctx, node, onDone) {
 export function promptDeleteImpromptu(ctx, conv, onDone) {
   const label = conv?.title || conv?.id;
   openConfirmModal({
-    title: 'Delete Impromptu Chat',
+    title: 'Delete Quick Chat',
     message: `Permanently delete "${label}" and all its transcript turns?`,
     confirmLabel: 'Delete Permanently',
     danger: true,

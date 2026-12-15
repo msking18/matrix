@@ -26,7 +26,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export class BackgroundTaskManager {
   private storeFilePath = '';
   private readonly tasks = new Map<string, BackgroundTaskRecord>();
-  private readonly children = new Map<string, { proc: ChildProcess; markKilled: () => void }>();
+  private readonly children = new Map<string, { proc: ChildProcess; markKilled: (sync?: boolean) => void }>();
   private readonly listeners = new Set<(tasks: BackgroundTaskRecord[]) => void>();
 
   /** Subscribes to background task list changes. */
@@ -88,8 +88,13 @@ export class BackgroundTaskManager {
       const proc = spawn(spec.file, spec.args, { cwd: rec.cwd, shell: spec.shell, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       if (typeof proc.pid === 'number') rec.pid = proc.pid;
 
-      const terminate = (asKilled: boolean): void => { if (asKilled) killed = true; terminateChildProcess(proc); setTimeout(() => finish(null), 200).unref?.(); };
-      this.children.set(taskId, { proc, markKilled: () => terminate(true) });
+      const terminate = (asKilled: boolean, sync = false): void => {
+        if (asKilled) killed = true;
+        terminateChildProcess(proc, sync);
+        if (sync) finish(null);
+        else setTimeout(() => finish(null), 200).unref?.();
+      };
+      this.children.set(taskId, { proc, markKilled: (sync = false) => terminate(true, sync) });
       const onAbort = (): void => { aborted = true; terminate(true); };
       opts.signal?.addEventListener('abort', onAbort, { once: true });
       const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; terminate(false); }, timeoutMs) : null;
@@ -129,7 +134,15 @@ export class BackgroundTaskManager {
     const proc = spawn(opts.command, { cwd: rec.cwd, shell: true, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     proc.unref?.();
     if (typeof proc.pid === 'number') rec.pid = proc.pid;
-    this.children.set(taskId, { proc, markKilled: () => { killed = true; terminateChildProcess(proc); setTimeout(() => finalize(null), 200).unref?.(); } });
+    this.children.set(taskId, {
+      proc,
+      markKilled: (sync = false) => {
+        killed = true;
+        terminateChildProcess(proc, sync);
+        if (sync) finalize(null);
+        else setTimeout(() => finalize(null), 200).unref?.();
+      },
+    });
 
     proc.stdout?.on('data', (buf: Buffer) => { rec.stdoutTail = scrubTaskText(appendTail(rec.stdoutTail ?? '', buf.toString('utf8'), MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
     proc.stderr?.on('data', (buf: Buffer) => { rec.stderrTail = scrubTaskText(appendTail(rec.stderrTail ?? '', buf.toString('utf8'), MAX_LIVE_TAIL_CHARS), opts.dlpFirewall); });
@@ -199,7 +212,7 @@ export class BackgroundTaskManager {
   }
 
   /** Terminates all currently running background shell tasks. */
-  killAll(): number { let count = 0; for (const a of this.children.values()) { a.markKilled(); count++; } return count; }
+  killAll(sync = false): number { let count = 0; for (const a of this.children.values()) { a.markKilled(sync); count++; } return count; }
 }
 
 /** Terminates running background tasks in `mgr` whose `cwd` is inside `dirPath`. */

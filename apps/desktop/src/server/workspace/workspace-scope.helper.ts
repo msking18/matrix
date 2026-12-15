@@ -54,6 +54,11 @@ function getExternalEntries(folders?: WorkspaceFolderConfig): Array<{ tag: strin
   return out;
 }
 
+/** Lists attached external folder virtual `@ext/<tag>` aliases paired with their resolved OS root paths. */
+export function listExternalFolderEntries(folders?: WorkspaceFolderConfig): Array<{ tag: string; root: string }> {
+  return getExternalEntries(folders);
+}
+
 function findExternalRoot(rawPath: string, folders?: WorkspaceFolderConfig): { root: string; rel: string; tag: string } | null {
   const entries = getExternalEntries(folders);
   if (!entries.length) return null;

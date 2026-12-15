@@ -166,9 +166,7 @@ describe('ControlPlaneServer & Dark-Mode UI E2E', () => {
 
     const created = await ipcOk<{ node: { id: string; title: string } }>(baseUrl, 'conversation:createNode', { title: 'E2E Workbench Conversation', phase: 'DESIGN' });
     assert.ok(created.result.node.id);
-    const gated = await ipcOk<{ status: string }>(baseUrl, 'orchestrator:dispatchTurn', { nodeId: created.result.node.id, prompt: 'Draft auth plan', confidencePct: 80 });
-    assert.equal(gated.result.status, 'CLARIFICATION_REQUIRED');
-    const turn = await ipcOk<{ status: string; checkpointId?: string; transcript: unknown[] }>(baseUrl, 'orchestrator:dispatchTurn', { nodeId: created.result.node.id, prompt: 'Implement auth plan', confidencePct: 98 });
+    const turn = await ipcOk<{ status: string; checkpointId?: string; transcript: unknown[] }>(baseUrl, 'orchestrator:dispatchTurn', { nodeId: created.result.node.id, prompt: 'Implement auth plan' });
     assert.equal(turn.result.status, 'SUCCESS');
     assert.ok(turn.result.checkpointId && turn.result.transcript.length >= 2);
 

@@ -20,7 +20,7 @@
   -webkit-app-region: drag;
   z-index: var(--mx-z-sticky);
 }
-.mx-titlebar button, .mx-titlebar a, .mx-titlebar input, .mx-win-controls { -webkit-app-region: no-drag; }
+.mx-titlebar button, .mx-titlebar a, .mx-titlebar input, .mx-project-tab, .mx-win-controls { -webkit-app-region: no-drag; }
 
 .mx-body {
   display: flex;
@@ -121,6 +121,14 @@
   background: var(--mx-raised);
   border: 1px solid var(--mx-line-subtle);
   font-size: var(--mx-fs-small);
+}
+summary.mx-dock-row { cursor: pointer; list-style: none; }
+summary.mx-dock-row::-webkit-details-marker { display: none; }
+.mx-dock-task { flex: 0 0 auto; }
+.mx-dock-output {
+  margin: var(--mx-s1) 0 0; padding: var(--mx-s2); max-height: 220px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all; font-size: var(--mx-fs-small);
+  background: var(--mx-raised); border: 1px solid var(--mx-line-subtle); border-radius: var(--mx-r-data);
 }
 .mx-dock-row-left { display: flex; align-items: center; gap: var(--mx-s2); min-width: 0; }
 .mx-dock-posture { display: flex; flex-wrap: wrap; gap: var(--mx-s2); }

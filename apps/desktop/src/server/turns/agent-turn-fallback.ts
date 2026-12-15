@@ -9,9 +9,10 @@ import type { CustomizationsScanner } from '../customizations/customizations-sca
 import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import type { McpRegistryService, McpServerCatalogItem } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
-import { resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
+import { listExternalFolderEntries, resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
 import { buildBoundedHistoryWithAnchors } from './prompt-budget.ts';
+import { buildEpochManagedHistory, estimateTokens, type EffectiveContextBudget } from './context-window.helper.ts';
 import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
@@ -36,16 +37,25 @@ const MAX_INJECT_FILE_BYTES = 24 * 1024;
 export interface MessageContextDeps {
   workspaceDir?: string; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; mcpRegistry?: McpToolRegistryLike; toolsEnabled?: boolean;
   includeBuiltinMemory?: boolean;
-  confidenceGate?: { enabled: boolean; thresholdPct: number };
   workspaceSettings?: { disabledRules?: string[]; disabledSkills?: string[]; disabledMcpServers?: string[]; disabledMcpTools?: string[]; folders?: WorkspaceFolderConfig } | null;
   maxHistoryChars?: number;
   maxRulesChars?: number;
   maxFolderContextChars?: number;
   impromptuWorkingDir?: string;
+  scratchDir?: string;
   priorBranchContext?: string | null;
   priorBranchUpdatedAt?: string;
   maxHandoffChars?: number;
+  contextBudget?: EffectiveContextBudget;
   activeTasks?: readonly TurnTaskSummaryItem[];
+  thinkingVerbosity?: 'concise' | 'verbose';
+}
+
+/** Returns the system prompt directive controlling internal reasoning verbosity (`concise` vs `verbose`). */
+export function formatThinkingVerbosityDirective(verbosity?: 'concise' | 'verbose'): string {
+  return verbosity === 'verbose'
+    ? 'Reasoning style (Verbose): Think thoroughly and explicitly through architecture, edge cases, and trade-offs before acting.'
+    : 'Reasoning style (Concise): Keep internal thinking brief, focused, and action-oriented. Do not restate file contents or draft full files inside thoughts—move directly to tool calls and final output.';
 }
 
 function hydrateMentionedFiles(workspaceDir: string | undefined, filePaths: string[] | undefined, folders?: WorkspaceFolderConfig): string {
@@ -118,37 +128,54 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   const skillsCtx = hydrateMentionedSkills(ctx, input.skillNames);
   const mcpCtx = hydrateMentionedMcp(ctx, input.mcpServerIds);
   const mcpInstr = formatActiveMcpInstructions(ctx.mcpRegistry, ctx.workspaceSettings, input.mcpServerIds);
-  const gatePrompt = ctx.confidenceGate?.enabled
-    ? 'Clarify Before Editing: Before invoking any mutating, shell, or sub-agent tool on a request that is genuinely ambiguous or has material architectural trade-offs, DO NOT call mutating tools; reply immediately starting with "CLARIFICATION_REQUIRED:" followed by concise numbered questions/options.'
-    : '';
+  const extEntries = input.mode === 'project' ? listExternalFolderEntries(ctx.workspaceSettings?.folders) : [];
   const projectToolGuide = [
     'Tools: inspect with read_file, list_files, search_files; mutate with edit_file (targeted unique-match patch), multi_edit (atomic multi-hunk patch), write_file (new files or full rewrites), move_file, and delete_file (all capture fail-closed pre-edit snapshots).',
     'Edit best practices: read existing files before modifying; prefer edit_file or multi_edit over write_file for targeted edits, and use move_file/delete_file instead of shell mv/rm.',
     'Shell & background tasks: run_shell executes commands via the Tier-4 AST sandbox; use start_background_command, check_background_task, and kill_background_task for long-running processes.',
     `Capabilities & MCP: list_capabilities inspects tools, skills, and MCP servers; inspect_mcp_tool inspects a pinned MCP tool schema, call_mcp_tool executes an enabled MCP tool, and read_mcp_resource reads an MCP resource URI; load_skill loads a SKILL.md guide; inspect_attachment inspects attached files/images.${includeBuiltinMemory ? ' Use search_memory, get_file_memories, check_dead_ends, save_project_memory, and record_dead_end for persistent architectural memory.' : ''}`,
+    ...(includeBuiltinMemory ? ['Memory freshness: after scaffolding a project, adding dependencies/scripts, changing architecture, or completing a multi-file task, call save_project_memory to update baseline architecture notes (tech-stack, project-structure, build-run) and save a concise Session Log.'] : []),
     'Sub-agents: spawn_subagent delegates bounded child tasks (synchronous by default: returns FINAL status & editedFiles; pass background: true for async; sub-agents automatically send completion confirmations back); manage them with check_subagent, cancel_subagent, and revert_subagent. Never fabricate tool outputs; invoke tools directly.',
+    ...(extEntries.length > 0 ? [`External folders attached (virtual alias -> real OS path; file tools accept either the real OS path or @ext/<tag>/..., while run_shell MUST use the real OS path): ${extEntries.map((e) => `@ext/${e.tag} -> ${e.root}`).join('; ')}.`] : []),
+    ...(ctx.scratchDir ? [`Scratch directory for temporary scripts/artifacts: ${ctx.scratchDir} (use this for one-off temp work so the project tree stays clean).`] : []),
   ].join('\n');
   const impromptuToolList = includeBuiltinMemory
     ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks'
     : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks';
   const sys = [
-    `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}.`,
+    `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and prefer one command per run_shell call)' : ''}.`,
     input.mode === 'project'
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
         : projectToolGuide)
-      : `You are in an isolated Impromptu chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default folder is the Matrix temp folder (${ctx.impromptuWorkingDir || 'Matrix temp folder'}) unless the user specifies an exact folder path (pass targetDir). Also available: ${impromptuToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+      : `You are in an isolated Impromptu chat (Quick Chat, Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default scratch folder is ${ctx.impromptuWorkingDir || 'Matrix temp folder'} unless the user specifies an exact folder path (pass targetDir). Also available: ${impromptuToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
     ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
-    gatePrompt,
+    ctx.toolsEnabled === false ? '' : formatThinkingVerbosityDirective(ctx.thinkingVerbosity),
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
-  const { past, pendingUserHandoff } = buildBoundedHistoryWithAnchors({
-    history,
-    maxHistoryChars: ctx.maxHistoryChars,
-    priorBranchContext: ctx.priorBranchContext,
-    priorBranchUpdatedAt: ctx.priorBranchUpdatedAt,
-    maxHandoffChars: ctx.maxHandoffChars,
-  });
+  let past: ChatMessage[];
+  let pendingUserHandoff = '';
+  if (ctx.contextBudget && ctx.maxHistoryChars === undefined) {
+    const epoch = buildEpochManagedHistory({ history, budget: ctx.contextBudget, systemTokens: estimateTokens(sys) });
+    past = epoch.messages;
+    const rawHandoff = ctx.priorBranchContext?.trim() ?? '';
+    if (rawHandoff) {
+      const cap = ctx.maxHandoffChars ?? 1600;
+      const handoff = rawHandoff.length <= cap ? rawHandoff : `${rawHandoff.slice(0, Math.max(0, cap - 1)).trimEnd()}…`;
+      const handoffBlock = `<prior_branch_context>\n${handoff}\n</prior_branch_context>`;
+      const firstUser = past.findIndex((m) => m.role === 'user');
+      if (firstUser >= 0) past[firstUser] = { ...past[firstUser]!, content: `${handoffBlock}\n\n${past[firstUser]!.content}`, cacheBreakpoint: true };
+      else pendingUserHandoff = handoffBlock;
+    }
+  } else {
+    ({ past, pendingUserHandoff } = buildBoundedHistoryWithAnchors({
+      history,
+      maxHistoryChars: ctx.maxHistoryChars,
+      priorBranchContext: ctx.priorBranchContext,
+      priorBranchUpdatedAt: ctx.priorBranchUpdatedAt,
+      maxHandoffChars: ctx.maxHandoffChars,
+    }));
+  }
   const turnContext = [
     pendingUserHandoff,
     input.skillNames?.length ? `Pinned skills: ${input.skillNames.join(', ')}` : '',

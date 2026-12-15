@@ -4,7 +4,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { ScannedRuleItem } from './customizations-scanner.ts';
 
 /** Configuration overrides for {@link RulesManagerService}. */
@@ -117,8 +117,8 @@ export class RulesManagerService {
       { root: this.rulesGlobalDir, scope: 'USER_GLOBAL', editable: true, prefixRules: true },
       { root: pluginsDir, scope: 'PLUGIN', editable: false, prefixRules: false },
     ];
-    const exactFiles: Array<{ file: string; scope: string }> = [
-      { file: join(this.homeDir, '.gemini', 'GEMINI.md'), scope: 'USER_GLOBAL' },
+    const exactFiles: Array<{ file: string; scope: string; editable?: boolean }> = [
+      { file: join(dirname(this.rulesGlobalDir), 'MATRIX.md'), scope: 'USER_GLOBAL', editable: true },
       ...(this.workspaceDir ? [
         { file: join(this.workspaceDir, 'AGENTS.md'), scope: 'WORKSPACE' },
         { file: join(this.workspaceDir, 'PROJECT_TRACKER.md'), scope: 'WORKSPACE' },
@@ -139,6 +139,6 @@ export class RulesManagerService {
         : relative(pluginsDir, resolved).replace(/\\/g, '/').replace(/^([^/]+)\/rules\//, '$1/');
       return { scope: dirMatch.scope, sourceName, ...(slug ? { slug } : {}), path: resolved, content, editable: dirMatch.editable };
     }
-    return { scope: fileMatch!.scope, sourceName: fileName, path: resolved, content, editable: false };
+    return { scope: fileMatch!.scope, sourceName: fileName, path: resolved, content, editable: Boolean(fileMatch!.editable) };
   }
 }

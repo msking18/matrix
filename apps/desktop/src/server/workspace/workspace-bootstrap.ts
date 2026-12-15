@@ -20,6 +20,7 @@ import { FsDialogService } from './fs-dialog-service.ts';
 import { WorkspaceRuntime } from './workspace-runtime.ts';
 import { WorkspaceRuntimePool } from './workspace-runtime-pool.ts';
 import { ChatWorktreeService } from './chat-worktree-service.ts';
+import { cleanupRegisteredProjectCheckpoints } from './checkpoint-cleanup.helper.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
@@ -163,12 +164,24 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     });
 
     const provenance = createProvenanceHandlers(resolveRuntime);
+    let closed = false;
+    let bootCleanupTimer: ReturnType<typeof setImmediate> | null = null;
+    if (globalRegistry.settings.getGlobalSettings().checkpointCleanupMode === 'auto') {
+      bootCleanupTimer = setImmediate(() => {
+        if (closed) return;
+        try {
+          cleanupRegisteredProjectCheckpoints(globalRegistry, { workspaceDirs: initialDir ? [initialDir] : [] });
+        } catch { /* best-effort boot checkpoint cleanup */ }
+      });
+    }
     return {
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
       globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, cronScheduler, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
+        closed = true;
+        if (bootCleanupTimer) clearImmediate(bootCleanupTimer);
         cronScheduler.stop();
         pluginHookEngine.dispose();
         void pluginHost.stopAll();

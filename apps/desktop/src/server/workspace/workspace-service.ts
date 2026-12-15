@@ -12,6 +12,7 @@ import {
 import { detectDirectoryStack, fuzzySearchWorkspaceFiles, scanWorkspaceFiles } from './workspace-fs-helpers.ts';
 import { fuzzySearchWorkspaceFolders, scanWorkspaceFolders } from './folder-search.helper.ts';
 import type { WorkspaceSettings } from './workspace-settings-store.ts';
+import { ensureMatrixGitExcluded } from './workspace-scratch.helper.ts';
 
 export type { AgentRoleRouting, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
 export { detectDirectoryStack };
@@ -144,6 +145,7 @@ export class WorkspaceService {
     const resolved = resolve(nextDir);
     if (!existsSync(resolved) || !statSync(resolved).isDirectory()) throw new Error(`Workspace directory does not exist: ${resolved}`);
     this.activeWorkspaceDir = resolved;
+    ensureMatrixGitExcluded(resolved);
     this.contextCache = null;
     this.recentWorkspaces = dedupePaths([resolved, ...this.recentWorkspaces]);
     this.saveState();

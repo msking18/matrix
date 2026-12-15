@@ -119,7 +119,6 @@ export function renderSkillsAndRulesTab(host, catalog, ctx, reload, onRescan) {
 
   const pillsRow = h('div', { className: 'mx-tool-meta' },
     [
-      [`Confidence Gate (${s.confidenceThresholdPct ?? 95}%)`, s.confidenceGateEnabled ?? true],
       ['3-Strike Anti-Loop', s.threeStrikeEnabled ?? true],
       ['Plan Rigidity', s.planRigidityEnabled ?? true],
     ].map(([label, active]) => h('span', { className: 'mx-tag', dataset: { tone: active ? 'ok' : 'danger' } }, `${label}: ${active ? 'ON' : 'OFF'}`)),

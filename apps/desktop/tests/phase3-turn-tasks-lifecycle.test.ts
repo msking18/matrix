@@ -154,17 +154,15 @@ describe('Phase 3 Task 3: Live Turn Lifecycle & <turn_context> Task Sync', () =>
     } finally { rt.close(); gReg.close(); safeRm(dir); }
   });
 
-  it('4. reconciles dangling in_progress tasks on pre-turn confidence gate skip and honors explicit workspaceId', async () => {
+  it('4. reconciles dangling in_progress tasks on turn end and honors explicit workspaceId', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'p3-t3-gate-'));
     const { gReg, rt, node, wsId, scopeKey } = setupProjectEnv(dir);
     try {
       const bus = new DaemonEventBus();
       const busEvents: MatrixEvent[] = [];
       bus.subscribe(['task.updated'], (e) => busEvents.push(e));
-      const runner = new AgentTurnRunner({ globalRegistry: gReg, eventBus: bus, getActiveWorkspace: () => toWorkspaceRunnerView(rt, gReg, wsId) });
-      rt.tasksRepo.setTasks({ projectId: rt.projectId, nodeId: node.id, tasks: [{ id: 'g1', title: 'Gate pending task', status: 'in_progress' }] });
-      const res = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: node.id, prompt: 'Low conf', confidencePct: 40 });
-      assert.equal(res.status, 'CLARIFICATION_REQUIRED');
+      rt.tasksRepo.setTasks({ projectId: rt.projectId, nodeId: node.id, tasks: [{ id: 'g1', title: 'Pending task', status: 'in_progress' }] });
+      reconcileTurnTasksOnEnd({ mode: 'project', ws: { tasksRepo: rt.tasksRepo }, workspaceId: wsId, projectId: rt.projectId, nodeId: node.id, scopeKey, eventBus: bus });
       assert.equal(rt.tasksRepo.listTasks({ projectId: rt.projectId, nodeId: node.id })[0]!.status, 'pending');
       assert.ok(busEvents.some((e) => e.topic === 'task.updated' && e.workspaceId === wsId && e.payload.scopeKey === scopeKey));
 

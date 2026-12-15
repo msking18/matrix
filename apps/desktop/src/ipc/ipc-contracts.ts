@@ -116,6 +116,7 @@ export interface FinOpsKeyCardView {
   monthlyTokens: number;
   dailyInputTokens?: number; dailyOutputTokens?: number; monthlyInputTokens?: number; monthlyOutputTokens?: number;
   dailyInputCostUsd?: number; dailyOutputCostUsd?: number; monthlyInputCostUsd?: number; monthlyOutputCostUsd?: number;
+  isHistoricalOnly?: boolean;
 }
 
 /** Aggregated FinOps, Token/Cost Ledger, and Code Survival ROI dashboard payload. */

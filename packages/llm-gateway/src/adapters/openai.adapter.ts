@@ -63,6 +63,9 @@ export function buildChatPayload(request: LLMChatRequest): Record<string, unknow
   if (request.parallelToolCalls !== undefined) payload.parallel_tool_calls = request.parallelToolCalls;
   if (request.temperature !== undefined) payload.temperature = request.temperature;
   if (request.cacheKey) payload.prompt_cache_key = request.cacheKey;
+  if (request.cacheTtl === 'extended' && /^(?:gpt-4\.1|gpt-5(?:\.[0-4])?(?:-|$))/i.test(request.modelId)) {
+    payload.prompt_cache_retention = '24h';
+  }
   applyOpenAIThinking(payload, request);
   if (request.maxOutputTokens !== undefined) payload.max_completion_tokens = request.maxOutputTokens;
   return payload;
@@ -100,7 +103,13 @@ export class OpenAIAdapter implements LLMProviderAdapter {
         provider: this.provider,
         modelId: raw.id,
         displayName: raw.id,
-        contextWindow: /^(o1|o3|o4|gpt-4\.1|gpt-5)/i.test(raw.id) ? 200000 : 128000,
+        contextWindow: /^gpt-4\.1/i.test(raw.id)
+          ? 1047576
+          : /^gpt-5/i.test(raw.id)
+            ? 400000
+            : /^(o1|o3|o4)/i.test(raw.id)
+              ? 200000
+              : 128000,
         supportsTools: true,
         supportsThinking: /^(o1|o3|o4|gpt-5)/i.test(raw.id),
         supportsCaching: true,

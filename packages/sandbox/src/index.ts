@@ -24,6 +24,20 @@ export {
 } from './workspace-checkpointer.ts';
 export type { CheckpointSummary, RollbackSummary } from './workspace-checkpointer.ts';
 
+export {
+  collectReferencedBlobHashes,
+  deleteCheckpointDir,
+  getCasBlobPath,
+  isSafeCheckpointId,
+  isValidSha256,
+  OBJECTS_DIR_NAME,
+  pruneWorkspaceCheckpoints,
+  readCasBlob,
+  sweepUnreferencedObjects,
+  writeCasBlob,
+} from './checkpoint-cas.helper.ts';
+export type { WorkspaceCheckpointPruneResult } from './checkpoint-cas.helper.ts';
+
 export { SandboxExecutor } from './sandbox-executor.ts';
 export type { SandboxExecutionParams, SandboxExecutionPlan } from './sandbox-executor.ts';
 
