@@ -1,0 +1,7 @@
+{
+  "id": "06-query-string-codec",
+  "title": "Fix Query String Parser & Stringifier (+, Arrays, Brackets)",
+  "category": "parsing",
+  "difficulty": "easy",
+  "prompt": "Fix `parseQuery` and `stringifyQuery` in `src/qs.ts`: strip leading `?`, decode `+` as space, collapse repeated keys (`tag=a&tag=b`) into string arrays, support single-level bracket objects (`filter[status]=open`), and properly URI-encode values in `stringifyQuery` (omitting `undefined`/`null` values)."
+}

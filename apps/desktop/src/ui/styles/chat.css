@@ -146,3 +146,4 @@
 }
 .read-line { display: block; padding: 0 4px; border-left: 2px solid color-mix(in srgb, var(--mx-focus) 55%, transparent); white-space: pre-wrap; word-break: break-word; }
 .read-omitted { display: block; padding: 2px 6px; color: var(--mx-ink-3); font-style: italic; background: color-mix(in srgb, var(--mx-raised) 70%, transparent); }
+.harness-turn-time { color: var(--mx-ink-3); white-space: nowrap; }

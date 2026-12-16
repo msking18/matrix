@@ -1,0 +1,7 @@
+{
+  "id": "05-async-task-queue",
+  "title": "Fix Bounded Concurrency, Retries & AbortSignal in AsyncQueue",
+  "category": "concurrency",
+  "difficulty": "medium",
+  "prompt": "Fix `AsyncQueue` in `src/queue.ts` so it enforces `maxConcurrency` strictly, executes queued tasks in FIFO order, retries failed tasks up to `retries` times, and rejects immediately with an AbortError if `signal` is already aborted or aborts while waiting in the queue."
+}

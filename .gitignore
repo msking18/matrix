@@ -14,3 +14,4 @@ coverage/
 .impeccable/
 logs/
 docs/
+benchmarks/local-eval/results/

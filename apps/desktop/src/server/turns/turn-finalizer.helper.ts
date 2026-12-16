@@ -16,6 +16,7 @@ import { isRetryableGatewayError } from '../../../../../packages/llm-gateway/src
 import { ensureStepSeparator, parseReceiptFromToolOutput, runForcedSubAgentSynthesis, runMaxStepsWrapUp } from './turn-runner-helpers.ts';
 import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './turn-usage-recorder.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunnerDeps, RunEventListener } from './agent-turn-runner.ts';
+import { wrapUntrustedToolContent } from './external-content-guard.helper.ts';
 
 export interface RunChannel { controller: AbortController; replay: TurnStreamEvent[]; subscribers: Set<RunEventListener>; done: boolean; donePromise: Promise<void>; resolveDone: () => void; cleanupTimer?: ReturnType<typeof setTimeout>; ws?: ActiveWorkspaceRunnerView | null; }
 export interface TargetBinding { scopeKey: string; workspaceId?: string; turnStore: TurnStore; ws: ActiveWorkspaceRunnerView | null; node?: ConversationNodeRecord; conversationId?: string; title: string; role: AgentRole; provider: ProviderId; modelId: string; isTemporary: boolean; }
@@ -88,7 +89,7 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
   const canParallelRead = p.toolCtx.mode === 'project' && liveWs?.permissions?.fileRead === 'allow';
   let sawSubagent = false;
 
-  const recordOutcome = (call: NormalizedToolCall, outcome: { res?: { output: string; diffText?: string; editedFile?: string }; err?: unknown }): void => {
+  const recordOutcome = (call: NormalizedToolCall, outcome: { res?: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }; err?: unknown }): void => {
     if (outcome.err !== undefined) {
       if (isAbortErr(outcome.err, p.sig)) throw outcome.err;
       const msg = p.dlp.scrub(outcome.err instanceof Error ? outcome.err.message : String(outcome.err)).sanitizedText;
@@ -99,7 +100,9 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
     const res = outcome.res!;
     if (res.diffText) p.emit('tool_diff', { callId: call.id, toolName: call.name, filePath: res.editedFile ?? '', diffText: res.diffText }, call.name);
     p.emit('tool_result', { callId: call.id, toolName: call.name, ok: isToolOk(call.name, res.output), output: res.output, ...(res.editedFile ? { editedFile: res.editedFile } : {}) }, call.name);
-    p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: res.output });
+    let wireContent = wrapUntrustedToolContent(call.name, res.output);
+    if (res.harnessReminder) wireContent = `${wireContent}\n\n${res.harnessReminder}`;
+    p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: wireContent });
     if (call.name === 'spawn_subagent' || call.name === 'check_subagent') {
       sawSubagent = true;
       const rc = parseReceiptFromToolOutput(res.output, p.target.node?.id ?? 'root', stepBatchId ?? 'fg');

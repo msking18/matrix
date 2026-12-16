@@ -59,6 +59,9 @@ export function buildGeminiPayload(request: LLMChatRequest): Record<string, unkn
     geminiTools.push({ googleSearch: {} });
   }
   if (geminiTools.length > 0) payload.tools = geminiTools;
+  if (request.tools?.length && request.nativeWebSearch) {
+    payload.toolConfig = { includeServerSideToolInvocations: true };
+  }
   const genConfig: Record<string, unknown> = {};
   if (request.temperature !== undefined) genConfig.temperature = request.temperature;
   if (request.maxOutputTokens !== undefined) genConfig.maxOutputTokens = request.maxOutputTokens;

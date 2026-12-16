@@ -12,6 +12,7 @@ import { renderChatAttachmentStrip } from './harness-composer-chips.js';
 import { renderInlineMentionText } from './harness-composer-mentions.js';
 import { buildSubAgentAckCard, isHandoffLinkedContent, isRedundantSubAgentSystemMsg, isSubAgentAckContent } from './harness-suback-card.js';
 import { extractFileArgPath } from './harness-inspector-files.js';
+import { createTurnTimeEl, updateTurnTimeEl } from './turn-timestamp.helper.js';
 
 export { renderSafeMarkdown };
 
@@ -55,11 +56,12 @@ function createAssistantTurn(opts, trailOpts) {
     : (opts.modelId || opts.provider || '-');
   const modelEl = h('span', { className: 'mx-inline-actions' }, mxProviderChip({ provider: opts.provider, modelId: opts.modelId }, { modelLabel }));
   const statsEl = h('span', { className: 'mx-meta-line mx-tabular' }, fmtStats(opts.costUsd, opts.tokens, opts));
+  const timeEl = createTurnTimeEl(opts.completedAt || opts.createdAt);
 
   let textBuf = '';
   const meta = h('div', { className: 'harness-turn-meta' },
     h('div', { className: 'mx-tool-meta' }, h('span', { className: 'mx-tag' }, 'ASSISTANT'), modelEl, statusHost, ckptEl),
-    h('div', { className: 'mx-tool-actions' }, statsEl, mkCopyBtn(() => textBuf, 'Copy response')),
+    h('div', { className: 'mx-tool-actions' }, timeEl, statsEl, mkCopyBtn(() => textBuf, 'Copy response')),
   );
 
   const thoughtCount = h('span', { className: 'mx-meta-line' }, 'Reasoning');
@@ -149,6 +151,7 @@ function createAssistantTurn(opts, trailOpts) {
       modelEl.replaceChildren(mxProviderChip({ provider: opts.provider, modelId: fin.resolvedModelId }, { modelLabel: `${opts.modelId || '-'} → ${fin.resolvedModelId}` }), ...roleTags);
     }
     if (fin.costUsd !== undefined || fin.totalTokens !== undefined) statsEl.textContent = fmtStats(fin.costUsd, fin.totalTokens, fin);
+    updateTurnTimeEl(timeEl, fin.completedAt || opts.completedAt || opts.createdAt || new Date().toISOString());
     if (fin.reasoningText && thoughtChars === 0 && !pacer.hasPending()) appendThought(fin.reasoningText, true);
     if (!pacer.hasPending()) {
       if (thoughtChars === 0) thoughtAcc.hidden = true;
@@ -202,7 +205,7 @@ function createAssistantTurn(opts, trailOpts) {
       applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts);
     } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') {
       if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser_idle' });
-      finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, error: p.error, errorDetail: p.errorDetail });
+      finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, completedAt: evt?.createdAt || p.completedAt, error: p.error, errorDetail: p.errorDetail });
     }
     return done;
   };
@@ -245,7 +248,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
     const turn = h('article', { className: 'harness-turn is-user', dataset: { turnId: e.id || '' } },
       h('div', { className: 'harness-turn-meta' },
         h('div', { className: 'mx-tool-meta' }, h('span', { className: 'mx-tag' }, 'USER'), h('span', { className: 'mx-meta-line' }, `${e.provider || '-'} / ${e.modelId || '-'}`)),
-        h('div', { className: 'mx-tool-actions' }, mkCopyBtn(() => e.content || '', 'Copy prompt'), revBtn),
+        h('div', { className: 'mx-tool-actions' }, createTurnTimeEl(e.createdAt), mkCopyBtn(() => e.content || '', 'Copy prompt'), revBtn),
       ),
       h('div', { className: 'harness-user-body' }, renderInlineMentionText(e.content || '')),
       renderChatAttachmentStrip(e, opts.workspaceId),
@@ -344,7 +347,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
         const isSseLive = Boolean(activeRunId) && i === entries.length - 1 && e.status === 'STREAMING';
         const isExternalLive = Boolean(renderOpts?.isExternalActive) && i === entries.length - 1 && e.status === 'STREAMING';
         const st = e.status === 'STREAMING' && !isSseLive && !isExternalLive ? 'INTERRUPTED' : (e.status || 'COMPLETED');
-        const block = createAssistantTurn({ turnId: e.turnId || e.id, provider: e.provider, modelId: e.modelId, resolvedModelId: e.resolvedModelId, status: st, costUsd: e.costUsd, tokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, checkpointId: e.checkpointId, openThought: isSseLive || isExternalLive }, { ...opts, onStreamFrame: () => scrollBottom(false) });
+        const block = createAssistantTurn({ turnId: e.turnId || e.id, provider: e.provider, modelId: e.modelId, resolvedModelId: e.resolvedModelId, status: st, costUsd: e.costUsd, tokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, checkpointId: e.checkpointId, createdAt: e.createdAt, completedAt: e.completedAt, openThought: isSseLive || isExternalLive }, { ...opts, onStreamFrame: () => scrollBottom(false) });
         if (isSseLive) streamingBlock = { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };
         else {
           if (e.reasoningText) block.appendThought(e.reasoningText, true);
@@ -353,7 +356,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
           const rawErr = st === 'FAILED' && !hasErrEvt && e.content && /HTTP \d{3}:|RESOURCE_EXHAUSTED|\{\s*"error"/i.test(e.content) ? e.content : undefined;
           if (e.content && !rawErr) block.setMarkdown(e.content);
           if (!isExternalLive) {
-            block.finalize({ status: st, content: rawErr ? '' : (e.content || (e.status === 'STREAMING' ? 'Turn interrupted before completion (no active stream).' : '')), costUsd: e.costUsd, totalTokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, resolvedModelId: e.resolvedModelId, checkpointId: e.checkpointId, error: rawErr });
+            block.finalize({ status: st, content: rawErr ? '' : (e.content || (e.status === 'STREAMING' ? 'Turn interrupted before completion (no active stream).' : '')), costUsd: e.costUsd, totalTokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, resolvedModelId: e.resolvedModelId, checkpointId: e.checkpointId, completedAt: e.completedAt, error: rawErr });
           }
         }
         host.append(block.turn);
@@ -367,7 +370,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
   const beginStreamingTurn = (turnId, provider, modelId) => {
     clearEmpty();
     const autoFollow = opts.shouldAutoScroll ? opts.shouldAutoScroll() : true;
-    const block = createAssistantTurn({ turnId, provider, modelId, status: 'STREAMING', costUsd: 0, tokens: 0, openThought: true }, { ...opts, onStreamFrame: () => scrollBottom(false) });
+    const block = createAssistantTurn({ turnId, provider, modelId, status: 'STREAMING', costUsd: 0, tokens: 0, createdAt: new Date().toISOString(), openThought: true }, { ...opts, onStreamFrame: () => scrollBottom(false) });
     trailEl.append(block.turn);
     scrollBottom(autoFollow);
     return { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };

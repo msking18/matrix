@@ -88,7 +88,7 @@ export async function runMatrixAgentHeadless(parsed: ParsedCliArgs, io: AgentRun
   const allowedSet = new Set(parsed.allowedTools.map((t) => t.trim()).filter(Boolean));
   const runtime = createHeadlessMatrixRuntime({
     workspaceDir: parsed.cwd, globalDir: parsed.globalDir, impromptu: parsed.impromptu,
-    permissionMode, allowedTools: parsed.allowedTools, maxSteps: parsed.maxSteps,
+    permissionMode, allowedTools: parsed.allowedTools, maxSteps: parsed.maxSteps, disableNativeWebSearch: parsed.noWebSearch,
     fetchFn: io.fetchFn, ollamaBaseUrl: io.ollamaBaseUrl,
   });
 

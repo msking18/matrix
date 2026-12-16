@@ -1,0 +1,7 @@
+{
+  "id": "02-csv-rfc4180-parser",
+  "title": "Fix RFC 4180 CSV Parser for Quoted Fields & Escapes",
+  "category": "parsing",
+  "difficulty": "easy",
+  "prompt": "Fix `parseCsv` in `src/csv.ts` to properly handle RFC 4180 CSV: quoted fields containing commas or newlines (`\\n` / `\\r\\n`), escaped double-quotes (`\"\"` -> `\"`), CRLF line endings, trailing empty fields (`a,b,`), and empty input."
+}

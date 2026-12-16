@@ -1,0 +1,7 @@
+{
+  "id": "09-state-machine-guards",
+  "title": "Fix Finite State Machine Guards & Lifecycle Hooks",
+  "category": "state-management",
+  "difficulty": "easy",
+  "prompt": "Fix `StateMachine` in `src/fsm.ts`: `transition(event, ctx)` must check `guard(ctx)` before mutating state (returning `{ changed: false, state }` without calling `onExit`/`onEnter` when guard returns `false`), run `onExit` before `onEnter` when transitioning, and throw an Error on an unknown event or invalid transition."
+}

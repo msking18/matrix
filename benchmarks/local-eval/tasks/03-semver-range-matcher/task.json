@@ -1,0 +1,7 @@
+{
+  "id": "03-semver-range-matcher",
+  "title": "Fix SemVer Comparison & Range Matching (^, ~, ||)",
+  "category": "parsing",
+  "difficulty": "medium",
+  "prompt": "Fix `parseSemver`, `compareSemver`, and `satisfies` in `src/semver.ts`. `satisfies(version, range)` must support exact matches, `>=`, `<=`, `>`, `<`, `=`, caret `^` (including `0.x.y` and `0.0.x` semantics), tilde `~`, space-separated AND comparators, and `||` OR groups."
+}

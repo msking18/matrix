@@ -1,0 +1,7 @@
+{
+  "id": "01-lru-cache-ttl",
+  "title": "Fix LRU Eviction Order & Lazy TTL Expiration",
+  "category": "data-structures",
+  "difficulty": "easy",
+  "prompt": "Fix the bugs in `src/lru.ts`: `get()` does not refresh recency order, `set()` on an existing key does not move it to MRU, and expired TTL entries are still returned or counted toward capacity. Keep the exported `LruCache` API compatible and ensure all edge cases pass."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "10-markdown-toc-slugger",
+  "title": "Fix Markdown TOC Extractor (Fenced Code, Inline Formatting, Slug Dedup)",
+  "category": "text-processing",
+  "difficulty": "easy",
+  "prompt": "Fix `extractToc(markdown: string): TocEntry[]` in `src/toc.ts`: ignore `#` lines inside fenced code blocks (`` ``` `` or `~~~`), strip inline Markdown formatting (`` `code` ``, `**bold**`, `*italic*`, `[label](url)`) from heading `text`, and deduplicate GitHub-style lowercase kebab `slug` values (`intro`, `intro-1`, `intro-2`)."
+}

@@ -1,0 +1,7 @@
+{
+  "id": "08-diff-patch-applier",
+  "title": "Fix Multi-Hunk Unified Diff Patch Applier",
+  "category": "text-processing",
+  "difficulty": "medium",
+  "prompt": "Fix `applyUnifiedPatch(source: string, patch: string): string` in `src/patch.ts`. It must parse `@@ -oldStart,oldCount +newStart,newCount @@` hunks, apply multiple hunks sequentially while accounting for cumulative line-count shifts, handle pure insertions/deletions, and throw an Error if a context or `-` line does not match `source`."
+}

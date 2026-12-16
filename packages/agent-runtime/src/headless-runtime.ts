@@ -28,6 +28,7 @@ export interface HeadlessRuntimeOptions {
   permissionMode?: 'read-only' | 'supervised' | 'autonomous';
   allowedTools?: string[];
   maxSteps?: number;
+  disableNativeWebSearch?: boolean;
   fetchFn?: FetchLike;
   ollamaBaseUrl?: string;
 }
@@ -76,9 +77,18 @@ function applyPermissionOverride(
   return { ...base, preset: permissionMode, permissions: { ...WORKSPACE_PERMISSION_PRESETS[permissionMode] } };
 }
 
-function applyMaxStepsOverride<T extends { maxAgentSteps?: number }>(base: T, maxSteps?: number): T {
-  if (typeof maxSteps !== 'number' || !Number.isFinite(maxSteps) || maxSteps <= 0) return base;
-  return { ...base, maxAgentSteps: Math.max(1, Math.min(100, Math.floor(maxSteps))) };
+function applyRuntimeSettingsOverrides<T extends { maxAgentSteps?: number; nativeWebSearchEnabled?: boolean }>(
+  base: T,
+  opts: Pick<HeadlessRuntimeOptions, 'maxSteps' | 'disableNativeWebSearch'>,
+): T {
+  let out = base;
+  if (typeof opts.maxSteps === 'number' && Number.isFinite(opts.maxSteps) && opts.maxSteps > 0) {
+    out = { ...out, maxAgentSteps: Math.max(1, Math.min(100, Math.floor(opts.maxSteps))) };
+  }
+  if (opts.disableNativeWebSearch) {
+    out = { ...out, nativeWebSearchEnabled: false };
+  }
+  return out;
 }
 
 /**
@@ -120,6 +130,7 @@ export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): 
           dagRepo: workspaceRuntime.dagRepo,
           dagLifecycle: workspaceRuntime.dagLifecycle,
           turnsRepo: workspaceRuntime.turnsRepo,
+          tasksRepo: workspaceRuntime.tasksRepo,
           usageRepo: workspaceRuntime.usageRepo,
           provRepo: workspaceRuntime.provRepo,
           keysRepo: workspaceRuntime.keysRepo,
@@ -132,7 +143,7 @@ export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): 
           subagentManager: workspaceRuntime.subagentManager,
           backgroundTaskManager: workspaceRuntime.backgroundTaskManager,
           getWorkspaceSettings: () => applyPermissionOverride(workspaceRuntime!.workspaceSettingsStore.getSettings(), opts.permissionMode),
-          getSettings: () => applyMaxStepsOverride(workspaceRuntime!.workspaceService.getSettings(), opts.maxSteps),
+          getSettings: () => applyRuntimeSettingsOverrides(workspaceRuntime!.workspaceService.getSettings(), opts),
           isTemporaryNode: (id: string) => workspaceRuntime!.projectGraph.isTemporaryNode(id),
         }
       : null;

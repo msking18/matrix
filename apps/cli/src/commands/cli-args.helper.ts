@@ -18,7 +18,7 @@ export interface ParsedCliArgs {
   files: string[]; dirs: string[];
   continueLatest: boolean; resumeNodeId?: string; forkNodeId?: string; impromptu: boolean;
   permissionMode?: CliPermissionMode; allowedTools: string[]; yes: boolean;
-  maxSteps?: number; maxBudgetUsd?: number; noConfidenceGate: boolean; showThinking: boolean;
+  maxSteps?: number; maxBudgetUsd?: number; noConfidenceGate: boolean; noWebSearch: boolean; showThinking: boolean;
   json: boolean; stdin: boolean; readOnly: boolean; forkable: boolean;
   source?: string; port?: number; shell?: string; trust: boolean;
 }
@@ -40,7 +40,7 @@ export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): Parsed
   const out: ParsedCliArgs = {
     positionals: [], help: false, explicitDb: false, cwd: resolve(defaultCwd),
     outputFormat: 'text', files: [], dirs: [], continueLatest: false, impromptu: false,
-    allowedTools: [], yes: false, noConfidenceGate: false, showThinking: false,
+    allowedTools: [], yes: false, noConfidenceGate: false, noWebSearch: false, showThinking: false,
     json: false, stdin: false, readOnly: false, forkable: false, trust: false,
   };
   let stopFlags = false;
@@ -78,6 +78,7 @@ export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): Parsed
       case '-y': case '--yes': out.yes = true; break;
       case '--impromptu': out.impromptu = true; break;
       case '--no-confidence-gate': out.noConfidenceGate = true; break;
+      case '--no-web-search': out.noWebSearch = true; break;
       case '--show-thinking': out.showThinking = true; break;
       case '--json': out.json = true; break;
       case '--stdin': out.stdin = true; break;

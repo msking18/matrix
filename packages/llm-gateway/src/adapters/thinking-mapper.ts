@@ -99,6 +99,10 @@ export function applyGeminiThinking(
   const level = request.thinkingLevel;
   const budget = resolveThinkingBudget(level, request.thinkingBudgetTokens);
   if (level === 'off' || budget === 0) {
+    if (/gemini-[34]/i.test(modelId)) {
+      genConfig.thinkingConfig = { thinkingLevel: 'low', includeThoughts: false };
+      return;
+    }
     const offBudget = /gemini-2\.5-pro/i.test(modelId) ? 128 : 0;
     genConfig.thinkingConfig = { thinkingBudget: offBudget, includeThoughts: false };
     return;

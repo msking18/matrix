@@ -19,7 +19,7 @@ import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts
 import { mapToolToCapability, type ToolCapability } from './tool-approval-broker.ts';
 import { execImpromptuShellCommand } from './impromptu-workspace.helper.ts';
 import type { BackgroundTaskManager } from './background-task-manager.ts';
-import { ensureShellCheckpoint, rollbackFileSnapshots, runDeleteFile, runInspectAttachment, runMoveFile, runMultiEdit, runScopedWriteOrEdit, type FileSnapshotEntry } from './tool-snapshot.helper.ts';
+import { ensureShellCheckpoint, normImpromptuRel, rollbackFileSnapshots, runDeleteFile, runInspectAttachment, runMoveFile, runMultiEdit, runScopedWriteOrEdit, type FileSnapshotEntry } from './tool-snapshot.helper.ts';
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
@@ -35,6 +35,9 @@ import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-pr
 import type { FileLeaseGuard } from './file-lease-guard.ts';
 import { claimToolFileLeases, detectShellLeaseCollisions } from './file-lease-wiring.helper.ts';
 import { authorizeToolWithMcpPolicy, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
+import { resolveScopedReadPath, resolveScopedWritePath } from '../workspace/workspace-scope.helper.ts';
+import { FileFreshnessGuard } from './file-freshness-guard.helper.ts';
+import { formatSystemReminder } from './step-reminders.helper.ts';
 
 export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
 
@@ -58,7 +61,7 @@ const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecC
 export interface ToolExecContext {
   mode: 'project' | 'impromptu'; workspaceDir?: string; memoryWorkspaceDir?: string; scratchDir?: string; workspaceId?: string; projectId?: string; nodeId?: string; conversationId?: string; runId?: string;
   turnId?: string; checkpointId?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null;
-  fileLeaseGuard?: FileLeaseGuard; isSharedTree?: boolean;
+  fileLeaseGuard?: FileLeaseGuard; fileFreshnessGuard?: FileFreshnessGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
   dagRepo?: DagRepository; turnsRepo?: TurnsRepository; tasksRepo?: WorkspaceTasksRepository; impromptuTasks?: ImpromptuTasksStore; eventBus?: DaemonEventBus;
@@ -87,10 +90,10 @@ const IMPROMPTU_PROJECT_ONLY = new Set([
 const DEFAULT_DLP = new DlpSecretFirewall();
 
 /** Executes a single mode-scoped agent tool call with containment, permissions, snapshots, and DLP scrubbing. */
-export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string }> {
+export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string; harnessReminder?: string }> {
   if (call.parseError) throw new Error(call.parseError);
   const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;
-  const scrub = (res: { output: string; diffText?: string; editedFile?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}) });
+  const scrub = (res: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}), ...(res.harnessReminder !== undefined ? { harnessReminder: res.harnessReminder } : {}) });
   if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
   if (ctx.mode === 'impromptu' && IMPROMPTU_PROJECT_ONLY.has(call.name)) throw new Error(`Tool "${call.name}" denied in Impromptu mode (requires a project workspace).`);
 
@@ -159,13 +162,52 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   }
   if (!wsDir) throw new Error(`Workspace directory required for tool "${call.name}".`);
   const fsParams = { mode: ctx.mode, wsDir, checkpointId: ctx.checkpointId, args, folders, provRepo: ctx.provRepo, projectId: ctx.projectId, nodeId: ctx.nodeId, turnId: ctx.turnId, provider: ctx.provider, modelId: ctx.modelId, apiKeyId: ctx.apiKeyId, memoryNodeIds: ctx.memoryNodeIds };
-  if (call.name === 'read_file') return scrub(runReadFile(fsParams));
+  if (call.name === 'read_file') {
+    const out = runReadFile(fsParams);
+    if (ctx.fileFreshnessGuard) {
+      try {
+        const rawRead = String(args.filePath ?? args.path ?? '');
+        ctx.fileFreshnessGuard.recordRead(resolveScopedReadPath(wsDir, ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, rawRead, false) : rawRead, folders).abs);
+      } catch { /* ignore */ }
+    }
+    return scrub(out);
+  }
   if (call.name === 'list_files') return scrub(runListFiles(fsParams));
   if (call.name === 'search_files') return scrub(runSearchFiles(fsParams));
-  if (call.name === 'write_file' || call.name === 'edit_file') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? args.path ?? '')], ctx, () => runScopedWriteOrEdit({ toolName: call.name, ...fsParams })));
-  if (call.name === 'multi_edit') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? '')], ctx, () => runMultiEdit(fsParams)));
-  if (call.name === 'move_file') return scrub(await runLockedFileOp(wsDir, [String(args.sourcePath ?? ''), String(args.destinationPath ?? '')], ctx, () => runMoveFile(fsParams)));
-  if (call.name === 'delete_file') return scrub(await runLockedFileOp(wsDir, [String(args.filePath ?? '')], ctx, () => runDeleteFile(fsParams)));
+  if (call.name === 'write_file' || call.name === 'edit_file' || call.name === 'multi_edit') {
+    const rawArg = String(args.filePath ?? args.path ?? '').trim();
+    const rawPath = ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, rawArg, false) : rawArg;
+    let guardWarn = false, targetAbs = '', targetRel = rawPath;
+    if (ctx.fileFreshnessGuard && rawPath) {
+      try { const r = resolveScopedWritePath(wsDir, rawPath, folders); targetAbs = r.abs; targetRel = r.rel; } catch { /* let tool validate */ }
+      if (targetAbs) guardWarn = ctx.fileFreshnessGuard.checkBeforeWriteOrEdit({ toolName: call.name, absPath: targetAbs, relPath: targetRel }).unreadWarning;
+    }
+    const res = await runLockedFileOp(wsDir, [rawArg], ctx, () => call.name === 'multi_edit' ? runMultiEdit(fsParams) : runScopedWriteOrEdit({ toolName: call.name, ...fsParams }));
+    if (targetAbs) ctx.fileFreshnessGuard?.recordWrite(targetAbs);
+    const harnessReminder = guardWarn ? formatSystemReminder([`Note: You edited "${targetRel}" without reading it in this turn; read surrounding context with read_file if making further changes.`]) : undefined;
+    return scrub({ ...res, ...(harnessReminder ? { harnessReminder } : {}) });
+  }
+  if (call.name === 'move_file') {
+    const res = await runLockedFileOp(wsDir, [String(args.sourcePath ?? ''), String(args.destinationPath ?? '')], ctx, () => runMoveFile(fsParams));
+    if (ctx.fileFreshnessGuard) {
+      try {
+        const s = String(args.sourcePath ?? '').trim(), d = String(args.destinationPath ?? '').trim();
+        ctx.fileFreshnessGuard.clearPath(resolveScopedWritePath(wsDir, ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, s, false) : s, folders).abs);
+        ctx.fileFreshnessGuard.recordWrite(resolveScopedWritePath(wsDir, ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, d, false) : d, folders).abs);
+      } catch { /* ignore */ }
+    }
+    return scrub(res);
+  }
+  if (call.name === 'delete_file') {
+    const res = await runLockedFileOp(wsDir, [String(args.filePath ?? '')], ctx, () => runDeleteFile(fsParams));
+    if (ctx.fileFreshnessGuard) {
+      try {
+        const raw = String(args.filePath ?? '').trim();
+        ctx.fileFreshnessGuard.clearPath(resolveScopedWritePath(wsDir, ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, raw, false) : raw, folders).abs);
+      } catch { /* ignore */ }
+    }
+    return scrub(res);
+  }
   if (call.name === 'run_shell') {
     const command = String(args.command ?? '');
     const timeoutMs = typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? Math.floor(args.timeoutMs) : undefined;

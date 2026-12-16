@@ -47,7 +47,7 @@ export function applyTextEdit(prevText: string, oldText: string, newText: string
   const eol = prevText.includes('\r\n') ? '\r\n' : '\n';
   const normPrev = prevText.replace(/\r\n/g, '\n'), normOld = oldText.replace(/\r\n/g, '\n'), normNew = newText.replace(/\r\n/g, '\n');
   const parts = normPrev.split(normOld), count = parts.length - 1;
-  if (count === 0) throw new Error(`oldText not found in ${relPath}.`);
+  if (count === 0) throw new Error(`oldText not found in ${relPath}. Re-read the target lines with read_file to verify exact current content before retrying.`);
   if (count > 1 && !replaceAll) throw new Error(`oldText matched ${count} locations in ${relPath}; include more context or pass replaceAll: true.`);
   const nextNorm = replaceAll ? parts.join(normNew) : normPrev.replace(normOld, () => normNew);
   return eol === '\r\n' ? nextNorm.replace(/\n/g, '\r\n') : nextNorm;

@@ -1,0 +1,7 @@
+{
+  "id": "04-multifile-rename-refactor",
+  "title": "Multi-File Refactor: Rename TaskItem.owner to assignee",
+  "category": "refactor",
+  "difficulty": "medium",
+  "prompt": "Refactor `TaskItem.owner` to `TaskItem.assignee` across `src/types.ts`, `src/store.ts`, `src/service.ts`, and `src/index.ts`. For backward compatibility, `createTask()` in `src/service.ts` must accept either `{ assignee }` or legacy `{ owner }` in its input (preferring `assignee` if both are provided). Also add `listByAssignee(name: string): TaskItem[]` on `TaskService` and export it from `src/index.ts`."
+}

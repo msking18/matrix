@@ -13,7 +13,7 @@ export const sumTx = (list) => (list || []).reduce((a, t) => ({
 export const userEntry = (input, provider, modelId, id, turnIndex) => ({
   id, turnIndex, content: input.prompt, provider, modelId,
   skills: input.skillNames, files: input.filePaths, folders: input.folderPaths,
-  mcpTools: input.mcpServerIds, attachments: input.attachments,
+  mcpTools: input.mcpServerIds, attachments: input.attachments, createdAt: new Date().toISOString(),
 });
 
 /** Dispatches slash commands (`/archive`, `/model`, `/compact`, `/branch`) in the Harness composer. */

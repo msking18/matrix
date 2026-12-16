@@ -1,0 +1,7 @@
+{
+  "id": "07-cron-next-run",
+  "title": "Implement UTC 5-Field Cron Next-Run Calculator",
+  "category": "scheduling",
+  "difficulty": "hard",
+  "prompt": "Implement `nextRun(expr: string, after: Date): Date` in `src/cron.ts` for standard 5-field UTC cron expressions (`min hour dom month dow`, where `dow` is `0-6` with `0` = Sunday). Support `*`, `*/step`, ranges `a-b`, stepped ranges `a-b/step`, and comma lists `a,b`. Always return the earliest UTC Date strictly after `after` (with seconds/ms zeroed), stepping cleanly past invalid dates like Feb 30."
+}
