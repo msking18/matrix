@@ -28,7 +28,7 @@ import { resolveProactiveHistoryCharLimit } from './prompt-budget.ts';
 import { applySmallWindowCompaction, buildStepWireMessages } from './context-compactor.helper.ts';
 import { computeEffectiveContextBudget } from './context-window.helper.ts';
 import { resolveSweetSpotCapTokens } from '../registry/matrix-settings.helper.ts';
-import { addUsageSample, createUsageAccumulator } from './turn-usage-recorder.ts';
+import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator } from './turn-usage-recorder.ts';
 import { buildTurnAttachmentMeta, persistTurnAttachments, validateHarnessAttachments } from './attachment-storage.helper.ts';
 import { executeTurnToolCalls, finalizeTurnFailure, finalizeTurnSuccess, resolveTurnTarget, runTurnPostLoopWrapUp, scrubObj, tryRecoverStreamError, type RunChannel, type TargetBinding } from './turn-finalizer.helper.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
@@ -234,7 +234,8 @@ export class AgentTurnRunner {
                 else if (c.type === 'usage' && c.usage) {
                   addUsageSample(usageAcc, c.usage);
                   const stepPrompt = (c.usage.inputTokens ?? 0) + (c.usage.cachedReadTokens ?? 0) + (c.usage.cachedWriteTokens ?? 0);
-                  if (stepPrompt > 0) emit('status', { state: 'CONTEXT_USAGE', promptTokens: stepPrompt });
+                  const runningCost = computeTurnUsageSummary(usageAcc, { provider: target.provider, apiKeyId: resolvedApiKeyId, isFreeTier: resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog }).costUsd;
+                  if (stepPrompt > 0 || runningCost > 0) emit('status', { state: 'CONTEXT_USAGE', promptTokens: stepPrompt, costUsd: runningCost });
                 } else if (c.type === 'done' && c.finishReason) {
                   stepFinishReason = c.finishReason;
                 }

@@ -15,3 +15,8 @@ coverage/
 logs/
 docs/
 benchmarks/local-eval/results/
+benchmarks/harbor/.venv/
+benchmarks/harbor/__pycache__/
+benchmarks/harbor/jobs/
+benchmarks/harbor/*.tar.gz
+jobs/
