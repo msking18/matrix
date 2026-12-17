@@ -114,6 +114,43 @@ describe('Context & Input Token Optimization', () => {
     assert.equal(shortWired.at(-1)?.cacheBreakpoint, true);
   });
 
+  it('buildStepWireMessages preserves prefix stability below threshold and quantizes masking by maskBatchStride above it', () => {
+    const big = 'line\n'.repeat(600); // 3000 chars (> 2400)
+    const makeMsgs = (rounds: number): ChatMessage[] => {
+      const m: ChatMessage[] = [
+        { role: 'system', content: 'Static sys', cacheBreakpoint: true },
+        { role: 'user', content: 'Fix bug', cacheBreakpoint: true },
+      ];
+      for (let s = 1; s <= rounds; s++) {
+        m.push({ role: 'assistant', content: '', toolCalls: [{ id: `c${s}`, name: 'read_file', arguments: { filePath: `f${s}.ts` } }] });
+        m.push({ role: 'tool', toolCallId: `c${s}`, toolName: 'read_file', content: big });
+      }
+      return m;
+    };
+
+    const optsHighThreshold = { keepRecentToolSteps: 5, minMaskChars: 2400, maskThresholdChars: 100_000, maskBatchStride: 8 };
+    const wired12Below = buildStepWireMessages(makeMsgs(12), optsHighThreshold);
+    const tools12Below = wired12Below.filter((m) => m.role === 'tool');
+    assert.equal(tools12Below.every((m) => m.content === big), true);
+
+    const optsTrigger = { keepRecentToolSteps: 5, minMaskChars: 2400, maskThresholdChars: 10_000, maskBatchStride: 8 };
+    // At 12 rounds with keepRecent=5, rawCutoff=7 -> floor(7/8)*8 = 0 (no masking yet)
+    const wired12 = buildStepWireMessages(makeMsgs(12), optsTrigger);
+    assert.equal(wired12.filter((m) => m.role === 'tool').every((m) => m.content === big), true);
+
+    // At 13 rounds with keepRecent=5, rawCutoff=8 -> floor(8/8)*8 = 8 (masks rounds 1..8)
+    const wired13 = buildStepWireMessages(makeMsgs(13), optsTrigger);
+    const tools13 = wired13.filter((m) => m.role === 'tool');
+    for (let i = 0; i < 8; i++) assert.match(tools13[i]!.content, /^\[read_file f\d+\.ts/);
+    for (let i = 8; i < 13; i++) assert.equal(tools13[i]!.content, big);
+
+    // At 14..16 rounds, rawCutoff is 9..11 -> floor(rawCutoff/8)*8 = 8 (prefix rounds 1..12 stay byte-identical to step 13)
+    const wired16 = buildStepWireMessages(makeMsgs(16), optsTrigger);
+    const tools16 = wired16.filter((m) => m.role === 'tool');
+    for (let i = 0; i < 8; i++) assert.equal(tools16[i]!.content, tools13[i]!.content);
+    for (let i = 8; i < 16; i++) assert.equal(tools16[i]!.content, big);
+  });
+
   it('applySmallWindowCompaction compacts oversized history only when contextWindow <= 32768', () => {
     const bigMsgs: ChatMessage[] = [
       { role: 'system', content: 'Static sys', cacheBreakpoint: true },

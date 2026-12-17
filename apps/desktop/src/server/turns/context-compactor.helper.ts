@@ -55,22 +55,32 @@ function hasImageBase64Attachment(message: ChatMessage): boolean {
 
 /**
  * Masks bulky non-error `role: 'tool'` outputs older than `keepRecentToolSteps` rounds into
- * 1-line receipts, omits earlier base64 image attachments after >= 2 tool rounds,
- * and caps `cacheBreakpoint: true` markers at <= 3 per request.
+ * 1-line receipts once total history exceeds `maskThresholdChars` (optionally quantized to
+ * `maskBatchStride` rounds to preserve prefix KV-cache), omits earlier base64 image
+ * attachments after >= 2 tool rounds, and caps `cacheBreakpoint: true` markers at <= 3 per request.
  */
 export function buildStepWireMessages(
   messages: ChatMessage[],
-  opts?: { keepRecentToolSteps?: number; minMaskChars?: number },
+  opts?: {
+    keepRecentToolSteps?: number;
+    minMaskChars?: number;
+    maskThresholdChars?: number;
+    maskBatchStride?: number;
+  },
 ): ChatMessage[] {
   const keepRecent = opts?.keepRecentToolSteps ?? 3;
   const minMaskChars = opts?.minMaskChars ?? 600;
+  const maskThresholdChars = opts?.maskThresholdChars ?? 0;
+  const maskBatchStride = Math.max(1, Math.floor(opts?.maskBatchStride ?? 1));
   const callMeta = new Map<string, { round: number; target: string }>();
   const roundsAtIdx = new Array<number>(messages.length);
   let totalRounds = 0;
   let initialUserIdx = -1;
+  let totalChars = 0;
 
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]!;
+    totalChars += m.content?.length ?? 0;
     if (m.role === 'user' && totalRounds === 0) initialUserIdx = i;
     if (m.role === 'assistant' && m.toolCalls?.length) {
       totalRounds += 1;
@@ -80,6 +90,11 @@ export function buildStepWireMessages(
     }
     roundsAtIdx[i] = totalRounds;
   }
+
+  const rawCutoff = totalRounds > keepRecent ? totalRounds - keepRecent : 0;
+  const maskCutoffRound = totalChars > maskThresholdChars
+    ? (maskBatchStride > 1 ? Math.floor(rawCutoff / maskBatchStride) * maskBatchStride : rawCutoff)
+    : 0;
 
   let lastMaskedToolIdx = -1;
   let lastToolIdx = -1;
@@ -97,7 +112,7 @@ export function buildStepWireMessages(
     lastToolIdx = i;
     const meta = base.toolCallId ? callMeta.get(base.toolCallId) : undefined;
     const round = meta?.round ?? totalRounds;
-    const isOldRound = totalRounds > keepRecent && round <= totalRounds - keepRecent;
+    const isOldRound = maskCutoffRound > 0 && round <= maskCutoffRound;
     const isExemptTool = Boolean(base.toolName && NEVER_MASK_TOOLS.has(base.toolName));
     if (isOldRound && !isExemptTool && base.content.length > minMaskChars && !isToolErrorOutput(base.content)) {
       const lineCount = base.content.split(/\r?\n/).length;

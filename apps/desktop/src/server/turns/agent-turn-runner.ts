@@ -219,7 +219,7 @@ export class AgentTurnRunner {
                 (target.provider === 'openai' && settings?.openaiCacheRetention === '24h')
                   ? 'extended'
                   : undefined;
-              for await (const c of adapter.chatStream({ modelId: target.modelId, role: target.role, messages: buildStepWireMessages(messages, { keepRecentToolSteps: 5, minMaskChars: 2400 }), tools: activeTools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel, ...(settings?.nativeWebSearchEnabled ? { nativeWebSearch: true } : {}), cacheKey: target.scopeKey, ...(cacheTtl ? { cacheTtl } : {}), ...orPrefs }, apiKeyId, sig)) {
+              for await (const c of adapter.chatStream({ modelId: target.modelId, role: target.role, messages: buildStepWireMessages(messages, { keepRecentToolSteps: 5, minMaskChars: 2400, maskThresholdChars: Math.min(200_000, Math.max(48_000, Math.floor((discModel?.contextWindow ?? 128_000) * 2))), maskBatchStride: 8 }), tools: activeTools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel, ...(settings?.nativeWebSearchEnabled ? { nativeWebSearch: true } : {}), cacheKey: target.scopeKey, ...(cacheTtl ? { cacheTtl } : {}), ...orPrefs }, apiKeyId, sig)) {
                 if (c.type === 'thought') {
                   const rawThought = c.text ?? c.reasoningContent;
                   if (rawThought) { const t = dlp.scrub(rawThought).sanitizedText; if (c.text) pendingThinking += c.text; stepReasoning += t; fullReasoning += t; emit('thought_delta', { text: t }); }
