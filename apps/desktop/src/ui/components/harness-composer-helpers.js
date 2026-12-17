@@ -5,7 +5,7 @@ const MAX_BIN_BYTES = 4 * 1024 * 1024;
 const TEXT_EXT_RE = /\.(txt|md|markdown|ts|tsx|js|mjs|cjs|jsx|json|css|scss|html|htm|xml|svg|yaml|yml|toml|ini|env|sh|bash|zsh|ps1|py|rb|rs|go|java|kt|c|cpp|h|hpp|sql|csv|log|gitignore)$/i;
 
 export const THINKING_OPTIONS = [
-  ['auto', 'Thinking: Auto'], ['off', 'Thinking: Off'], ['low', 'Thinking: Low'], ['medium', 'Thinking: Medium'], ['high', 'Thinking: High'], ['max', 'Thinking: Max'],
+  ['auto', 'Thinking: Auto'], ['off', 'Thinking: Off'], ['low', 'Thinking: Low'], ['medium', 'Thinking: Medium'], ['high', 'Thinking: High'], ['xhigh', 'Thinking: XHigh'], ['max', 'Thinking: Max'],
 ];
 
 /** Creates a DOM element with optional className, textContent, properties, and inline CSS. */

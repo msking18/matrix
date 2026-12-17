@@ -13,9 +13,11 @@ export type LocalRuntimeId = 'ollama' | 'lm-studio' | 'llama-cpp' | 'vllm';
 export const DEFAULT_LOCAL_ENDPOINTS: Record<LocalRuntimeId, string> = {
   ollama: 'http://127.0.0.1:11434',
   'lm-studio': 'http://127.0.0.1:1234',
-  'llama-cpp': 'http://127.0.0.1:8080',
+  'llama-cpp': 'http://127.0.0.1:9931',
   vllm: 'http://127.0.0.1:8000',
 };
+
+export const LLAMA_CPP_LEGACY_ENDPOINT = 'http://127.0.0.1:8080';
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -135,8 +137,7 @@ export async function probeLmStudioModels(fetchFn: FetchLike, baseUrl: string): 
   );
 }
 
-/** Discovers llama.cpp server models using `/v1/models`, `/props`, and `/slots`. */
-export async function probeLlamaCppModels(fetchFn: FetchLike, baseUrl: string): Promise<DiscoveredModel[]> {
+async function probeLlamaCppAt(fetchFn: FetchLike, baseUrl: string): Promise<DiscoveredModel[]> {
   const [{ data: models }, props, slots] = await Promise.all([
     fetchJson<{ data?: Array<{ id: string }> }>(fetchFn, `${baseUrl}/v1/models`, { method: 'GET' }, 'llama-cpp'),
     fetchJson<{ default_generation_settings?: { n_ctx?: number } }>(fetchFn, `${baseUrl}/props`, { method: 'GET' }, 'llama-cpp')
@@ -156,6 +157,18 @@ export async function probeLlamaCppModels(fetchFn: FetchLike, baseUrl: string): 
       isLoadedInVram: true,
     }),
   );
+}
+
+/** Discovers llama.cpp server models using `/v1/models`, `/props`, and `/slots` (with 8080 fallback). */
+export async function probeLlamaCppModels(fetchFn: FetchLike, baseUrl: string): Promise<DiscoveredModel[]> {
+  try {
+    return await probeLlamaCppAt(fetchFn, baseUrl);
+  } catch (err) {
+    if (baseUrl === DEFAULT_LOCAL_ENDPOINTS['llama-cpp']) {
+      return probeLlamaCppAt(fetchFn, LLAMA_CPP_LEGACY_ENDPOINT);
+    }
+    throw err;
+  }
 }
 
 /** Discovers vLLM models using `/v1/models` and `/metrics` KV-cache telemetry. */

@@ -24,7 +24,7 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
     baseUrl: 'https://api.groq.com/openai/v1', upstreamName: 'Groq Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: true,
     nonChatRe: /whisper|playai-tts|orpheus|tts|audio|distil-whisper|prompt-guard|llama-guard|safeguard|embed|moderation|image|dall-e/i,
-    thinkingRe: /qwen3|deepseek-r1|gpt-oss|reasoning|qwq/i, visionRe: /vision|llama-4/i,
+    thinkingRe: /qwen[34]|deepseek-r1|gpt-oss|reasoning|qwq/i, visionRe: /vision|llama-4/i,
   },
   deepseek: {
     baseUrl: 'https://api.deepseek.com/v1', upstreamName: 'DeepSeek API', defaultCtx: 128000,
@@ -45,12 +45,12 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
     baseUrl: 'https://api.together.xyz/v1', upstreamName: 'Together AI', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: false,
     nonChatRe: /whisper|tts|audio|flux|stable-diffusion|dall-e|imagen|embed|bge-|m2-bert|rerank|guard|moderation|shield/i,
-    thinkingRe: /r1|qwq|qwen3|thinking|reasoning|gpt-oss/i, visionRe: /vision|-vl\b/i,
+    thinkingRe: /r1|qwq|qwen[34]|thinking|reasoning|gpt-oss/i, visionRe: /vision|-vl\b/i,
   },
   cerebras: {
     baseUrl: 'https://api.cerebras.ai/v1', upstreamName: 'Cerebras Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|embed|image/i, thinkingRe: /qwen-3|r1|gpt-oss|reasoning/i, visionRe: /vision/i,
+    nonChatRe: /whisper|tts|audio|embed|image/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning/i, visionRe: /vision/i,
   },
 };
 

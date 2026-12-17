@@ -24,7 +24,7 @@ export interface ParsedCliArgs {
 }
 
 const OUTPUT_FORMATS = new Set<CliOutputFormat>(['text', 'json', 'stream-json']);
-const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 const PERMISSION_MODES = new Set<CliPermissionMode>(['read-only', 'supervised', 'autonomous']);
 
 function parsePositiveNum(flag: string, raw: string, integer: boolean): number {
@@ -114,7 +114,7 @@ export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): Parsed
       }
       case '--thinking': {
         const v = takeVal() as ThinkingLevel;
-        if (!THINKING_LEVELS.has(v)) throw new Error(`Invalid --thinking "${v}". Expected: auto, off, low, medium, high.`);
+        if (!THINKING_LEVELS.has(v)) throw new Error(`Invalid --thinking "${v}". Expected: auto, off, low, medium, high, xhigh, max.`);
         out.thinkingLevel = v; break;
       }
       case '--permission-mode': case '--permissions': {

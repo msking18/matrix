@@ -151,7 +151,7 @@ export function parseReceiptFromToolOutput(output: string, fallbackNodeId: strin
 }
 
 const LOCAL_PROVIDERS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
-const LOCAL_PROBES: Record<LocalRuntimeId, string> = { ollama: 'http://127.0.0.1:11434/api/tags', 'lm-studio': 'http://127.0.0.1:1234/api/v0/models', 'llama-cpp': 'http://127.0.0.1:8080/v1/models', vllm: 'http://127.0.0.1:8000/v1/models' };
+const LOCAL_PROBES: Record<LocalRuntimeId, string> = { ollama: 'http://127.0.0.1:11434/api/tags', 'lm-studio': 'http://127.0.0.1:1234/api/v0/models', 'llama-cpp': 'http://127.0.0.1:9931/v1/models', vllm: 'http://127.0.0.1:8000/v1/models' };
 
 /** Resolves a cloud or local LLM provider adapter for `AgentTurnRunner`. */
 export async function resolveRunnerAdapter(params: {
@@ -163,6 +163,9 @@ export async function resolveRunnerAdapter(params: {
     const base = (params.provider === 'ollama' ? (params.ollamaBaseUrl ?? urls?.ollama ?? 'http://127.0.0.1:11434') : (urls?.[params.provider] ?? LOCAL_PROBES[params.provider].replace(/\/(api\/tags|api\/v0\/models|v1\/models)$/, ''))).replace(/\/$/, '');
     const url = params.provider === 'ollama' ? `${base}/api/tags` : params.provider === 'lm-studio' ? `${base}/api/v0/models` : `${base}/v1/models`;
     try { if ((await fetchFn(url, { method: 'GET', signal: AbortSignal.timeout(700) })).ok) return { adapter: new UnifiedLocalAdapter({ runtime: params.provider, baseUrl: base, fetchFn }), apiKeyId: null }; } catch { /* offline */ }
+    if (params.provider === 'llama-cpp' && base === 'http://127.0.0.1:9931') {
+      try { if ((await fetchFn('http://127.0.0.1:8080/v1/models', { method: 'GET', signal: AbortSignal.timeout(700) })).ok) return { adapter: new UnifiedLocalAdapter({ runtime: 'llama-cpp', baseUrl: 'http://127.0.0.1:8080', fetchFn }), apiKeyId: null }; } catch { /* offline */ }
+    }
     return { apiKeyId: null, fallbackReason: `local runtime ${params.provider} offline` };
   }
   const keys = params.keysRepo.listKeys().filter((k) => k.provider === params.provider && k.status === 'ACTIVE');

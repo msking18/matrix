@@ -91,7 +91,7 @@ export class AnthropicAdapter implements LLMProviderAdapter {
       supportsTools: true,
       supportsThinking:
         raw.capabilities?.thinking?.supported ??
-        /3[.-]7|claude-[4-9]|(?:sonnet|opus|haiku)-[4-9]|thinking/i.test(raw.id),
+        /3[.-]7|claude-[4-9]|(?:fable|mythos|sonnet|opus|haiku)-[4-9]|fable|mythos|thinking/i.test(raw.id),
       supportsCaching: true,
       supportsVision: true,
       isLoadedInVram: false,

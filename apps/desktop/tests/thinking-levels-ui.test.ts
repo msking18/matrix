@@ -5,12 +5,17 @@ import { clampThinkingLevel, getSupportedThinkingLevels } from '../src/ui/compon
 const vals = (opts: Array<[string, string]>) => opts.map(([v]) => v);
 
 describe('Model-aware UI thinking level options', () => {
-  it('exposes full 6 levels for Anthropic adaptive & budget models', () => {
-    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-sonnet-5-5', true)), ['auto', 'off', 'low', 'medium', 'high', 'max']);
+  it('exposes 7 levels for Anthropic xhigh-capable models and 6 levels for earlier models', () => {
+    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-sonnet-5-5', true)), ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
+    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-opus-4-7', true)), ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
+    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-fable-5-2', true)), ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
     assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-sonnet-4-5', true)), ['auto', 'off', 'low', 'medium', 'high', 'max']);
+    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-opus-4-6', true)), ['auto', 'off', 'low', 'medium', 'high', 'max']);
+    assert.deepEqual(vals(getSupportedThinkingLevels('anthropic', 'claude-mythos-preview', true)), ['auto', 'off', 'low', 'medium', 'high', 'max']);
   });
 
-  it('hides Max on OpenAI reasoning models and hides Off on o1/o3', () => {
+  it('exposes 7 levels for gpt-6+, hides Max on gpt-5/o3, and hides Off on o1/o3', () => {
+    assert.deepEqual(vals(getSupportedThinkingLevels('openai', 'gpt-6.3-astra', true)), ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
     assert.deepEqual(vals(getSupportedThinkingLevels('openai', 'o3', true)), ['auto', 'low', 'medium', 'high']);
     assert.deepEqual(vals(getSupportedThinkingLevels('openai', 'gpt-5.1', true)), ['auto', 'off', 'low', 'medium', 'high']);
     assert.deepEqual(vals(getSupportedThinkingLevels('openai', 'gpt-4.1', false)), ['off']);
@@ -31,9 +36,14 @@ describe('Model-aware UI thinking level options', () => {
     assert.deepEqual(vals(gptOss), ['auto', 'off', 'low', 'medium', 'high']);
   });
 
-  it('clamps unsupported max down to high when switching to 3-tier models', () => {
+  it('clamps unsupported max and xhigh down to high or medium when switching models', () => {
+    const anthSixOpts = getSupportedThinkingLevels('anthropic', 'claude-opus-4-6', true);
+    assert.equal(clampThinkingLevel('xhigh', anthSixOpts), 'high');
     const openaiOpts = getSupportedThinkingLevels('openai', 'gpt-5', true);
     assert.equal(clampThinkingLevel('max', openaiOpts), 'high');
+    assert.equal(clampThinkingLevel('xhigh', openaiOpts), 'high');
+    const qwenOpts = getSupportedThinkingLevels('ollama', 'qwen3:32b', true);
+    assert.equal(clampThinkingLevel('xhigh', qwenOpts), 'medium');
     const o3Opts = getSupportedThinkingLevels('openai', 'o3', true);
     assert.equal(clampThinkingLevel('off', o3Opts), 'auto');
   });

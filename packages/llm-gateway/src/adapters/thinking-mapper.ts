@@ -5,19 +5,20 @@
 import type { LLMChatRequest, ThinkingLevel } from '../../../shared-types/src/index.ts';
 import type { LocalRuntimeId } from './local-runtime-probes.ts';
 
-const LEVEL_BUDGETS: Record<'low' | 'medium' | 'high' | 'max', number> = {
+const LEVEL_BUDGETS: Record<'low' | 'medium' | 'high' | 'xhigh' | 'max', number> = {
   low: 2048,
   medium: 8192,
   high: 24576,
+  xhigh: 28672,
   max: 32768,
 };
 
-function isEffortLevel(level?: ThinkingLevel): level is 'low' | 'medium' | 'high' | 'max' {
-  return level === 'low' || level === 'medium' || level === 'high' || level === 'max';
+function isEffortLevel(level?: ThinkingLevel): level is 'low' | 'medium' | 'high' | 'xhigh' | 'max' {
+  return level === 'low' || level === 'medium' || level === 'high' || level === 'xhigh' || level === 'max';
 }
 
-function toThreeTierEffort(level: 'low' | 'medium' | 'high' | 'max'): 'low' | 'medium' | 'high' {
-  return level === 'max' ? 'high' : level;
+function toThreeTierEffort(level: 'low' | 'medium' | 'high' | 'xhigh' | 'max'): 'low' | 'medium' | 'high' {
+  return level === 'xhigh' || level === 'max' ? 'high' : level;
 }
 
 function budgetToEffort(budget: number): 'low' | 'medium' | 'high' {
@@ -36,8 +37,10 @@ export function resolveThinkingBudget(
   return explicitBudget;
 }
 
-const OPENAI_REASONING_MODEL_RE = /^(o1|o3|o4|gpt-5)/i;
-const ANTHROPIC_ADAPTIVE_THINKING_RE = /(?:4[.-][6-9]|[5-9][.-]\d|(?:sonnet|opus|haiku)-[5-9]|claude-[5-9])/i;
+const OPENAI_REASONING_MODEL_RE = /^(o1|o3|o4|gpt-[5-9])/i;
+const OPENAI_EXTENDED_EFFORT_RE = /^gpt-[6-9]/i;
+const ANTHROPIC_ADAPTIVE_THINKING_RE = /(?:4[.-][6-9]|[5-9][.-]\d|(?:fable|mythos|sonnet|opus|haiku)-[5-9]|claude-[5-9]|fable|mythos)/i;
+const ANTHROPIC_XHIGH_RE = /(?:opus-4[.-][7-9]|(?:fable|mythos|opus|sonnet|haiku)-[5-9]|claude-[5-9])/i;
 
 /** Applies Anthropic `/messages` thinking & max_tokens/temperature rules to `payload`. */
 export function applyAnthropicThinking(
@@ -53,7 +56,15 @@ export function applyAnthropicThinking(
     payload.thinking = { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
     delete payload.temperature;
     if (isEffortLevel(request.thinkingLevel)) {
-      payload.output_config = { ...(payload.output_config as Record<string, unknown> | undefined), effort: request.thinkingLevel };
+      const effort = request.thinkingLevel === 'xhigh' && !ANTHROPIC_XHIGH_RE.test(request.modelId)
+        ? 'high'
+        : request.thinkingLevel;
+      payload.output_config = { ...(payload.output_config as Record<string, unknown> | undefined), effort };
+      if (effort === 'max') {
+        payload.max_tokens = Math.max(Number(payload.max_tokens ?? request.maxOutputTokens ?? 16384), 65536);
+      } else if (effort === 'xhigh') {
+        payload.max_tokens = Math.max(Number(payload.max_tokens ?? request.maxOutputTokens ?? 16384), 32768);
+      }
     }
     return;
   }
@@ -78,7 +89,9 @@ export function applyOpenAIThinking(
     delete payload.temperature;
   }
   if (isEffortLevel(request.thinkingLevel)) {
-    payload.reasoning_effort = toThreeTierEffort(request.thinkingLevel);
+    payload.reasoning_effort = OPENAI_EXTENDED_EFFORT_RE.test(request.modelId)
+      ? request.thinkingLevel
+      : toThreeTierEffort(request.thinkingLevel);
     delete payload.temperature;
     return;
   }

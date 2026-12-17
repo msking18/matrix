@@ -17,7 +17,7 @@ const ROLE_DESCRIPTIONS = {
   orchestrator: 'Planner (runs before Executor when Orchestrate is on)',
   subAgent: 'Sub-Agent override (optional; defaults to Executor)',
 };
-const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['max', 'Max']];
+const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'XHigh'], ['max', 'Max']];
 
 function getClipBounds(el, margin = 12) {
   const bounds = { top: margin, bottom: window.innerHeight - margin, left: margin, right: window.innerWidth - margin };

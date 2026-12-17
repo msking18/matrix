@@ -63,7 +63,7 @@ export function buildChatPayload(request: LLMChatRequest): Record<string, unknow
   if (request.parallelToolCalls !== undefined) payload.parallel_tool_calls = request.parallelToolCalls;
   if (request.temperature !== undefined) payload.temperature = request.temperature;
   if (request.cacheKey) payload.prompt_cache_key = request.cacheKey;
-  if (request.cacheTtl === 'extended' && /^(?:gpt-4\.1|gpt-5(?:\.[0-4])?(?:-|$))/i.test(request.modelId)) {
+  if (request.cacheTtl === 'extended' && /^(?:gpt-4\.1|gpt-[5-9](?:\.\d+)?(?:-|$))/i.test(request.modelId)) {
     payload.prompt_cache_retention = '24h';
   }
   applyOpenAIThinking(payload, request);
@@ -105,15 +105,15 @@ export class OpenAIAdapter implements LLMProviderAdapter {
         displayName: raw.id,
         contextWindow: /^gpt-4\.1/i.test(raw.id)
           ? 1047576
-          : /^gpt-5/i.test(raw.id)
+          : /^gpt-[5-9]/i.test(raw.id)
             ? 400000
             : /^(o1|o3|o4)/i.test(raw.id)
               ? 200000
               : 128000,
         supportsTools: true,
-        supportsThinking: /^(o1|o3|o4|gpt-5)/i.test(raw.id),
+        supportsThinking: /^(o1|o3|o4|gpt-[5-9])/i.test(raw.id),
         supportsCaching: true,
-        supportsVision: /gpt-4o|gpt-4\.1|gpt-5|o3|o4/i.test(raw.id),
+        supportsVision: /gpt-4o|gpt-4\.1|gpt-[5-9]|o3|o4/i.test(raw.id),
         isLoadedInVram: false,
         inputCostPer1mUsd: 0,
         outputCostPer1mUsd: 0,

@@ -9,7 +9,7 @@ export const VALID_MEMORY_CATEGORIES = new Set([
 ]);
 
 export const MEMORY_WRITE_CATEGORIES = ['architecture', 'decision', 'session', 'note', 'pattern'] as const;
-export const THINKING_LEVELS = ['auto', 'off', 'low', 'medium', 'high'] as const;
+export const THINKING_LEVELS = ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export const TARGET_DIR_PROP = {
   targetDir: {

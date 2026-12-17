@@ -7,7 +7,7 @@ import type { DiscoveredModel, ProviderId } from '../../../shared-types/src/inde
 import type { MatrixDatabase } from '../connection.ts';
 
 /** Per-model default thinking level preference. */
-export type ModelThinkingPreference = 'auto' | 'off' | 'low' | 'medium' | 'high';
+export type ModelThinkingPreference = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Discovered model record augmented with user visibility and thinking preferences. */
 export type DiscoveredModelWithPrefs = DiscoveredModel & {
@@ -29,7 +29,7 @@ export interface ModelPreferenceUpdate {
 
 type SqlRow = Record<string, unknown>;
 
-const VALID_THINKING_LEVELS = new Set<ModelThinkingPreference>(['auto', 'off', 'low', 'medium', 'high']);
+const VALID_THINKING_LEVELS = new Set<ModelThinkingPreference>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 function normalizeThinkingLevel(raw: unknown): ModelThinkingPreference {
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';

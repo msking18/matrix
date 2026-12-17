@@ -19,9 +19,9 @@ export interface AgentReplIo {
   promptLine?: (q: string) => Promise<string | null>; fetchFn?: FetchLike; ollamaBaseUrl?: string;
 }
 
-const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 const PERM_PRESETS = new Set<CliPermissionMode>(['read-only', 'supervised', 'autonomous']);
-const REPL_HELP = 'Matrix REPL Commands:\n  /help | /model <provider> <model> | /thinking <auto|off|low|medium|high>\n  /nodes | /branch [title] | /revert [turnId] | /cost | /mcp\n  /permissions <read-only|supervised|autonomous> | /clear | /exit\nMentions: @file, @folder/, @skill:<slug>, @mcp:<serverId>';
+const REPL_HELP = 'Matrix REPL Commands:\n  /help | /model <provider> <model> | /thinking <auto|off|low|medium|high|xhigh|max>\n  /nodes | /branch [title] | /revert [turnId] | /cost | /mcp\n  /permissions <read-only|supervised|autonomous> | /clear | /exit\nMentions: @file, @folder/, @skill:<slug>, @mcp:<serverId>';
 
 interface ReplState { target: ResolvedAgentTarget; thinkingLevel?: ThinkingLevel; permissionMode: CliPermissionMode; sessionCostUsd: number; sessionTokens: number; activeRunId: string | null; }
 

@@ -15,7 +15,7 @@ export interface ModelsConfigCommandOptions {
   json?: boolean; provider?: ProviderId; thinkingLevel?: ThinkingLevel; scope?: 'all' | 'project' | 'global';
 }
 
-const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high']);
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 const MEMORY_SCOPES = new Set(['all', 'project', 'global']);
 
 const openReg = (o: ModelsConfigCommandOptions) =>
@@ -91,7 +91,7 @@ export async function runMatrixModelsCommand(args: string[], opts: ModelsConfigC
       if (!provider || !modelId) return { exitCode: 1, stdout: '', stderr: 'Usage: matrix models default <provider> <modelId> [--thinking <level>]' };
       if (!isValidProviderId(provider)) return { exitCode: 1, stdout: '', stderr: `Invalid provider "${provider}". Supported: ${SUPPORTED_PROVIDERS.join(', ')}` };
       const thinking = flags['--thinking'] ?? opts.thinkingLevel;
-      if (thinking && !THINKING_LEVELS.has(thinking as ThinkingLevel)) return { exitCode: 1, stdout: '', stderr: `Invalid thinking level "${thinking}". Expected: auto, off, low, medium, high` };
+      if (thinking && !THINKING_LEVELS.has(thinking as ThinkingLevel)) return { exitCode: 1, stdout: '', stderr: `Invalid thinking level "${thinking}". Expected: auto, off, low, medium, high, xhigh, max` };
       const updated = reg.settings.updateGlobalSettings({ orchestration: { orchestrator: { provider, modelId, ...(thinking ? { thinkingLevel: thinking as ThinkingLevel } : {}) } } });
       const o = updated.orchestration.orchestrator;
       return { exitCode: 0, stdout: json ? JSON.stringify(o, null, 2) : `Default orchestrator model set to ${o.provider}/${o.modelId} (thinking: ${o.thinkingLevel ?? 'auto'})`, stderr: '' };

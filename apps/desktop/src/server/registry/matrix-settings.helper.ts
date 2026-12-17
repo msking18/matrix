@@ -61,7 +61,7 @@ export const DEFAULT_APPROVED_SHELL_PREFIXES: readonly string[] = [
 export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
   defaultTemperature: 0.2, maxOutputTokens: 0, thinkingVerbosity: 'concise', contextWindowCapMode: 'auto', contextWindowCapTokens: 200000, autoCompactTriggerPct: 78, anthropicCacheTtl: '5m', openaiCacheRetention: 'in_memory', autoFallbackEnabled: true, apiRetryEnabled: true, apiMaxRetries: 2, nativeWebSearchEnabled: false,
-  localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:8080', vllm: 'http://127.0.0.1:8000' },
+  localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:9931', vllm: 'http://127.0.0.1:8000' },
   sandboxMode: 'TIER1_KERNEL', maxAgentSteps: 50,
   approvedShellPrefixes: [...DEFAULT_APPROVED_SHELL_PREFIXES],
   preTurnCheckpointsEnabled: true, checkpointRetentionCount: 50, checkpointCleanupMode: 'auto', worktreeAutoCleanup: false, zeroRetentionMode: false,
@@ -78,7 +78,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
 
 const ROLES = ['planner', 'coder', 'reviewer'] as const;
 const URL_KEYS = ['ollama', 'lm-studio', 'llama-cpp', 'vllm'] as const;
-const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'max']);
+const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 const BOOL_KEYS = ['autoFallbackEnabled', 'apiRetryEnabled', 'nativeWebSearchEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'daemonProxyEnabled', 'agMemoryAutoHydrate'] as const;
 const NUM_BOUNDS: ReadonlyArray<[keyof MatrixSettings, number, number]> = [
   ['defaultTemperature', 0, 2], ['contextWindowCapTokens', 16000, 2000000], ['autoCompactTriggerPct', 50, 95], ['apiMaxRetries', 0, 10], ['maxAgentSteps', 0, 250], ['checkpointRetentionCount', 0, 1000],

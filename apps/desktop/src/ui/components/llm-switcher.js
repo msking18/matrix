@@ -8,7 +8,7 @@ import { saveLastModelSelection } from './harness-draft-store.js';
 import { applyThinkingOptions, clampThinkingLevel, getSupportedThinkingLevels } from './thinking-levels.helper.js';
 
 const LOCAL_PROVIDERS = new Set(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
-const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['max', 'Max']];
+const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'XHigh'], ['max', 'Max']];
 const FALLBACK_MODELS = [
   { tier: 'cloud', provider: 'gemini', modelId: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', source: 'catalog', supportsTools: true, supportsThinking: true, defaultThinkingLevel: 'auto' },
   { tier: 'cloud', provider: 'anthropic', modelId: 'claude-sonnet-4-5', displayName: 'Claude Sonnet 4.5', source: 'catalog', supportsTools: true, supportsThinking: true, defaultThinkingLevel: 'auto' },
