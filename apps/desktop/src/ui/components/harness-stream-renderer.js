@@ -13,6 +13,7 @@ import { renderInlineMentionText } from './harness-composer-mentions.js';
 import { buildSubAgentAckCard, isHandoffLinkedContent, isRedundantSubAgentSystemMsg, isSubAgentAckContent } from './harness-suback-card.js';
 import { extractFileArgPath } from './harness-inspector-files.js';
 import { createTurnTimeEl, updateTurnTimeEl } from './turn-timestamp.helper.js';
+import { buildPendingMessageCard, buildUserTurnCard, renderTranscriptIntoTrail } from './harness-stream-history.helper.js';
 
 export { renderSafeMarkdown };
 
@@ -151,7 +152,7 @@ function createAssistantTurn(opts, trailOpts) {
       modelEl.replaceChildren(mxProviderChip({ provider: opts.provider, modelId: fin.resolvedModelId }, { modelLabel: `${opts.modelId || '-'} → ${fin.resolvedModelId}` }), ...roleTags);
     }
     if (fin.costUsd !== undefined || fin.totalTokens !== undefined) statsEl.textContent = fmtStats(fin.costUsd, fin.totalTokens, fin);
-    updateTurnTimeEl(timeEl, fin.completedAt || opts.completedAt || opts.createdAt || new Date().toISOString());
+    const ts = fin.completedAt || opts.completedAt || opts.createdAt || (fin.isReplay ? '' : new Date().toISOString()); if (ts) updateTurnTimeEl(timeEl, ts);
     if (fin.reasoningText && thoughtChars === 0 && !pacer.hasPending()) appendThought(fin.reasoningText, true);
     if (!pacer.hasPending()) {
       if (thoughtChars === 0) thoughtAcc.hidden = true;
@@ -178,7 +179,7 @@ function createAssistantTurn(opts, trailOpts) {
     }
     const aborted = st === 'FAILED' || st === 'ABORTED';
     for (const s of allSteps) s.stop(aborted);
-    for (const s of subStepsById.values()) s.stop?.(aborted);
+    if (aborted) for (const s of subStepsById.values()) s.stop?.(true);
   };
 
   const applyEvent = (evt, evtOpts) => {
@@ -186,7 +187,16 @@ function createAssistantTurn(opts, trailOpts) {
     if (t === 'thought_delta') { appendThought(p.text); return done; }
     if (t === 'assistant_delta') { textBuf += String(p.text || ''); mdDirty = true; scheduler.schedule(); return done; }
     if (!evtOpts?.isReplay) scheduler.flush();
-    if (t === 'turn_started' && p.checkpointId) { ckptEl.textContent = p.checkpointId; ckptEl.hidden = false; }
+    if (t === 'turn_started') {
+      if (p.checkpointId) { ckptEl.textContent = p.checkpointId; ckptEl.hidden = false; }
+      if (p.provider || p.modelId) {
+        opts.provider = p.provider || opts.provider;
+        opts.modelId = p.modelId || opts.modelId;
+        const nodes = [mxProviderChip({ provider: opts.provider, modelId: opts.modelId }, { modelLabel: opts.modelId || '-' })];
+        if (p.isStrictCoordinator) nodes.push(h('span', { className: 'mx-tag' }, 'Orchestrator'));
+        modelEl.replaceChildren(...nodes);
+      }
+    }
     else if (t === 'tool_start') {
       getStep(p.callId, tName, p.arguments, p.source);
       const argFp = extractFileArgPath(tName, p.arguments ?? p.args);
@@ -205,7 +215,7 @@ function createAssistantTurn(opts, trailOpts) {
       applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts);
     } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') {
       if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser_idle' });
-      finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, completedAt: evt?.createdAt || p.completedAt, error: p.error, errorDetail: p.errorDetail });
+      finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, completedAt: evt?.createdAt || p.completedAt, isReplay: Boolean(evtOpts?.isReplay), error: p.error, errorDetail: p.errorDetail });
     }
     return done;
   };
@@ -215,6 +225,7 @@ function createAssistantTurn(opts, trailOpts) {
 /** Creates a controller managing transcript rendering and live SSE turn streaming inside `trailEl`. */
 export function createHarnessTrailController(trailEl, opts = {}) {
   let scrollRaf = 0;
+  const allSubStepsById = new Map();
   const flushScroll = (force = false) => {
     if (force || (opts.shouldAutoScroll ? opts.shouldAutoScroll() : true)) trailEl.scrollTop = trailEl.scrollHeight;
     opts.onTrailChange?.();
@@ -235,25 +246,7 @@ export function createHarnessTrailController(trailEl, opts = {}) {
   const appendUserTurn = (e, host = trailEl, skipScroll = false) => {
     if (isSubAgentAckContent(e?.content)) { appendSubAgentAckCard(e.content, host, skipScroll); return; }
     if (host === trailEl) clearEmpty();
-    const revBtn = (e.id && opts.onRevertTurn) ? mxButton({
-      label: 'Revert',
-      iconName: 'rollback',
-      variant: 'ghost',
-      size: 'sm',
-      title: 'Revert conversation and files to this turn',
-      onClick: () => { void opts.onRevertTurn(e); },
-    }) : null;
-    if (revBtn) revBtn.classList?.add('harness-revert-btn');
-
-    const turn = h('article', { className: 'harness-turn is-user', dataset: { turnId: e.id || '' } },
-      h('div', { className: 'harness-turn-meta' },
-        h('div', { className: 'mx-tool-meta' }, h('span', { className: 'mx-tag' }, 'USER'), h('span', { className: 'mx-meta-line' }, `${e.provider || '-'} / ${e.modelId || '-'}`)),
-        h('div', { className: 'mx-tool-actions' }, createTurnTimeEl(e.createdAt), mkCopyBtn(() => e.content || '', 'Copy prompt'), revBtn),
-      ),
-      h('div', { className: 'harness-user-body' }, renderInlineMentionText(e.content || '')),
-      renderChatAttachmentStrip(e, opts.workspaceId),
-    );
-    host.append(turn);
+    host.append(buildUserTurnCard({ e, opts, mkCopyBtn, createTurnTimeEl, renderInlineMentionText, renderChatAttachmentStrip }));
     if (!skipScroll) scrollBottom(true);
   };
 
@@ -268,112 +261,35 @@ export function createHarnessTrailController(trailEl, opts = {}) {
     if (!skipScroll) scrollBottom(true);
   };
 
-  const appendPendingMessageCard = ({ kind, itemId, prompt, queuePosition, onEdit, onDelete }) => {
+  const appendPendingMessageCard = (args) => {
     clearEmpty();
-    let curPrompt = String(prompt || '');
-    const statusLabel = kind === 'steered' ? 'STEERED' : 'QUEUED';
-    const prefix = kind === 'steered' ? 'Steer queued (applies next step): ' : `Queued (#${queuePosition || 1}): `;
-    const metaNote = h('span', { className: 'mx-meta-line' }, 'CONTROL PLANE · waiting for agent');
-    const bodyHost = h('div', null, renderSafeMarkdown(`${prefix}${curPrompt}`));
-    const actionsHost = h('div', { className: 'mx-tool-actions' });
-    const card = h('article', { className: 'harness-turn is-system', dataset: { pendingKind: kind, pendingId: itemId || '' } },
-      h('div', { className: 'harness-turn-meta' },
-        h('div', { className: 'mx-tool-meta' }, mxStatus(statusKey(statusLabel), { text: statusLabel }), metaNote),
-        actionsHost,
-      ),
-      bodyHost,
-    );
-    const markConsumed = () => {
-      actionsHost.replaceChildren();
-      metaNote.textContent = 'CONTROL PLANE · already read by agent';
-    };
-    const renderViewMode = () => {
-      bodyHost.replaceChildren(renderSafeMarkdown(`${prefix}${curPrompt}`));
-      if (!itemId) return;
-      const editBtn = mxButton({ label: 'Edit', size: 'sm', variant: 'ghost', onClick: enterEditMode });
-      const delBtn = mxButton({
-        label: 'Delete', size: 'sm', variant: 'ghost',
-        onClick: async () => {
-          delBtn.disabled = true;
-          const ok = await onDelete?.();
-          if (ok) card.remove();
-          else markConsumed();
-        },
-      });
-      actionsHost.replaceChildren(editBtn, delBtn);
-    };
-    const enterEditMode = () => {
-      const ta = h('textarea', { className: 'mx-textarea mx-mono', rows: 3, value: curPrompt });
-      const saveBtn = mxButton({
-        label: 'Save', size: 'sm', variant: 'primary',
-        onClick: async () => {
-          const next = ta.value.trim();
-          if (!next) return;
-          saveBtn.disabled = true;
-          const ok = await onEdit?.(next);
-          if (ok) { curPrompt = next; renderViewMode(); }
-          else { renderViewMode(); markConsumed(); }
-        },
-      });
-      const cancelBtn = mxButton({ label: 'Cancel', size: 'sm', variant: 'ghost', onClick: renderViewMode });
-      bodyHost.replaceChildren(ta, h('div', { className: 'mx-inline-actions', style: 'margin-top:6px' }, saveBtn, cancelBtn));
-      actionsHost.replaceChildren();
-      ta.focus?.();
-    };
-    renderViewMode();
-    trailEl.append(card);
+    const res = buildPendingMessageCard({ ...args, renderSafeMarkdown, statusKey });
+    trailEl.append(res.card);
     scrollBottom(true);
-    return { card, markConsumed };
+    return res;
   };
 
   const renderTranscript = (entries, activeRunId, renderOpts = {}) => {
     if (scrollRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
-    let streamingBlock = null;
-    if (!entries?.length) {
-      trailEl.replaceChildren(mxEmptyState({ title: 'No turns yet', description: 'Enter a prompt below to start streaming.' }));
-      opts.onTrailChange?.();
-      return null;
-    }
-    const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null;
-    const host = frag || trailEl;
-    if (!frag) trailEl.replaceChildren();
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i];
-      if (e.role === 'user') appendUserTurn({ id: e.id || e.turnId, turnIndex: e.turnIndex, content: e.content, provider: e.provider, modelId: e.modelId, attachments: e.attachments, skills: e.skills, files: e.files, folders: e.folders, mcpTools: e.mcpTools, createdAt: e.createdAt }, host, true);
-      else if (e.role === 'system') {
-        if (isHandoffLinkedContent(e.content)) appendSubAgentAckCard(e.content, host, true);
-        else if (!isRedundantSubAgentSystemMsg(e.content, entries[i + 1])) appendSystemCard(e.content, e.status || 'SYSTEM', host, true);
-      } else {
-        const isSseLive = Boolean(activeRunId) && i === entries.length - 1 && e.status === 'STREAMING';
-        const isExternalLive = Boolean(renderOpts?.isExternalActive) && i === entries.length - 1 && e.status === 'STREAMING';
-        const st = e.status === 'STREAMING' && !isSseLive && !isExternalLive ? 'INTERRUPTED' : (e.status || 'COMPLETED');
-        const block = createAssistantTurn({ turnId: e.turnId || e.id, provider: e.provider, modelId: e.modelId, resolvedModelId: e.resolvedModelId, status: st, costUsd: e.costUsd, tokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, checkpointId: e.checkpointId, createdAt: e.createdAt, completedAt: e.completedAt, openThought: isSseLive || isExternalLive }, { ...opts, onStreamFrame: () => scrollBottom(false) });
-        if (isSseLive) streamingBlock = { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };
-        else {
-          if (e.reasoningText) block.appendThought(e.reasoningText, true);
-          for (const evt of e.events || []) if ((evt.eventType !== 'thought_delta' || !e.reasoningText) && (evt.eventType !== 'assistant_delta' || !e.content)) block.applyEvent(evt, { isReplay: true });
-          const hasErrEvt = (e.events || []).some((ev) => ev.eventType === 'turn_error');
-          const rawErr = st === 'FAILED' && !hasErrEvt && e.content && /HTTP \d{3}:|RESOURCE_EXHAUSTED|\{\s*"error"/i.test(e.content) ? e.content : undefined;
-          if (e.content && !rawErr) block.setMarkdown(e.content);
-          if (!isExternalLive) {
-            block.finalize({ status: st, content: rawErr ? '' : (e.content || (e.status === 'STREAMING' ? 'Turn interrupted before completion (no active stream).' : '')), costUsd: e.costUsd, totalTokens: e.tokens ?? e.totalTokens ?? 0, inputTokens: e.inputTokens, outputTokens: e.outputTokens, inputCostUsd: e.inputCostUsd, outputCostUsd: e.outputCostUsd, resolvedModelId: e.resolvedModelId, checkpointId: e.checkpointId, completedAt: e.completedAt, error: rawErr });
-          }
-        }
-        host.append(block.turn);
-      }
-    }
-    if (frag) trailEl.replaceChildren(frag);
-    scrollBottom(true);
-    return streamingBlock;
+    allSubStepsById.clear();
+    return renderTranscriptIntoTrail({
+      entries, activeRunId, renderOpts, trailEl, opts: { ...opts, allSubStepsById }, mxEmptyState,
+      appendUserTurn, appendSubAgentAckCard, appendSystemCard,
+      isHandoffLinkedContent, isRedundantSubAgentSystemMsg, createAssistantTurn, scrollBottom,
+    });
   };
 
   const beginStreamingTurn = (turnId, provider, modelId) => {
     clearEmpty();
     const autoFollow = opts.shouldAutoScroll ? opts.shouldAutoScroll() : true;
-    const block = createAssistantTurn({ turnId, provider, modelId, status: 'STREAMING', costUsd: 0, tokens: 0, createdAt: new Date().toISOString(), openThought: true }, { ...opts, onStreamFrame: () => scrollBottom(false) });
+    const block = createAssistantTurn({ turnId, provider, modelId, status: 'STREAMING', costUsd: 0, tokens: 0, createdAt: new Date().toISOString(), openThought: true }, { ...opts, allSubStepsById, onStreamFrame: () => scrollBottom(false) });
     trailEl.append(block.turn);
     scrollBottom(autoFollow);
     return { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };
   };
-  return { renderTranscript, appendUserTurn, appendSystemCard, appendPendingMessageCard, appendSubAgentAckCard, beginStreamingTurn };
+  const syncSubAgentStatus = (subagentId, patch) => {
+    const row = subagentId ? allSubStepsById.get(subagentId) : null;
+    if (row && patch) row.update(patch);
+  };
+  return { renderTranscript, appendUserTurn, appendSystemCard, appendPendingMessageCard, appendSubAgentAckCard, beginStreamingTurn, syncSubAgentStatus };
 }

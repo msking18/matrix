@@ -16,7 +16,9 @@ const wsKeyOf = (wsId) => String(wsId || '').trim() || '__global__';
 export function createChatTabsManager(container, { ctx, mountHarness }) {
   const tabsByProject = new Map();
   const stateByProject = new Map();
-  let paneCleanups = [];
+  const paneCache = new Map();
+  const MAX_CACHED_PANES = 8;
+  let renderSeq = 0;
   let activeWsKey = wsKeyOf(ctx?.state?.workspaceId);
 
   const ensureProjectState = (wsKey) => {
@@ -25,9 +27,32 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     return { tabs: tabsByProject.get(wsKey), ps: stateByProject.get(wsKey) };
   };
 
+  const evictPane = (cacheKey) => {
+    const entry = paneCache.get(cacheKey);
+    if (!entry) return;
+    paneCache.delete(cacheKey);
+    try { entry.cleanup?.(); } catch { /* ignore */ }
+  };
+
+  const evictProjectPanes = (wsKey) => {
+    for (const [key, entry] of [...paneCache.entries()]) {
+      if (entry.wsKey === wsKey) evictPane(key);
+    }
+  };
+
+  const pruneLruPanes = (activeKeys) => {
+    if (paneCache.size <= MAX_CACHED_PANES) return;
+    const candidates = [...paneCache.values()]
+      .filter((e) => !activeKeys?.has(e.cacheKey))
+      .sort((a, b) => a.lastUsed - b.lastUsed);
+    while (paneCache.size > MAX_CACHED_PANES && candidates.length > 0) {
+      evictPane(candidates.shift().cacheKey);
+    }
+  };
+
   const cleanupPanes = () => {
-    for (const fn of paneCleanups) { try { fn?.(); } catch { /* ignore */ } }
-    paneCleanups = [];
+    renderSeq += 1;
+    for (const key of [...paneCache.keys()]) evictPane(key);
   };
 
   const resolveTabMeta = (spec) => {
@@ -60,7 +85,8 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
 
   const renderTabs = async (wsKey = activeWsKey) => {
     activeWsKey = wsKey;
-    cleanupPanes();
+    const seq = ++renderSeq;
+    const usedCacheKeys = new Set();
     const { tabs, ps } = ensureProjectState(wsKey);
     const shell = mk('section', 'chat-tabs-shell');
     const strip = renderChatTabStrip({
@@ -87,11 +113,13 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     const primTab = tabs.find((t) => t.key === ps.primaryKey) || tabs[0] || null;
     const paneSpecs = ps.split ? [primTab, ps.secondaryTab || null] : [primTab];
 
-    await Promise.all(paneSpecs.map((tab, idx) => mountSplitPaneHarness({
-      grid, tab, idx, split: ps.split, ctx, mountHarness, openTab, onPickCrossProjectChat: pickCrossProjectChat, paneCleanups,
-    })));
     shell.append(strip, grid);
     container?.replaceChildren?.(shell);
+
+    await Promise.all(paneSpecs.map((tab, idx) => mountSplitPaneHarness({
+      grid, tab, idx, split: ps.split, wsKey, ctx, mountHarness, openTab, onPickCrossProjectChat: pickCrossProjectChat, paneCache, usedCacheKeys, isStale: () => seq !== renderSeq,
+    })));
+    if (seq === renderSeq) pruneLruPanes(usedCacheKeys);
   };
 
   async function openTab(spec) {
@@ -134,6 +162,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     const idx = tabs.findIndex((t) => t.key === key);
     if (idx === -1) return;
     tabs.splice(idx, 1);
+    evictPane(`${wsKey}::${key}`);
     if (ps.primaryKey === key) ps.primaryKey = tabs[0]?.key ?? null;
     if (ps.secondaryTab?.key === key && wsKeyOf(ps.secondaryTab?.workspaceId) === wsKey) {
       ps.secondaryTab = tabs.find((t) => t.key !== ps.primaryKey) ?? null;
@@ -171,6 +200,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
           onChanged: async ({ removed }) => {
             if (removed) { tab.isolatedWorkspacePath = null; tab.branch = null; }
             await ctx?.refreshWorkspaceHealth?.();
+            evictPane(`${wsKey}::project:${nodeId}`);
             await renderTabs(wsKey);
           },
         });
@@ -180,6 +210,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
       if (tab && info) { tab.isolatedWorkspacePath = info.worktreePath; tab.branch = info.branch; }
       ctx?.showToast?.(`Isolated chat in worktree ${info?.branch || nodeId}`);
       await ctx?.refreshWorkspaceHealth?.();
+      evictPane(`${wsKey}::project:${nodeId}`);
       await renderTabs(wsKey);
       return info;
     } catch (err) {
@@ -190,7 +221,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
 
   return {
     openTab, closeTab, toggleSplit, toggleWorktree,
-    clearProject: (wsId) => { const k = wsKeyOf(wsId); tabsByProject.delete(k); stateByProject.delete(k); },
+    clearProject: (wsId) => { const k = wsKeyOf(wsId); evictProjectPanes(k); tabsByProject.delete(k); stateByProject.delete(k); },
     render: (wsId) => renderTabs(wsKeyOf(wsId ?? activeWsKey)),
     dispose: cleanupPanes,
   };

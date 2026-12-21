@@ -11,6 +11,8 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { EphemeralTokenGrant, ProviderId } from '../../shared-types/src/index.ts';
 import type { VaultEnclave } from './vault-enclave.ts';
 
@@ -40,7 +42,8 @@ const DEFAULT_TOKEN_TTL_MS = 5 * 60 * 1000;
 const PROTECTED_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /(^|[/\\])matrix\.db(-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to encrypted Matrix vault database is forbidden' },
   { pattern: /(^|[/\\])userdata([/\\]|$)/i, reason: 'Access to Electron userData vault directory is forbidden' },
-  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch)(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
+  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch|temp[/\\](?:quick-chat|impromptu))(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
+  { pattern: /(^|[/\\])app\.asar([/\\]|$)/i, reason: 'Access to packaged Matrix application bundle is forbidden' },
   { pattern: /(^|[/\\])\.git[/\\](hooks|config)([/\\]|$)/i, reason: 'Modification or inspection of .git/hooks or .git/config is forbidden' },
   { pattern: /(^|[~/\\])\.(ssh|aws)([/\\]|$)/i, reason: 'Access to user SSH or AWS credential directories is forbidden' },
   { pattern: /\.config[/\\]gcloud([/\\]|$)/i, reason: 'Access to gcloud credential directory is forbidden' },
@@ -191,6 +194,19 @@ export class EphemeralTokenManager {
 export function isProtectedPathOrCommand(target: string): { blocked: boolean; reason?: string } {
   for (const rule of PROTECTED_RULES) {
     if (rule.pattern.test(target)) return { blocked: true, reason: rule.reason };
+  }
+  const bundleDir = process.env.MATRIX_APP_BUNDLE_DIR?.trim()
+    || (typeof (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath === 'string'
+      && existsSync(join((process as NodeJS.Process & { resourcesPath: string }).resourcesPath, 'app.asar'))
+      ? (process as NodeJS.Process & { resourcesPath: string }).resourcesPath
+      : '');
+  if (bundleDir) {
+    const absTarget = resolve(target);
+    const absBundle = resolve(bundleDir);
+    const rel = relative(absBundle, absTarget);
+    if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) {
+      return { blocked: true, reason: 'Access to packaged Matrix application bundle is forbidden' };
+    }
   }
   return { blocked: false };
 }

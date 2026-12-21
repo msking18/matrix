@@ -7,7 +7,7 @@ import { compactMessagesForTargetWindow, compileCognitiveHandoff } from '../../.
 
 function isToolErrorOutput(content: string): boolean {
   const trimmed = content.trimStart();
-  if (/^Error:/i.test(trimmed)) return true;
+  if (/^Error(?:\s*\[|:)/i.test(trimmed)) return true;
   if (trimmed.startsWith('{')) {
     try { return (JSON.parse(trimmed) as { ok?: unknown }).ok === false; } catch { return false; }
   }
@@ -37,7 +37,7 @@ export function applySmallWindowCompaction(
 }
 
 const IMAGE_MASK_NOTE = '\n[Earlier image attachment(s) omitted from subsequent tool steps to save bandwidth]';
-const NEVER_MASK_TOOLS = new Set(['consult_planner']);
+const NEVER_MASK_TOOLS = new Set<string>();
 
 interface WireAttachmentLike {
   kind?: string;

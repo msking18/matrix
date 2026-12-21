@@ -13,7 +13,7 @@ import type {
 } from '../../../../../packages/storage/src/repositories/turns.repo.ts';
 import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/repositories/workspace-tasks.repo.ts';
 import type { PromoteProjectInput, PromoteProjectResult, TurnStreamEvent } from '../../ipc/harness-contracts.ts';
-import type { ImpromptuStore } from './impromptu-store.ts';
+import type { ImpromptuStore } from './quick-chat-store.ts';
 import type { ImpromptuTaskStatus } from './impromptu-tasks-store.ts';
 
 /** Dependency injection contract for {@link promoteImpromptuToProject}. */

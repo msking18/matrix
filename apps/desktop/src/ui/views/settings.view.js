@@ -174,6 +174,7 @@ export async function mountSettingsView(container, ctx, opts = {}) {
 
   const fieldCtx = {
     getScope: () => scope,
+    getSandboxStatus: () => snap.sandboxStatus || null,
     isOverridden: (path) => scope === 'project' && getNested(snap.projectOverrides, path) !== undefined,
     resetField: async (path) => {
       if (scope !== 'project') return;

@@ -147,7 +147,9 @@ export function applyOpenRouterThinking(
     return;
   }
   if (isEffortLevel(level)) {
-    payload.reasoning = { effort: toThreeTierEffort(level) };
+    const supportsXhigh = (/^anthropic\//i.test(request.modelId) && ANTHROPIC_XHIGH_RE.test(request.modelId))
+      || /^openai\/gpt-[6-9]/i.test(request.modelId);
+    payload.reasoning = { effort: supportsXhigh && (level === 'xhigh' || level === 'max') ? 'xhigh' : toThreeTierEffort(level) };
     return;
   }
   if (typeof budget === 'number' && budget > 0) {

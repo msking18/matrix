@@ -30,7 +30,7 @@ const runBtn = async (ctx, btn, fn) => {
 };
 
 /** Renders the Sub-Agents tab from subagent:list and live SUBAGENT_PROGRESS updates (including terminal states). */
-export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, onRefresh }) {
+export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, onRefresh, onSubAgentMutated, onSyncSubAgents }) {
   host.replaceChildren(mk('div', 'muted mono', 'Loading sub-agents...', null, { fontSize: '11px' }));
   void (async () => {
     let list = [];
@@ -52,10 +52,18 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
       const prev = byId.get(key) || {};
       byId.set(key, { ...prev, ...s, subagentId: s.subagentId || prev.subagentId, status: st, info: s.error || s.message || s.summary || prev.info || '' });
     };
-    for (const s of list) upsert(s);
     for (const s of liveSubAgents || []) upsert(s);
+    for (const s of list) {
+      upsert(s);
+      const key = s?.subagentId || s?.childNodeId || s?.runId;
+      if (key && Array.isArray(liveSubAgents)) {
+        const li = liveSubAgents.findIndex((x) => (x.subagentId || x.childNodeId || x.runId) === key);
+        if (li >= 0) liveSubAgents[li] = { ...liveSubAgents[li], ...s, status: String(s?.status || liveSubAgents[li].status || 'RUNNING').toUpperCase() };
+      }
+    }
 
     const items = [...byId.values()];
+    onSyncSubAgents?.(items);
     if (!items.length) { host.replaceChildren(mk('div', 'muted mono', 'No active or recent sub-agents.', null, { fontSize: '11px' })); return; }
 
     const frag = document.createDocumentFragment();
@@ -73,11 +81,18 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
         const acts = mk('div', 'inspector-sub-actions');
         const addBtn = (lbl, cls, fn) => { const b = mk('button', `btn btn-xs ${cls}`.trim(), lbl, { type: 'button' }); b.addEventListener('click', () => fn(b)); acts.append(b); };
         addBtn('Open ⤢', 'btn-ghost', () => void ctx?.openNodeHarness?.(item.subagentId));
+        const patchLive = (patch) => {
+          if (Array.isArray(liveSubAgents)) {
+            const li = liveSubAgents.findIndex((s) => (s.subagentId || s.childNodeId || s.runId) === item.subagentId);
+            if (li >= 0) liveSubAgents[li] = { ...liveSubAgents[li], ...patch };
+          }
+          onSubAgentMutated?.(item.subagentId, patch);
+        };
         if (st === 'RUNNING') {
-          addBtn('Cancel', 'btn-danger', (b) => void runBtn(ctx, b, async () => { await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: false }); ctx?.showToast?.('Sub-agent cancelled'); onRefresh?.(); }));
-          addBtn('Cancel & Revert', 'btn-danger', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: true }); ctx?.showToast?.(`Cancelled & reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
+          addBtn('Cancel', 'btn-danger', (b) => void runBtn(ctx, b, async () => { await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: false }); patchLive({ status: 'ABORTED', message: 'Cancelled by user' }); ctx?.showToast?.('Sub-agent cancelled'); onRefresh?.(); }));
+          addBtn('Cancel & Revert', 'btn-danger', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: true }); patchLive({ status: 'ABORTED', reverted: true, message: 'Cancelled & reverted' }); ctx?.showToast?.(`Cancelled & reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
         } else {
-          if (st === 'COMPLETED' && edCount > 0 && !item.reverted) addBtn('Revert ↩', '', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:revert', { subagentId: item.subagentId }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
+          if (st === 'COMPLETED' && edCount > 0 && !item.reverted) addBtn('Revert ↩', '', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:revert', { subagentId: item.subagentId }); patchLive({ reverted: true }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
           addBtn('Dismiss', 'btn-ghost', (b) => void runBtn(ctx, b, async () => {
             const api = typeof window !== 'undefined' ? window.matrixApi : null;
             if (typeof api?.subagentDismiss === 'function') await api.subagentDismiss(item.subagentId); else await ctx.invokeIpc('subagent:dismiss', { subagentId: item.subagentId });

@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
-import { pruneWorkspaceCheckpoints } from '../../../../../packages/sandbox/src/index.ts';
+import { getCachedSandboxCapabilities, pruneWorkspaceCheckpoints } from '../../../../../packages/sandbox/src/index.ts';
 import { MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
 import type { SettingsArchiveIpcChannelMap } from '../../ipc/settings-archive-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
@@ -30,10 +30,42 @@ type TypedHandlers = {
 /** Builds the typed settings, archive/delete, search, stack-detection, and compaction IPC handlers. */
 export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps): TypedHandlers {
   const { getRuntime, globalRegistry } = deps;
+  const readSandboxStatus = () => {
+    const caps = getCachedSandboxCapabilities({ triggerBackgroundRefresh: true });
+    if (!caps) {
+      return {
+        platform: process.platform,
+        effectiveTier: 'Detecting…',
+        hasDocker: false,
+        hasPodman: false,
+        hasBwrap: false,
+        bwrapUserNsOk: false,
+        hasSandboxExec: false,
+        hasWslBwrap: false,
+      };
+    }
+    const effectiveTier =
+      caps.platform === 'linux' && caps.hasBwrap && caps.bwrapUserNsOk ? 'TIER1_KERNEL (bwrap)'
+        : caps.platform === 'darwin' && caps.hasSandboxExec ? 'TIER1_KERNEL (sandbox-exec)'
+          : caps.platform === 'win32' && caps.hasWslBwrap ? 'TIER1_WSL2_BWRAP (WSL2 bwrap)'
+            : caps.hasDocker ? 'TIER2_CONTAINER (Docker)'
+              : caps.hasPodman ? 'TIER2_CONTAINER (Podman)'
+                : 'HOST_DEGRADED (Approval gates enforced)';
+    return {
+      platform: caps.platform,
+      effectiveTier,
+      hasDocker: caps.hasDocker,
+      hasPodman: caps.hasPodman,
+      hasBwrap: caps.hasBwrap,
+      bwrapUserNsOk: caps.bwrapUserNsOk,
+      hasSandboxExec: caps.hasSandboxExec,
+      hasWslBwrap: caps.hasWslBwrap,
+    };
+  };
   const readEffective = () => {
     const rt = getRuntime();
     const global = globalRegistry.settings.getGlobalSettings();
-    return { global, projectOverrides: rt.workspaceService.getProjectOverrides(), effective: rt.workspaceService.getSettings() };
+    return { global, projectOverrides: rt.workspaceService.getProjectOverrides(), effective: rt.workspaceService.getSettings(), sandboxStatus: readSandboxStatus() };
   };
 
   return {

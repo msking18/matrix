@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyMigrations, DagRepository, MatrixDatabase } from '../../../packages/storage/src/index.ts';
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
-import { ImpromptuStore } from '../src/server/registry/impromptu-store.ts';
+import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
 
 describe('Per-chat Planner & Sub-Agent model persistence', () => {
   it('persists orchestrationOverride independently per project DAG node', () => {

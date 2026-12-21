@@ -22,7 +22,7 @@ export interface PendingToolApproval {
   capability: ToolCapability;
   toolName: string;
   targetPreview: string;
-  conflictKind?: 'capability' | 'file_lease';
+  conflictKind?: 'capability' | 'file_lease' | 'cold_resume';
   folderPath?: string;
   permissionScope?: PermissionScope;
   workingDir?: string;
@@ -33,7 +33,7 @@ export interface PendingToolApproval {
 /** Decision submitted by a window/CLI client via approval resolution. */
 export interface ToolApprovalDecision {
   approved: boolean;
-  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree';
+  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree' | 'compact' | 'full';
   alwaysAllow?: boolean;
   workingDir?: string;
   reason?: string;
@@ -49,7 +49,7 @@ export interface ToolApprovalRequest {
   capability: ToolCapability;
   toolName: string;
   targetPreview: string;
-  conflictKind?: 'capability' | 'file_lease';
+  conflictKind?: 'capability' | 'file_lease' | 'cold_resume';
   folderPath?: string;
   permissionScope?: PermissionScope;
   workingDir?: string;

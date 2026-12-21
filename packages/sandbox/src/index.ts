@@ -41,8 +41,51 @@ export type { WorkspaceCheckpointPruneResult } from './checkpoint-cas.helper.ts'
 export { SandboxExecutor } from './sandbox-executor.ts';
 export type { SandboxExecutionParams, SandboxExecutionPlan } from './sandbox-executor.ts';
 
-export { probeSandboxCapabilities, resolveSandboxSpawnSpec } from './sandbox-spawn.helper.ts';
+export {
+  clearSandboxCapabilitiesCache,
+  getCachedSandboxCapabilities,
+  probeSandboxCapabilities,
+  probeSandboxCapabilitiesAsync,
+  resolveSandboxSpawnSpec,
+} from './sandbox-spawn.helper.ts';
 export type { ActualSandboxTier, SandboxCapabilities, SandboxSpawnSpec } from './sandbox-spawn.helper.ts';
+
+export {
+  createDefaultSandboxPolicy,
+  getDefaultDeniedReadPaths,
+  getDefaultDeniedWritePaths,
+  hasBlockingGap,
+  narrowSandboxPolicy,
+  selectSandboxTier,
+} from './sandbox-policy.types.ts';
+export type {
+  BackendPlanResult,
+  EnforcementGap,
+  SandboxNetworkMode,
+  SandboxPolicy,
+  SandboxRiskSignals,
+} from './sandbox-policy.types.ts';
+
+export { buildLinuxBwrapArgs, planLinuxBwrapExecution } from './backends/linux-bwrap.backend.ts';
+export { buildDarwinSbplFromPolicy, planDarwinSeatbeltExecution } from './backends/darwin-seatbelt.backend.ts';
+export { planWin32Execution, toWslPath } from './backends/win32-host.backend.ts';
+export {
+  buildHardenedContainerArgs,
+  DEFAULT_CONTAINER_IMAGE,
+  detectDevcontainerImage,
+  isSafeContainerImageName,
+  planContainerExecution,
+  selectContainerRuntime,
+} from './backends/container.backend.ts';
+export type { ContainerRuntime } from './backends/container.backend.ts';
+export {
+  buildSessionExecArgs,
+  ensureSessionContainer,
+  listActiveSessionContainers,
+  stopAllSessionContainers,
+  stopSessionContainer,
+} from './backends/session-container.manager.ts';
+export type { SessionContainerEntry } from './backends/session-container.manager.ts';
 
 export {
   compileGitignoreRule,

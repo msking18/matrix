@@ -18,14 +18,23 @@ function computeUiBudget(info) {
   const cliff = Number(info.pricingCliffTokens) > 0 ? Number(info.pricingCliffTokens) : null;
   const capMode = info.contextWindowCapMode || 'auto';
   const customCap = Math.max(16_000, Number(info.contextWindowCapTokens) || 200_000);
+  const modelUsable = Math.max(4_096, rawCtx - outRes - thinkRes);
   const sweetSpot = capMode === 'full'
     ? null
     : capMode === 'custom'
       ? customCap
       : (cliff ? Math.floor(cliff * 0.9) : (rawCtx > 256_000 ? 200_000 : null));
-  const capReason = capMode === 'full' ? 'full' : capMode === 'custom' ? 'custom' : (sweetSpot ? 'auto' : null);
-  let eff = Math.max(4_096, rawCtx - outRes - thinkRes);
-  if (sweetSpot) eff = Math.min(eff, sweetSpot);
+  const globalCeiling = sweetSpot ? Math.min(modelUsable, sweetSpot) : modelUsable;
+  const modelKey = info.provider && info.modelId ? `${info.provider}::${info.modelId}` : '';
+  const rawModelCap = modelKey && Number(info.modelContextCaps?.[modelKey]) > 0 ? Math.round(Number(info.modelContextCaps[modelKey])) : null;
+  const eff = rawModelCap ? Math.max(16_000, Math.min(globalCeiling, rawModelCap)) : globalCeiling;
+  const capReason = rawModelCap && rawModelCap < globalCeiling
+    ? 'model'
+    : capMode === 'full'
+      ? 'full'
+      : capMode === 'custom'
+        ? (customCap > modelUsable ? 'clamped' : 'custom')
+        : (sweetSpot && globalCeiling === sweetSpot ? 'auto' : null);
   const sysTok = Number(info.systemToolTokens) > 0 ? Math.round(Number(info.systemToolTokens)) : SYSTEM_TOOL_RESERVE;
   const historyTok = Math.ceil((Number(info.historyChars) || 0) / CHARS_PER_TOKEN);
   const draftTok = Math.ceil((Number(info.draftChars) || 0) / CHARS_PER_TOKEN);
@@ -35,7 +44,7 @@ function computeUiBudget(info) {
   const pct = Math.min(100, Math.round((usedTok / Math.max(1, eff)) * 100));
   const compactPct = Math.max(50, Math.min(95, Math.round(Number(info.autoCompactTriggerPct) || 78)));
   const triggerTok = Math.floor(eff * (compactPct / 100));
-  return { rawCtx, eff, outRes, thinkRes, cliff, sweetSpot, capMode, capReason, customCap, sysTok, historyTok, draftTok, actualPromptTok, isActual, usedTok, pct, compactPct, triggerTok };
+  return { rawCtx, modelUsable, globalCeiling, modelKey, rawModelCap, eff, outRes, thinkRes, cliff, sweetSpot, capMode, capReason, customCap, sysTok, historyTok, draftTok, actualPromptTok, isActual, usedTok, pct, compactPct, triggerTok };
 }
 
 /** Creates the composer context pill (`Ctx 12k / 180k`) and its expandable breakdown popover. */
@@ -52,7 +61,7 @@ export function createComposerContextPill({ onCompact, onChangeCapMode, showComp
 
   let open = false;
   let lastSig = '';
-  let lastInfo = { provider: '', modelId: '', contextWindow: 128_000, maxOutputTokens: 16_384, contextWindowCapMode: 'auto', contextWindowCapTokens: 200_000, autoCompactTriggerPct: 78, systemToolTokens: 0, actualPromptTokens: 0, historyChars: 0, draftChars: 0, thinkingLevel: 'auto', pricingCliffTokens: null };
+  let lastInfo = { provider: '', modelId: '', contextWindow: 128_000, maxOutputTokens: 16_384, contextWindowCapMode: 'auto', contextWindowCapTokens: 200_000, modelContextCaps: {}, autoCompactTriggerPct: 78, systemToolTokens: 0, actualPromptTokens: 0, historyChars: 0, draftChars: 0, thinkingLevel: 'auto', pricingCliffTokens: null };
 
   const setOpen = (next) => {
     open = typeof next === 'boolean' ? next : !open;
@@ -63,17 +72,21 @@ export function createComposerContextPill({ onCompact, onChangeCapMode, showComp
 
   const renderPopover = () => {
     const b = computeUiBudget(lastInfo);
-    const effSuffix = b.capReason === 'full' && b.rawCtx > 256_000
-      ? ' (full window)'
-      : b.capReason === 'custom' && b.eff === b.sweetSpot
-        ? ' (custom cap)'
-        : b.capReason === 'auto' && b.eff === b.sweetSpot
-          ? ' (sweet spot)'
-          : '';
+    const effSuffix = b.capReason === 'model'
+      ? ' (model cap)'
+      : b.capReason === 'clamped'
+        ? ' (model max)'
+        : b.capReason === 'custom'
+          ? ' (global max)'
+          : b.capReason === 'auto'
+            ? ' (sweet spot)'
+            : b.capReason === 'full' && b.rawCtx > 256_000
+              ? ' (full window)'
+              : '';
     const rows = [
       ['Model', `${lastInfo.provider ? `${lastInfo.provider}/` : ''}${lastInfo.modelId || '—'}`],
       ['Raw window', `${fmtK(b.rawCtx)} tok${b.cliff ? ` (>${fmtK(b.cliff)} cliff)` : ''}`],
-      ['Effective budget', `${fmtK(b.eff)} tok${effSuffix}`],
+      ['Effective budget', `${fmtK(b.eff)} tok${effSuffix}`, 'eff'],
       ...(b.isActual ? [['Last API call', `${fmtK(b.actualPromptTok)} tok (actual)`]] : []),
       ['System & tools', `~${fmtK(b.sysTok)} tok`],
       ['History turns', `~${fmtK(b.historyTok)} tok`],
@@ -82,13 +95,14 @@ export function createComposerContextPill({ onCompact, onChangeCapMode, showComp
       ['Epoch auto-compact', `at ${fmtK(b.triggerTok)} tok (${b.compactPct}%)`, 'compact'],
     ];
     let capRow = null;
+    let modelCapRow = null;
     let compactRow = null;
     if (onChangeCapMode) {
       const selVal = b.capMode === 'full' ? 'full' : b.capMode === 'custom' ? 'custom' : 'auto';
       const opts = [
         ['auto', 'Auto (200k sweet spot)'],
         ['full', 'Full window (no cap)'],
-        ['custom', `Custom (${fmtK(b.customCap)})`],
+        ['custom', `Global max (${fmtK(b.customCap)})`],
       ];
       const capSel = h('select', {
         className: 'mx-select mx-mono',
@@ -101,6 +115,33 @@ export function createComposerContextPill({ onCompact, onChangeCapMode, showComp
       }, opts.map(([v, l]) => h('option', { value: v, selected: v === selVal }, l)));
       capSel.value = selVal;
       capRow = h('div', { className: 'mx-ctx-pop-row' }, h('span', { className: 'mx-ink-3' }, 'Budget cap'), capSel);
+
+      if (b.modelKey && b.globalCeiling > 16_000) {
+        const capValLabel = h('span', { className: 'mx-mono mx-tabular' }, b.eff >= b.globalCeiling ? `Max (${fmtK(b.globalCeiling)})` : fmtK(b.eff));
+        const capSlider = h('input', {
+          className: 'mx-range', type: 'range', min: '16000', max: String(b.globalCeiling), step: '4000', value: String(Math.min(b.globalCeiling, Math.max(16_000, b.eff))), 'aria-label': 'Model cap',
+          onClick: (ev) => ev.stopPropagation(),
+          onInput: (ev) => {
+            ev.stopPropagation();
+            const v = Math.max(16_000, Math.min(b.globalCeiling, Math.round(Number(capSlider.value) || b.globalCeiling)));
+            const nextCaps = { ...(lastInfo.modelContextCaps || {}) };
+            if (v >= b.globalCeiling) delete nextCaps[b.modelKey]; else nextCaps[b.modelKey] = v;
+            lastInfo = { ...lastInfo, modelContextCaps: nextCaps };
+            const nb = computeUiBudget(lastInfo);
+            capValLabel.textContent = v >= b.globalCeiling ? `Max (${fmtK(b.globalCeiling)})` : fmtK(v);
+            const effEl = pop.querySelector('[data-row-key="eff"]')?.lastElementChild;
+            if (effEl) effEl.textContent = `${fmtK(nb.eff)} tok${v < b.globalCeiling ? ' (model cap)' : ''}`;
+            const cmpEl = pop.querySelector('[data-row-key="compact"]')?.lastElementChild;
+            if (cmpEl) cmpEl.textContent = `at ${fmtK(nb.triggerTok)} tok (${nb.compactPct}%)`;
+          },
+          onChange: (ev) => {
+            ev.stopPropagation();
+            const v = Math.max(16_000, Math.min(b.globalCeiling, Math.round(Number(capSlider.value) || b.globalCeiling)));
+            onChangeCapMode({ modelContextCaps: { [b.modelKey]: v >= b.globalCeiling ? null : v } });
+          },
+        });
+        modelCapRow = h('div', { className: 'mx-ctx-pop-row' }, h('span', { className: 'mx-ink-3' }, 'Model cap'), h('div', { className: 'mx-range-row' }, capSlider, capValLabel));
+      }
 
       const valLabel = h('span', { className: 'mx-mono mx-tabular' }, `${b.compactPct}%`);
       const slider = h('input', {
@@ -135,6 +176,7 @@ export function createComposerContextPill({ onCompact, onChangeCapMode, showComp
       h('div', { className: 'mx-ctx-pop-head' }, h('strong', null, 'Context Window'), h('span', { className: 'mx-meta-line mx-tabular' }, `${b.pct}% used`)),
       ...rows.map(([k, v, key]) => h('div', { className: 'mx-ctx-pop-row', ...(key ? { dataset: { rowKey: key } } : {}) }, h('span', { className: 'mx-ink-3' }, k), h('span', { className: 'mx-mono mx-tabular' }, v))),
       capRow,
+      modelCapRow,
       compactRow,
       showCompact && onCompact ? h('div', { className: 'mx-ctx-pop-foot' },
         mxButton({ label: 'Compact now (/compact)', size: 'sm', onClick: () => { setOpen(false); void onCompact(); } }),

@@ -166,7 +166,7 @@ export async function loadHarnessTarget(ctx, mode, target) {
   if (mode === 'project') {
     const isSub = String(target.nodeId || '').startsWith('sub-');
     const [graphRes, txRes, subRes] = await Promise.all([
-      ctx.invokeIpc('dag:getWorkspaceGraph', {}),
+      isSub ? ctx.invokeIpc('dag:getWorkspaceGraph', {}).catch(() => ({ nodes: [], edges: [], groups: [] })) : ctx.invokeIpc('dag:getWorkspaceGraph', {}),
       ctx.invokeIpc('orchestrator:getNodeTranscript', { nodeId: target.nodeId }).catch(() => ({ transcript: [] })),
       isSub ? ctx.invokeIpc('subagent:get', { subagentId: target.nodeId }).catch(() => ({ run: null })) : Promise.resolve({ run: null }),
     ]);

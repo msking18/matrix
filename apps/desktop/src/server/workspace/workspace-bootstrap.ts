@@ -95,13 +95,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     runtimeOptions: {
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
-      agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo,
+      agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo, globalDbPath: globalRegistry.dbPath,
       globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
-    ...options, workspaceDir: null, globalVault: globalRegistry.vault,
+    ...options, workspaceDir: null, globalDbPath: globalRegistry.dbPath, globalVault: globalRegistry.vault,
     globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager, eventBus,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
@@ -137,6 +137,8 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       mcpRegistry: liveProxy(() => resolveRuntime().mcpRegistry),
       dlpFirewall: liveProxy(() => resolveRuntime().dlpFirewall),
       getActiveWorkspace: () => toWorkspaceRunnerView(resolveRuntime(), globalRegistry),
+      getSubagentManager: () => resolveRuntime().subagentManager,
+      getBackgroundTaskManager: () => resolveRuntime().backgroundTaskManager,
       getWorkspaceById: (wsId?: string) => toWorkspaceRunnerView(resolveRuntime(wsId), globalRegistry, wsId),
       getAllWorkspaces: () => pool.listOpen().map((w) => toWorkspaceRunnerView(pool.get(w.workspaceId)!, globalRegistry, w.workspaceId)).filter((v): v is NonNullable<typeof v> => Boolean(v)),
     });

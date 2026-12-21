@@ -3,6 +3,7 @@
  * thinking-step capture, live user-input injection, and auto-cleanup of temp DAG nodes.
  */
 import { randomUUID } from 'node:crypto';
+import { narrowSandboxPolicy, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
 import type { AgentRole, ChatMessage, ConversationNodeRecord, ConversationNodeStatus, LLMProviderAdapter, NormalizedToolCall, ProviderId, ThinkingLevel, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type { ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { TurnsRepository } from '../../../../../packages/storage/src/index.ts';
@@ -14,6 +15,8 @@ import { buildStepWireMessages } from '../turns/context-compactor.helper.ts';
 import { registerSubCheckpoint } from '../turns/turn-revert-service.ts';
 import { resolveEffectiveMaxOutputTokens } from '../registry/matrix-settings.helper.ts';
 import { buildSubAgentContext, executeSubAgentToolCalls, finalizeSubAgentFailure, finalizeSubAgentSuccess, isModel404, setupSubAgentDagAndStore } from './subagent-context.helper.ts';
+import { ToolLoopDetector } from '../turns/guidance/loop-detector.ts';
+import { appendReminderToLastToolMessage, formatSystemReminder } from '../turns/step-reminders.helper.ts';
 
 type RoleCfg = { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel };
 /** Orchestration & role model routing settings shape (compatible with MatrixSettings). */
@@ -28,11 +31,12 @@ export interface ResolvedSubAgentModel { provider: ProviderId; modelId: string; 
 
 /** Parameters accepted by {@link runSubAgentDelegation}. */
 export interface SubAgentDelegationParams {
-  subagentId?: string; task: string; role?: string; targetFiles?: string[]; thinkingLevel?: ThinkingLevel;
+  subagentId?: string; fastPath?: boolean; task: string; role?: string; targetFiles?: string[]; thinkingLevel?: ThinkingLevel;
   priorMessages?: ChatMessage[]; consumeUserInputs?: () => string[]; onStep?: (step: SubAgentStepLog) => void; onCleanupNode?: (childNodeId: string) => void;
   workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; depth: number; isolation?: 'shared' | 'worktree';
   parentTarget: { mode: 'project' | 'impromptu'; workspaceId?: string; projectId?: string; nodeId?: string; turnId?: string; checkpointId?: string; provider: ProviderId; modelId: string; isTemporary?: boolean };
   parentTurnId?: string; parentCheckpointId?: string;
+  parentSandboxPolicy?: SandboxPolicy; childSandboxOverrides?: Partial<SandboxPolicy>;
   rt: { workspaceDir?: string; memoryWorkspaceDir?: string; dagRepo?: { createNode(n: ConversationNodeRecord): void; createEdge(e: { id: string; projectId: string; sourceNodeId: string; targetNodeId: string; edgeType: 'SEQUENTIAL'; createdAt: string }): void; updateNodeStatus(id: string, status: ConversationNodeStatus): void }; dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown }; turnsRepo?: TurnsRepository; usageRepo?: { recordUsage(r: UsageLedgerRecord): void }; provRepo?: ToolExecContext['provRepo']; turnService?: ToolExecContext['turnService']; backgroundTaskManager?: ToolExecContext['backgroundTaskManager']; scanner?: ToolExecContext['scanner']; skillsManager?: ToolExecContext['skillsManager']; mcpRegistry?: ToolExecContext['mcpRegistry']; dlpFirewall?: ToolExecContext['dlpFirewall']; tasksRepo?: ToolExecContext['tasksRepo']; fileLeaseGuard?: ToolExecContext['fileLeaseGuard']; isSharedTree?: boolean; mailbox?: unknown; artifactStore?: unknown; worktreeCoordinator?: unknown } | null;
   settings?: OrchestrationSettingsView; projectOverrides?: OrchestrationSettingsView; signal: AbortSignal; checkpointId?: string;
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
@@ -62,7 +66,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
   const scrub = (s: string) => rt?.dlpFirewall?.scrub(s).sanitizedText ?? s;
 
   let seq = 0, stepSeq = 0;
-  const { childNodeId, turnStore, assistantTurnId } = setupSubAgentDagAndStore({ parentTarget, rt, subId, subCkptId, childRole, task, provider: resolved.provider, modelId: resolved.modelId });
+  const { childNodeId, turnStore, assistantTurnId } = setupSubAgentDagAndStore({ fastPath: params.fastPath, parentTarget, rt, subId, subCkptId, childRole, task, provider: resolved.provider, modelId: resolved.modelId });
   const provTurnId = params.parentTurnId ?? parentTarget.turnId ?? assistantTurnId ?? subId;
   const parentCkptId = params.parentCheckpointId ?? parentTarget.checkpointId;
   if (parentCkptId && rt?.workspaceDir && subCkptId && subCkptId !== parentCkptId) {
@@ -89,11 +93,18 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       return { ok: false, status: 'FAILED', subagentId: subId, childNodeId, checkpointId: subCkptId, error, provider: resolved.provider, modelId: resolved.modelId, role: childRole, editedFiles: [] };
     }
     const includeBuiltinMemory = (params.settings?.memoryBackend ?? 'builtin') === 'builtin';
+    const effectiveChildSandboxPolicy = params.parentSandboxPolicy
+      ? narrowSandboxPolicy(params.parentSandboxPolicy, params.childSandboxOverrides)
+      : undefined;
+    if (effectiveChildSandboxPolicy && params.emitProgress) {
+      emitProgress(`Sandbox policy inherited (${effectiveChildSandboxPolicy.requestedTier}, net=${effectiveChildSandboxPolicy.networkMode})`, { subagentId: subId });
+    }
     const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, includeBuiltinMemory, thinkingVerbosity: settings?.thinkingVerbosity, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
     let activeAdapter = adapter, activeKeyId = apiKeyId, retried404 = false;
     const drainInputs = () => { for (const msg of params.consumeUserInputs?.() ?? []) { messages.push({ role: 'user', content: msg }); pushStep({ kind: 'user', text: msg }); } };
     const maxSteps = Math.max(1, Math.min(100, Number(settings?.orchestration?.maxSubAgentSteps ?? 25)));
     const effectiveMaxOutputTokens = resolveEffectiveMaxOutputTokens(settings?.maxOutputTokens, childThinking);
+    const loopDetector = new ToolLoopDetector();
     for (let step = 0; step < maxSteps; step++) {
       if (signal.aborted) throw signal.reason ?? Object.assign(new Error('Sub-agent aborted'), { name: 'AbortError' });
       drainInputs();
@@ -133,12 +144,15 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       if (stepThought.trim()) pushStep({ kind: 'thought', text: stepThought.trim().slice(0, 800) });
       if (calls.length === 0) break;
       messages.push({ role: 'assistant', content: stepText || '', toolCalls: calls, ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepThought ? { reasoningContent: stepThought } : {}) });
-      await executeSubAgentToolCalls({ calls, toolCtx, executeTool, messages, editedFiles, signal, subId, childNodeId, scrub, emitProgress, emitTurn, pushStep });
+      await executeSubAgentToolCalls({ calls, toolCtx, executeTool, messages, editedFiles, signal, subId, childNodeId, scrub, loopDetector, emitProgress, emitTurn, pushStep });
+      const esc = loopDetector.consumePendingEscalation();
+      if (esc?.level === 'block_report' && esc.blockReport) { summary += (summary ? '\n\n' : '') + esc.blockReport; break; }
+      if ((esc?.level === 'nudge' || esc?.level === 'reflect') && esc.message) appendReminderToLastToolMessage(messages, formatSystemReminder([esc.message]));
       drainInputs();
     }
-    return finalizeSubAgentSuccess({ parentTarget, rt, turnStore, assistantTurnId, provTurnId, childNodeId, subId, subCkptId, childRole, activeProvider, requestedModelId: resolved.modelId, resolvedApiKeyId, resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog, usageAcc, summary, reasoningText, editedFiles, stepsExecuted, t0, emitProgress });
+    return finalizeSubAgentSuccess({ parentTarget, rt, turnStore, assistantTurnId, provTurnId: params.fastPath ? undefined : provTurnId, childNodeId, subId, subCkptId, childRole, activeProvider, requestedModelId: resolved.modelId, resolvedApiKeyId, resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog, usageAcc, summary, reasoningText, editedFiles, stepsExecuted, t0, emitProgress });
   } catch (err) {
-    return finalizeSubAgentFailure({ err, signal, parentTarget, rt, turnStore, assistantTurnId, provTurnId, childNodeId, subId, subCkptId, childRole, activeProvider, activeModelId, requestedModelId: resolved.modelId, resolvedApiKeyId, resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog, usageAcc, summary, reasoningText, editedFiles, t0, emitProgress });
+    return finalizeSubAgentFailure({ err, signal, parentTarget, rt, turnStore, assistantTurnId, provTurnId: params.fastPath ? undefined : provTurnId, childNodeId, subId, subCkptId, childRole, activeProvider, activeModelId, requestedModelId: resolved.modelId, resolvedApiKeyId, resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog, usageAcc, summary, reasoningText, editedFiles, t0, emitProgress });
   } finally {
     if (childNodeId) { try { if (params.onCleanupNode) params.onCleanupNode(childNodeId); else rt?.dagLifecycle?.deleteNode(childNodeId, false); } catch { /* best-effort */ } }
   }

@@ -185,9 +185,13 @@ test('chat-tabs-manager supports per-project tabs, 2-pane split view, and worktr
     assert.equal(mountedTargets.length, 2);
     await mgr.toggleSplit(true);
     assert.equal(host.querySelectorAll('.chat-split-pane').length, 2);
-    assert.equal(mountedTargets.length, 4);
+    assert.equal(mountedTargets.length, 2);
+    const paneTexts = host.querySelectorAll('.chat-split-pane').map((el: any) => el.textContent);
+    assert.equal(paneTexts.some((t: string) => t.includes('mounted:n-2')), true);
+    assert.equal(paneTexts.some((t: string) => t.includes('mounted:n-1')), true);
     await mgr.toggleWorktree('ws-a', 'n-1');
     assert.equal(ipcCalls.some((c) => c.ch === 'worktree:create' && c.payload.nodeId === 'n-1'), true);
+    assert.equal(mountedTargets.length, 3);
     const { buildStreamingConcurrencyControls } = await import('../src/ui/components/harness-concurrency.js');
     const seenModes: string[] = [];
     const ctrl = buildStreamingConcurrencyControls({ mk: (t: string, c?: string, tx?: string, p?: any) => Object.assign(dom.mkNode(t), c ? { className: c } : {}, tx != null ? { textContent: tx } : {}, p || {}), onFollowupSubmit: (m: string) => seenModes.push(m) });

@@ -17,7 +17,7 @@ import { AgentTurnRunner, type ActiveWorkspaceRunnerView } from '../src/server/t
 import { createWorkspaceSettingsHandlers } from '../src/server/ipc/workspace-settings-handlers.ts';
 import { createProjectFolderAuthorizer } from '../src/server/turns/folder-permission.helper.ts';
 import { createToolAuthorizer, enqueueSubAgentContinuations, NodeContinuationQueue } from '../src/server/turns/turn-runner-helpers.ts';
-import { createImpromptuToolAuthorizer } from '../src/server/turns/impromptu-workspace.helper.ts';
+import { createImpromptuToolAuthorizer } from '../src/server/turns/quick-chat-workspace.helper.ts';
 import { createProjectTurnStore } from '../src/server/turns/turn-store.ts';
 import { buildAttachmentPreviewUrl } from '../src/ui/components/harness-composer-chips.js';
 import { mountProvenanceBlameView } from '../src/ui/views/provenance-blame.view.js';

@@ -75,6 +75,8 @@ export type SandboxProfile =
 const DEFAULT_MEMORY_LIMIT_MB = 2048;
 const DEFAULT_PIDS_LIMIT = 256;
 
+import { getDefaultDeniedReadPaths, getDefaultDeniedWritePaths } from './sandbox-policy.types.ts';
+
 function escapeSbplPath(targetPath: string): string {
   return targetPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
@@ -85,13 +87,19 @@ function buildDarwinSbplProfile(options: SandboxProfileOptions): string {
     : '(deny network-outbound)\n(deny network-inbound)';
   const workspace = escapeSbplPath(options.workspacePath);
   const scratch = escapeSbplPath(options.scratchPath);
+  const denyReads = getDefaultDeniedReadPaths()
+    .map((p) => `(deny file-read* (subpath "${escapeSbplPath(p)}"))`);
+  const denyWrites = getDefaultDeniedWritePaths(options.workspacePath)
+    .map((p) => `(deny file-write* (subpath "${escapeSbplPath(p)}"))`);
   return [
     '(version 1)',
     '(deny default)',
     '(allow process*)',
     '(allow sysctl-read)',
     '(allow file-read*)',
+    ...denyReads,
     `(allow file-write* (subpath "${workspace}") (subpath "${scratch}") (subpath "/tmp"))`,
+    ...denyWrites,
     networkDirective,
   ].join('\n');
 }

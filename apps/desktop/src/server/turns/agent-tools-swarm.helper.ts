@@ -106,6 +106,7 @@ export async function executeSwarmTool(ctx: ToolExecContext, call: NormalizedToo
       maxConcurrentWorkers: optNum(args.maxConcurrentWorkers),
       contractLockFiles: optStrArr(args.contractLockFiles),
       workers: parseWorkers(args.workers),
+      ...(ctx.workerDefaultModel ? { defaultProvider: ctx.workerDefaultModel.provider, defaultModelId: ctx.workerDefaultModel.modelId } : {}),
     });
     return JSON.stringify({ ok: true, swarmId: swarm.session.id, status: swarm.session.status, session: swarm.session, workers: swarm.workers });
   }

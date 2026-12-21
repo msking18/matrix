@@ -12,7 +12,26 @@ const mk = (tag, cls, text, props) => {
 
 const isTableRow = (s) => /\|/.test(s) && s.trim().length > 1;
 const isTableSep = (s) => /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(s) && /-{3,}/.test(s);
-const splitCells = (s) => s.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+const splitCells = (s) => {
+  const src = s.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  const cells = [];
+  let cur = '', inCode = false, escaped = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (escaped) {
+      cur += ch === '|' ? '|' : `\\${ch}`;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') { escaped = true; continue; }
+    if (ch === '`') { inCode = !inCode; cur += ch; continue; }
+    if (ch === '|' && !inCode) { cells.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (escaped) cur += '\\';
+  cells.push(cur.trim());
+  return cells;
+};
 
 function splitGluedHeadings(line) {
   if (!line.includes('#') || /^\s{0,3}#{1,6}\s/.test(line)) return [line];

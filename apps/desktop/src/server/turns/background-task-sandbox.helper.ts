@@ -5,7 +5,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { classifyShellCommand, type ActualSandboxTier } from '../../../../../packages/sandbox/src/index.ts';
+import { classifyShellCommand, type ActualSandboxTier, type EnforcementGap, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv, DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../registry/matrix-settings.helper.ts';
 import type { BackgroundTaskRecord, BackgroundTaskStatus } from '../../ipc/background-tasks-contracts.ts';
@@ -24,23 +24,26 @@ export interface RunShellCommandOptions {
   command: string; cwd: string; nodeId?: string; timeoutMs?: number; signal?: AbortSignal;
   bypassSandbox?: boolean; dlpFirewall?: DlpSecretFirewall; approvedPrefixes?: readonly string[];
   env?: Record<string, string>; sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER';
+  sandboxPolicy?: SandboxPolicy; allowDegradedHost?: boolean; containerImage?: string;
 }
 
 export interface RunShellCommandResult {
   taskId: string; ok: boolean; stdout: string; stderr: string; output: string; exitCode: number | null;
   timedOut?: boolean; aborted?: boolean; blockedReason?: string; verdict?: 'BLOCK' | 'REQUIRE_APPROVAL';
-  actualTier?: ActualSandboxTier;
+  actualTier?: ActualSandboxTier; enforcementGaps?: EnforcementGap[];
 }
 
 export interface StartBackgroundCommandOptions {
   command: string; cwd: string; nodeId?: string; bypassSandbox?: boolean;
   dlpFirewall?: DlpSecretFirewall; approvedPrefixes?: readonly string[]; env?: Record<string, string>;
   sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER';
+  sandboxPolicy?: SandboxPolicy; allowDegradedHost?: boolean; containerImage?: string;
 }
 
 export interface StartBackgroundCommandResult {
   ok: boolean; taskId?: string; status?: BackgroundTaskStatus; command?: string; cwd?: string;
   blockedReason?: string; verdict?: 'BLOCK' | 'REQUIRE_APPROVAL';
+  actualTier?: ActualSandboxTier; enforcementGaps?: EnforcementGap[];
 }
 
 export interface BackgroundTaskOutputResult {
@@ -52,16 +55,26 @@ export type ShellGateResult =
   | { allowed: true }
   | { allowed: false; verdict: 'BLOCK' | 'REQUIRE_APPROVAL'; blockedReason: string };
 
-/** Classifies a shell command fail-closed using `@matrix/sandbox` AST rules. */
+const DEGRADED_READ_ONLY_PREFIX_RE = /^(?:git\s+(?:status|diff|log|branch|show|rev-parse)\b|ls\b|dir\b|pwd\b|echo\b|whoami\b|cat\b|type\b|head\b|tail\b|rg\b|grep\b|find\b|wc\b|node\s+(?:-v|--version)\b|npm\s+(?:-v|--version)\b|pnpm\s+(?:-v|--version)\b)/i;
+
+/** Classifies a shell command fail-closed using `@matrix/sandbox` AST rules and degraded-mode tightening. */
 export function evaluateShellGate(
   command: string,
-  opts?: { bypassSandbox?: boolean; approvedPrefixes?: readonly string[] },
+  opts?: { bypassSandbox?: boolean; approvedPrefixes?: readonly string[]; actualTier?: ActualSandboxTier },
 ): ShellGateResult {
   const prefixes = opts?.approvedPrefixes?.length ? opts.approvedPrefixes : DEFAULT_BACKGROUND_SAFE_PREFIXES;
   const cls = classifyShellCommand(command, prefixes);
   if (cls.decision === 'BLOCK') return { allowed: false, verdict: 'BLOCK', blockedReason: cls.reason };
   if (cls.decision === 'REQUIRE_ELEVATION' && !opts?.bypassSandbox) {
     return { allowed: false, verdict: 'REQUIRE_APPROVAL', blockedReason: cls.reason };
+  }
+  const isDegraded = opts?.actualTier === 'HOST_DEGRADED' || opts?.actualTier === 'HOST_CLEAN_ENV_AST';
+  if (isDegraded && !opts?.bypassSandbox && !DEGRADED_READ_ONLY_PREFIX_RE.test(command.trim())) {
+    return {
+      allowed: false,
+      verdict: 'REQUIRE_APPROVAL',
+      blockedReason: 'Host Degraded Mode (no OS sandbox): non-read-only command requires explicit human approval.',
+    };
   }
   return { allowed: true };
 }

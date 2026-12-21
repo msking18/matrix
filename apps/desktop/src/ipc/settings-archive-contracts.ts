@@ -13,11 +13,24 @@ import type { CrossProjectCheckpointCleanupResult } from '../server/workspace/ch
 
 export type { CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
 
+/** Live host sandbox capabilities and effective containment tier surfaced in Settings. */
+export interface SandboxStatusSnapshot {
+  platform: string;
+  effectiveTier: string;
+  hasDocker: boolean;
+  hasPodman: boolean;
+  hasBwrap: boolean;
+  bwrapUserNsOk: boolean;
+  hasSandboxExec: boolean;
+  hasWslBwrap: boolean;
+}
+
 /** Snapshot of global defaults, sparse project overrides, and resolved effective settings. */
 export interface EffectiveSettingsPayload {
   global: MatrixSettings;
   projectOverrides: MatrixSettingsPatch;
   effective: MatrixSettings;
+  sandboxStatus?: SandboxStatusSnapshot;
 }
 
 /** Result returned after compacting a conversation node transcript into a handoff packet. */

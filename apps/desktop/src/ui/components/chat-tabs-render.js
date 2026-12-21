@@ -72,8 +72,18 @@ export function renderChatTabStrip({ tabs, ps, wsKey, ctx, onSelectTab, onOpenEx
   return h('div', { className: 'chat-tabs-strip' }, tabList, actions);
 }
 
-/** Mounts an isolated `mountHarness` pane with its own `paneState` and SSE cleanup handle. */
-export async function mountSplitPaneHarness({ grid, tab, idx, split, ctx, mountHarness, openTab, onPickCrossProjectChat, paneCleanups }) {
+/** Syncs the active primary pane's model, context, and orchestration hooks back onto shared `ctx.state`. */
+function syncActivePaneToCtx(ctx, paneState) {
+  if (!ctx?.state || !paneState) return;
+  ctx.state.syncHarnessModel = paneState.syncHarnessModel || null;
+  ctx.state.syncHarnessContext = paneState.syncHarnessContext || null;
+  ctx.state.persistChatOrchestration = paneState.persistChatOrchestration || null;
+  ctx.state.orchestration = paneState.orchestration ?? ctx.state.settings?.orchestration ?? null;
+  paneState.onPaneActivate?.();
+}
+
+/** Mounts (or reuses from LRU cache) an isolated `mountHarness` pane with its own `paneState` and SSE cleanup handle. */
+export async function mountSplitPaneHarness({ grid, tab, idx, split, wsKey, ctx, mountHarness, openTab, onPickCrossProjectChat, paneCache, usedCacheKeys, isStale }) {
   const paneEl = h('div', { className: 'chat-split-pane' });
   if (split) {
     paneEl.append(h('div', { className: 'chat-pane-head mx-mono' },
@@ -81,18 +91,38 @@ export async function mountSplitPaneHarness({ grid, tab, idx, split, ctx, mountH
       buildCrossProjectPaneSelector({ idx, tab, ctx, onPickCrossProjectChat }),
     ));
   }
-  const bodyEl = h('div', { className: 'chat-pane-body' });
-  paneEl.append(bodyEl);
   grid.append(paneEl);
 
   if (!tab) {
-    bodyEl.append(h('div', { className: 'chat-pane-empty' },
-      h('span', { className: 'mx-small' }, 'Empty split pane — select any open project chat above.'),
-    ));
+    const emptyBody = h('div', { className: 'chat-pane-body' },
+      h('div', { className: 'chat-pane-empty' },
+        h('span', { className: 'mx-small' }, 'Empty split pane — select any open project chat above.'),
+      ),
+    );
+    paneEl.append(emptyBody);
     return;
   }
 
-  const paneState = { ...ctx.state, harnessTarget: { mode: tab.mode, nodeId: tab.nodeId, conversationId: tab.conversationId }, workspaceId: tab.workspaceId || ctx.state.workspaceId, activeHarnessCleanup: null };
+  const normalizedWs = wsKey || '__global__';
+  const cacheKey = `${normalizedWs}::${tab.key}`;
+  if (paneCache?.has(cacheKey) && !usedCacheKeys?.has(cacheKey)) {
+    const entry = paneCache.get(cacheKey);
+    entry.lastUsed = Date.now();
+    usedCacheKeys?.add(cacheKey);
+    paneEl.append(entry.bodyEl);
+    entry.paneState?.onPaneAttach?.();
+    if (idx === 0) syncActivePaneToCtx(ctx, entry.paneState);
+    return;
+  }
+
+  const bodyEl = h('div', { className: 'chat-pane-body' },
+    h('div', { className: 'chat-pane-empty' },
+      h('span', { className: 'mx-small' }, 'Loading chat...'),
+    ),
+  );
+  paneEl.append(bodyEl);
+
+  const paneState = { ...ctx.state, harnessTarget: { mode: tab.mode, nodeId: tab.nodeId, conversationId: tab.conversationId }, workspaceId: tab.workspaceId || ctx.state.workspaceId, activeHarnessCleanup: null, onPaneActivate: null };
   const paneCtx = {
     ...ctx,
     state: paneState,
@@ -101,5 +131,14 @@ export async function mountSplitPaneHarness({ grid, tab, idx, split, ctx, mountH
     openImpromptuHarness: (cid) => openTab({ workspaceId: tab.workspaceId, mode: 'impromptu', conversationId: cid }),
   };
   await mountHarness(bodyEl, paneCtx);
-  if (typeof paneState.activeHarnessCleanup === 'function') paneCleanups.push(paneState.activeHarnessCleanup);
+  if (isStale?.()) {
+    try { paneState.activeHarnessCleanup?.(); } catch { /* ignore */ }
+    return;
+  }
+  const cleanup = typeof paneState.activeHarnessCleanup === 'function' ? paneState.activeHarnessCleanup : null;
+  if (paneCache && !usedCacheKeys?.has(cacheKey)) {
+    paneCache.set(cacheKey, { cacheKey, wsKey: normalizedWs, tabKey: tab.key, bodyEl, paneState, cleanup, lastUsed: Date.now() });
+    usedCacheKeys?.add(cacheKey);
+  }
+  if (idx === 0) syncActivePaneToCtx(ctx, paneState);
 }

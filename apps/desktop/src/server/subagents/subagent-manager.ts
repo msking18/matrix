@@ -4,7 +4,7 @@
  * bidirectional IPC mailbox routing, lossless artifact persistence, and worktree isolation.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { ChatMessage } from '../../../../../packages/shared-types/src/index.ts';
 import type { AgentMessageKind, ProvenanceRepository } from '../../../../../packages/storage/src/index.ts';
@@ -27,24 +27,61 @@ export interface SubAgentCompletionEvent { receipt: SubAgentCompletionReceipt; b
 export interface SubAgentContinueDeps { projectId?: string; rt: SubAgentDelegationParams['rt']; settings?: SubAgentDelegationParams['settings']; emitProgress: SubAgentDelegationParams['emitProgress']; resolveAdapter: SubAgentDelegationParams['resolveAdapter']; executeTool: SubAgentDelegationParams['executeTool']; parentSignal?: AbortSignal; }
 const MAX_PERSISTED = 50, MAX_TERMINAL = 20, clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** Manages active, completed, and recently failed/aborted sub-agent runs for a workspace. */
+/** Manages active, completed, and recently failed/aborted sub-agent runs for a workspace (and global Quick Chat). */
 export class SubAgentManager {
   private workspaceDir = '';
+  private globalStorePath = '';
   private readonly activeRuns = new Map<string, ActiveHandle>();
   private readonly completedRuns = new Map<string, SubAgentRunView>();
+  private readonly globalRuns = new Map<string, SubAgentRunView>();
   private readonly recentTerminal = new Map<string, SubAgentRunView>();
   private readonly runProjects = new Map<string, string>();
   private readonly batchTracker = new SubAgentBatchTracker();
   private readonly completionListeners = new Set<(evt: SubAgentCompletionEvent) => void>();
+  private isQuickChatRun(run: Pick<SubAgentRunView, 'parentNodeId'>): boolean { return run.parentNodeId.startsWith('imp-'); }
   private storePath(dir = this.workspaceDir): string { return join(resolve(dir), '.matrix', 'subagent-runs.json'); }
+  private writeRunStore(filePath: string, runs: SubAgentRunView[]): void {
+    try {
+      mkdirSync(dirname(filePath), { recursive: true });
+      const sorted = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_PERSISTED);
+      const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ runs: sorted }, null, 2), 'utf8');
+      renameSync(tmp, filePath);
+    } catch { /* best-effort persistence */ }
+  }
   private persist(): void {
-    if (!this.workspaceDir) return; const p = this.storePath(); mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, JSON.stringify({ runs: [...this.completedRuns.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_PERSISTED) }, null, 2), 'utf8');
+    if (this.workspaceDir) {
+      this.writeRunStore(this.storePath(), [...this.completedRuns.values(), ...this.recentTerminal.values()].filter((r) => !this.isQuickChatRun(r)));
+    }
+    if (this.globalStorePath) {
+      this.writeRunStore(this.globalStorePath, [...this.globalRuns.values()]);
+    }
   }
   private recordTerminal(run: SubAgentRunView): void { this.recentTerminal.set(run.subagentId, clone(run)); while (this.recentTerminal.size > MAX_TERMINAL) { const k = this.recentTerminal.keys().next().value; if (k) this.recentTerminal.delete(k); else break; } }
+  private recordGlobal(run: SubAgentRunView): void {
+    this.globalRuns.set(run.subagentId, clone(run));
+    if (this.globalRuns.size > MAX_PERSISTED) {
+      const sorted = [...this.globalRuns.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      this.globalRuns.clear();
+      for (const r of sorted.slice(0, MAX_PERSISTED)) this.globalRuns.set(r.subagentId, r);
+    }
+  }
 
   onCompletion(listener: (evt: SubAgentCompletionEvent) => void): () => void { this.completionListeners.add(listener); return () => { this.completionListeners.delete(listener); }; }
   getPendingInputs(subagentId: string): string[] | undefined { return this.activeRuns.get(subagentId)?.pendingUserInputs; }
+
+  /** Configures and hydrates the global Quick Chat sub-agent run trail store (survives restarts). */
+  setGlobalStorePath(filePath: string): void {
+    this.globalStorePath = filePath?.trim() ? resolve(filePath) : '';
+    this.globalRuns.clear();
+    if (!this.globalStorePath || !existsSync(this.globalStorePath)) return;
+    try {
+      const parsed = JSON.parse(readFileSync(this.globalStorePath, 'utf8')) as { runs?: SubAgentRunView[] };
+      for (const r of (parsed.runs ?? []).slice(0, MAX_PERSISTED)) {
+        if (r?.subagentId && (r.status === 'COMPLETED' || r.status === 'ABORTED' || r.status === 'FAILED')) this.globalRuns.set(r.subagentId, r);
+      }
+    } catch { /* ignore corrupt store */ }
+  }
 
   setWorkspaceDir(dir: string): void {
     this.workspaceDir = dir?.trim() ? resolve(dir) : '';
@@ -52,13 +89,17 @@ export class SubAgentManager {
     if (!this.workspaceDir || !existsSync(this.storePath())) return;
     try {
       const parsed = JSON.parse(readFileSync(this.storePath(), 'utf8')) as { runs?: SubAgentRunView[] };
-      for (const r of (parsed.runs ?? []).slice(0, MAX_PERSISTED)) if (r?.subagentId && r.status === 'COMPLETED') this.completedRuns.set(r.subagentId, r);
+      for (const r of (parsed.runs ?? []).slice(0, MAX_PERSISTED)) {
+        if (!r?.subagentId) continue;
+        if (r.status === 'COMPLETED') this.completedRuns.set(r.subagentId, r);
+        else if (r.status === 'ABORTED' || r.status === 'FAILED') this.recordTerminal(r);
+      }
     } catch { /* ignore corrupt store */ }
   }
 
   sendIpcMessage(subagentId: string, input: { to?: string; kind?: AgentMessageKind; summary: string; artifactIds?: string[]; filePaths?: string[]; maxPeerRounds?: number }): SendSwarmIpcResult {
     const handle = this.activeRuns.get(subagentId);
-    const run = handle?.run ?? this.completedRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
+    const run = handle?.run ?? this.completedRuns.get(subagentId) ?? this.globalRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
     if (!run) throw new Error(`Sub-agent "${subagentId}" not found.`);
     return sendSubAgentIpc(handle?.mailbox, run, handle?.projectId ?? this.runProjects.get(subagentId) ?? 'default', input);
   }
@@ -90,7 +131,9 @@ export class SubAgentManager {
       if (res.ok) { run.status = 'COMPLETED'; run.messages.push({ role: 'assistant', content: run.summary || '(no output)', ...(run.reasoningText ? { reasoningText: run.reasoningText } : {}), createdAt: run.completedAt }); }
       else { run.status = res.status === 'ABORTED' ? 'ABORTED' : 'FAILED'; }
       persistSubAgentArtifact(opts.artifactStore, projectId, run, res);
-      if (res.ok) { this.completedRuns.set(run.subagentId, clone(run)); } else { this.completedRuns.delete(run.subagentId); this.recordTerminal(run); }
+      if (this.isQuickChatRun(run)) { this.completedRuns.delete(run.subagentId); this.recentTerminal.delete(run.subagentId); this.recordGlobal(run); }
+      else if (res.ok) { this.completedRuns.set(run.subagentId, clone(run)); }
+      else { this.completedRuns.delete(run.subagentId); this.recordTerminal(run); }
       this.persist();
       const receipt = buildCompletionReceipt(run, res, opts.batchId, params.rt?.workspaceDir || this.workspaceDir);
       const batchStatus = this.batchTracker.recordCompletion(receipt);
@@ -123,15 +166,24 @@ export class SubAgentManager {
   }
 
   list(parentNodeId?: string, includeTerminal = false): SubAgentRunView[] {
-    const all = [...[...this.activeRuns.values()].map((h) => h.run), ...this.completedRuns.values(), ...(includeTerminal ? this.recentTerminal.values() : [])];
-    return all.filter((r) => !parentNodeId || r.parentNodeId === parentNodeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
+    const byId = new Map<string, SubAgentRunView>();
+    const add = (r: SubAgentRunView) => {
+      if (parentNodeId && r.parentNodeId !== parentNodeId) return;
+      if (!includeTerminal && r.status !== 'COMPLETED' && r.status !== 'RUNNING') return;
+      if (!byId.has(r.subagentId)) byId.set(r.subagentId, r);
+    };
+    for (const h of this.activeRuns.values()) add(h.run);
+    for (const r of this.completedRuns.values()) add(r);
+    for (const r of this.globalRuns.values()) add(r);
+    if (includeTerminal) for (const r of this.recentTerminal.values()) add(r);
+    return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
   }
   dismiss(subagentId: string): boolean {
     if (this.activeRuns.has(subagentId)) return false;
-    const remC = this.completedRuns.delete(subagentId), remT = this.recentTerminal.delete(subagentId);
-    if (remC || remT) this.runProjects.delete(subagentId);
-    if (remC) this.persist();
-    return remC || remT;
+    const remC = this.completedRuns.delete(subagentId), remG = this.globalRuns.delete(subagentId), remT = this.recentTerminal.delete(subagentId);
+    if (remC || remG || remT) this.runProjects.delete(subagentId);
+    if (remC || remG || remT) this.persist();
+    return remC || remG || remT;
   }
   async cancelForParent(parentNodeId: string): Promise<number> {
     const ids = [...this.activeRuns.values()].filter((h) => h.run.parentNodeId === parentNodeId).map((h) => h.run.subagentId);
@@ -139,7 +191,7 @@ export class SubAgentManager {
     return ids.length;
   }
   get(subagentId: string): SubAgentRunView | null {
-    const r = this.activeRuns.get(subagentId)?.run ?? this.completedRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
+    const r = this.activeRuns.get(subagentId)?.run ?? this.completedRuns.get(subagentId) ?? this.globalRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
     return r ? clone(r) : null;
   }
 

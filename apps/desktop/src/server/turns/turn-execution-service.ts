@@ -14,7 +14,7 @@ import { rollbackCheckpointArtifacts } from './turn-revert-service.ts';
 /** Single turn entry inside a conversation node's live transcript. */
 export interface NodeTurnEntry {
   id?: string; turnId: string; turnIndex?: number; role: 'user' | 'assistant' | 'system'; content: string; provider: ProviderId; modelId: string;
-  costUsd: number; tokens: number; timestamp: string; status: string; checkpointId?: string; skills?: string[]; files?: string[];
+  costUsd: number; tokens: number; timestamp: string; createdAt?: string; completedAt?: string; status: string; checkpointId?: string; skills?: string[]; files?: string[];
 }
 /** Input payload for dispatching a user prompt against a DAG node. */
 export interface DispatchTurnInput {
@@ -41,7 +41,7 @@ const DEFAULT_SAFE_PREFIXES = DEFAULT_APPROVED_SHELL_PREFIXES;
 const LOCAL_PROVIDERS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
 const FALLBACK_DLP = new DlpSecretFirewall();
 const mapTurn = (t: PersistedNodeTurn): NodeTurnEntry => ({
-  id: t.id, turnId: t.id, turnIndex: t.turnIndex, role: t.role, content: t.content, provider: t.provider as ProviderId, modelId: t.modelId, costUsd: t.costUsd, tokens: t.totalTokens, timestamp: t.createdAt, status: t.status,
+  id: t.id, turnId: t.id, turnIndex: t.turnIndex, role: t.role, content: t.content, provider: t.provider as ProviderId, modelId: t.modelId, costUsd: t.costUsd, tokens: t.totalTokens, timestamp: t.createdAt, createdAt: t.createdAt, ...(t.completedAt ? { completedAt: t.completedAt } : {}), status: t.status,
   ...(t.reasoningText ? { reasoningText: t.reasoningText } : {}), ...(t.events?.length ? { events: t.events } : {}), ...(t.mcpTools.length ? { mcpTools: [...t.mcpTools] } : {}),
   ...(t.checkpointId ? { checkpointId: t.checkpointId } : {}), ...(t.skills.length ? { skills: [...t.skills] } : {}), ...(t.attachments.length ? { files: t.attachments.map((a) => a.path ?? a.name).filter(Boolean), attachments: t.attachments } : {}),
 });
@@ -155,16 +155,25 @@ export class TurnExecutionService {
     const prefixes = settings?.approvedShellPrefixes?.length ? settings.approvedShellPrefixes : DEFAULT_SAFE_PREFIXES;
     const cls = classifyShellCommand(command, prefixes);
     const cwd = input.cwd?.trim() || this.workspaceDir;
+    const requestedMode = settings?.sandboxMode ?? 'TIER1_KERNEL';
+    const requireTier2 = requestedMode === 'TIER2_CONTAINER';
     const spec = resolveSandboxSpawnSpec({
       command,
       cwd,
-      requestedMode: settings?.sandboxMode ?? 'TIER1_KERNEL',
+      requestedMode,
       allowNetwork: Boolean(input.bypassSandbox),
+      failClosed: requireTier2,
+      allowDegradedHost: !requireTier2,
+      containerImage: settings?.sandboxContainerImage,
+      sessionKey: cwd,
     });
-    const sandboxTier = input.bypassSandbox ? 'elevated-bypass' : spec.actualTier;
-    const base = { command, decision: cls.decision, reason: cls.reason, matchedRule: cls.matchedRule, sandboxTier };
+    const base = { command, decision: cls.decision, reason: cls.reason, matchedRule: cls.matchedRule, sandboxTier: spec.actualTier };
     if (cls.decision === 'BLOCK') return { ...base, executed: false, output: `BLOCKED by Tier-4 AST Classifier: ${cls.reason}` };
     if (cls.decision === 'REQUIRE_ELEVATION' && !input.bypassSandbox) return { ...base, executed: false, output: `ELEVATION REQUIRED: ${cls.reason} — Enable Bypass Sandbox elevation to run.` };
+    if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
+      const reason = spec.fallbackReason ?? 'Tier 2 container runtime (Docker/Podman) is not running.';
+      return { ...base, decision: 'BLOCK', reason, sandboxTier: 'FAIL_CLOSED', executed: false, output: `BLOCKED (FAIL_CLOSED): ${reason}` };
+    }
     const cleanEnv = Object.fromEntries(Object.entries(createCleanProcessEnv(process.env)).filter(([k]) => !/^(force_color|clicolor_force)$/i.test(k)));
     cleanEnv.NO_COLOR = '1'; cleanEnv.FORCE_COLOR = '0';
     const res = spawnSync(spec.file, spec.args, { cwd, shell: spec.shell, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });

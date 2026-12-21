@@ -17,6 +17,7 @@ import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-c
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
 import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
+import { STRICT_COORDINATOR_SYSTEM_DIRECTIVE } from './strict-coordinator.helper.ts';
 import { formatTaskTurnContext, type TurnTaskSummaryItem } from './turn-tasks-sync.helper.ts';
 export { validateHarnessAttachments } from './attachment-storage.helper.ts';
 
@@ -49,6 +50,9 @@ export interface MessageContextDeps {
   contextBudget?: EffectiveContextBudget;
   activeTasks?: readonly TurnTaskSummaryItem[];
   thinkingVerbosity?: 'concise' | 'verbose';
+  isStrictCoordinator?: boolean;
+  coldResumeMessages?: ChatMessage[];
+  modelSwapNotice?: string;
 }
 
 /** Returns the system prompt directive controlling internal reasoning verbosity (`concise` vs `verbose`). */
@@ -140,8 +144,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ...(ctx.scratchDir ? [`Scratch directory for temporary scripts/artifacts: ${ctx.scratchDir} (use this for one-off temp work so the project tree stays clean).`] : []),
   ].join('\n');
   const impromptuToolList = includeBuiltinMemory
-    ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks'
-    : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks';
+    ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks, spawn_subagent, check_subagent, cancel_subagent'
+    : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks, spawn_subagent, check_subagent, cancel_subagent';
   const sys = [
     `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and prefer one command per run_shell call)' : ''}.`,
     input.mode === 'project'
@@ -150,14 +154,20 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
         : projectToolGuide)
       : `You are in an isolated Impromptu chat (Quick Chat, Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default scratch folder is ${ctx.impromptuWorkingDir || 'Matrix temp folder'} unless the user specifies an exact folder path (pass targetDir). Also available: ${impromptuToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
     ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
+    ctx.toolsEnabled === false || !ctx.isStrictCoordinator ? '' : STRICT_COORDINATOR_SYSTEM_DIRECTIVE,
     ctx.toolsEnabled === false ? '' : formatThinkingVerbosityDirective(ctx.thinkingVerbosity),
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
   let past: ChatMessage[];
   let pendingUserHandoff = '';
-  if (ctx.contextBudget && ctx.maxHistoryChars === undefined) {
+  if (ctx.coldResumeMessages && ctx.coldResumeMessages.length > 0 && ctx.maxHistoryChars === undefined) {
+    past = ctx.coldResumeMessages;
+  } else if (ctx.contextBudget && ctx.maxHistoryChars === undefined) {
     const epoch = buildEpochManagedHistory({ history, budget: ctx.contextBudget, systemTokens: estimateTokens(sys) });
     past = epoch.messages;
+    if (ctx.modelSwapNotice) {
+      past = [{ role: 'user', content: ctx.modelSwapNotice }, ...past];
+    }
     const rawHandoff = ctx.priorBranchContext?.trim() ?? '';
     if (rawHandoff) {
       const cap = ctx.maxHandoffChars ?? 1600;

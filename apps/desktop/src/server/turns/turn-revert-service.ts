@@ -10,7 +10,7 @@ import { type DagRepository, type MatrixDatabase, deleteTurnsFromIndex, getNodeT
 import type { PersistedTurnView } from '../../ipc/harness-contracts.ts';
 import { type FileSnapshotEntry, rollbackFileSnapshots } from './tool-snapshot.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
-import type { ImpromptuStore } from '../registry/impromptu-store.ts';
+import type { ImpromptuStore } from '../registry/quick-chat-store.ts';
 
 /** Dependencies required by {@link revertConversationToTurn}. */
 export interface RevertServiceDeps {

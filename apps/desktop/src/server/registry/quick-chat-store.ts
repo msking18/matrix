@@ -13,7 +13,7 @@ import type {
 import { initImpromptuSchema, mapConv, mapEvt, mapTurn, parseJson, type SqlRow, type SqlVal } from './impromptu-store-sql.helper.ts';
 import { ImpromptuUsageLedger, type ImpromptuUsageEntry, type ImpromptuUsageRecord, type ImpromptuUsageTotals } from './impromptu-usage-ledger.ts';
 import { ImpromptuTasksStore } from './impromptu-tasks-store.ts';
-import { cleanupImpromptuTempDir, resolveImpromptuTempDir } from '../turns/impromptu-workspace.helper.ts';
+import { cleanupImpromptuTempDir, resolveImpromptuTempDir } from '../turns/quick-chat-workspace.helper.ts';
 import type { ChatOrchestrationOverride } from '../../../../../packages/shared-types/src/index.ts';
 
 /** Input payload for creating a global impromptu conversation. */
@@ -56,7 +56,7 @@ export class ImpromptuStore {
 
   constructor(db: DatabaseSync, tempRoot?: string) {
     this.#db = db;
-    this.#tempRoot = tempRoot?.trim() || join(tmpdir(), 'matrix-temp', 'impromptu');
+    this.#tempRoot = tempRoot?.trim() || join(tmpdir(), 'matrix-temp', 'quick-chat');
     initImpromptuSchema(this.#db);
     this.#usage = new ImpromptuUsageLedger(this.#db); this.tasks = new ImpromptuTasksStore(this.#db);
   }
@@ -77,7 +77,7 @@ export class ImpromptuStore {
   }
   /** Creates a new global impromptu conversation record. */
   create(input: CreateImpromptuInput = {}): ImpromptuConversationView {
-    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`, title = input.title?.trim() || 'Untitled Impromptu Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro', thinkingLevel = input.thinkingLevel ?? 'auto', orchestrateEnabled = input.orchestrateEnabled ? 1 : 0, orchJson = input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null;
+    const now = new Date().toISOString(), id = input.id?.trim() || `imp-${randomUUID()}`, title = input.title?.trim() || 'Untitled Quick Chat', provider: ProviderId = input.provider ?? 'gemini', modelId = input.modelId?.trim() || 'gemini-2.5-pro', thinkingLevel = input.thinkingLevel ?? 'auto', orchestrateEnabled = input.orchestrateEnabled ? 1 : 0, orchJson = input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null;
     this.#db.prepare('INSERT INTO impromptu_conversations (id, title, provider, model_id, thinking_level, orchestrate_enabled, orchestration_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, title, provider, modelId, thinkingLevel, orchestrateEnabled, orchJson, now, now);
     return this.requireConversation(id);
   }
@@ -207,3 +207,5 @@ export class ImpromptuStore {
       .run(conversationId, conversationId, conversationId, conversationId, conversationId, conversationId, new Date().toISOString(), conversationId);
   }
 }
+
+export { ImpromptuStore as QuickChatStore };

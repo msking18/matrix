@@ -2,6 +2,7 @@
 import { h } from './dom.js';
 import { mxButton, mxProviderChip, mxSwitch } from './mx-primitives.js';
 import { applyThinkingOptions, getSupportedThinkingLevels } from './thinking-levels.helper.js';
+import { renderBrowserSafetyCard, renderSandboxStatusCard } from './settings-browser-safety.helper.js';
 
 const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
 const LOCAL_URLS = [['ollama', 'Ollama Base URL'], ['lm-studio', 'LM Studio URL'], ['llama-cpp', 'llama.cpp Server URL'], ['vllm', 'vLLM Server URL']];
@@ -140,7 +141,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
     ),
   );
 
-  const customCapField = mkField('Custom Context Cap (Tokens)', mkIn('number', draft.contextWindowCapTokens ?? 200000, { min: '16000', max: '2000000', step: '8000' }, (v) => setField(['contextWindowCapTokens'], Math.max(16000, Math.min(2000000, Math.round(Number(v) || 200000))), { debounce: true })), 'Minimum 16,000, maximum 2,000,000 tokens.', ['contextWindowCapTokens'], fieldCtx);
+  const customCapField = mkField('Global Max Context Cap (Tokens)', mkIn('number', draft.contextWindowCapTokens ?? 200000, { min: '16000', max: '2000000', step: '8000' }, (v) => setField(['contextWindowCapTokens'], Math.max(16000, Math.min(2000000, Math.round(Number(v) || 200000))), { debounce: true })), 'Ceiling across all models (16,000–2,000,000). Models with smaller windows use their own max.', ['contextWindowCapTokens'], fieldCtx);
   customCapField.hidden = (draft.contextWindowCapMode || 'auto') !== 'custom';
 
   const maxRetriesField = mkField('Max Model API Retries (0-10)', mkIn('number', draft.apiMaxRetries ?? 2, { min: '0', max: '10', step: '1' }, (v) => setField(['apiMaxRetries'], Math.max(0, Math.min(10, Math.round(Number(v) || 0))), { debounce: true })), 'Applies exponential backoff before failing a turn on transient provider errors.', ['apiMaxRetries'], fieldCtx);
@@ -159,12 +160,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
   const compactPctInit = Math.max(50, Math.min(95, Math.round(Number(draft.autoCompactTriggerPct ?? 78))));
   const compactValEl = h('span', { className: 'mx-range-val mx-mono mx-tabular' }, `${compactPctInit}%`);
   const compactSlider = h('input', {
-    className: 'mx-range',
-    type: 'range',
-    min: '50',
-    max: '95',
-    step: '1',
-    value: String(compactPctInit),
+    className: 'mx-range', type: 'range', min: '50', max: '95', step: '1', value: String(compactPctInit),
     onInput: () => {
       const next = Math.max(50, Math.min(95, Math.round(Number(compactSlider.value) || 78)));
       compactValEl.textContent = `${next}%`;
@@ -175,9 +171,10 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
   const contextCacheCard = h('section', { className: 'mx-settings-card' },
     h('h3', { className: 'mx-sec-title' }, 'Context Window & Prompt Caching'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Context Window Cap', mkSel([['auto', 'Auto Sweet Spot (200k / Pricing Cliff)'], ['full', 'Full Model Window (No Cap)'], ['custom', 'Custom Token Cap']], draft.contextWindowCapMode || 'auto', (v) => { customCapField.hidden = v !== 'custom'; setField(['contextWindowCapMode'], v); }), 'Controls whether large-context models (>256k) auto-cap at a quality/cost sweet spot or use their full window.', ['contextWindowCapMode'], fieldCtx),
+      mkField('Context Window Cap', mkSel([['auto', 'Auto Sweet Spot (200k / Pricing Cliff)'], ['full', 'Full Model Window (No Cap)'], ['custom', 'Global Max Token Cap']], draft.contextWindowCapMode || 'auto', (v) => { customCapField.hidden = v !== 'custom'; setField(['contextWindowCapMode'], v); }), 'Controls whether large-context models (>256k) auto-cap at a sweet spot, use their full window, or obey a global max.', ['contextWindowCapMode'], fieldCtx),
       customCapField,
       mkField('Auto-Compaction Threshold (%)', h('div', { className: 'mx-range-row' }, compactSlider, compactValEl), 'Triggers Epoch Compaction when estimated input reaches this percentage of the effective budget (50%–95%).', ['autoCompactTriggerPct'], fieldCtx),
+      mkField('Cold-Resume Mode', mkSel([['compact', 'Compact (Default)'], ['ask', 'Ask Before Sending'], ['full', 'Full History']], draft.coldResumeMode || 'compact', (v) => setField(['coldResumeMode'], v)), 'Controls how long chats resume after cache expiry or model switches. Short chats always send full history.', ['coldResumeMode'], fieldCtx),
       mkField('Anthropic & OpenRouter Cache TTL', mkSel([['5m', '5 minutes (Standard · 1.25× write)'], ['1h', '1 hour (Extended · 2× write)']], draft.anthropicCacheTtl || '5m', (v) => setField(['anthropicCacheTtl'], v)), 'Applies to Anthropic direct and Anthropic models via OpenRouter. Cache reads remain 0.1× input price.', ['anthropicCacheTtl'], fieldCtx),
       mkField('OpenAI Cache Retention', mkSel([['in_memory', 'In-Memory (Standard · 5–10m)'], ['24h', '24 hours (Extended · GPT-4.1 / GPT-5)']], draft.openaiCacheRetention || 'in_memory', (v) => setField(['openaiCacheRetention'], v)), 'Keeps KV tensors cached up to 24h on supported GPT-4.1 / GPT-5 models at no extra write fee.', ['openaiCacheRetention'], fieldCtx),
     ),
@@ -250,14 +247,11 @@ export function renderHarnessTab(host, draft, setField, fieldCtx = null, ctx = n
     onInput: () => setField(['approvedShellPrefixes'], ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean), { debounce: true }),
   });
   const mergeBtn = mxButton({
-    label: 'Merge Recommended Prefixes',
-    iconName: 'add',
-    size: 'sm',
+    label: 'Merge Recommended Prefixes', iconName: 'add', size: 'sm',
     onClick: () => {
       const cur = ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       const merged = [...cur, ...REC_PREFIXES.filter((p) => !cur.includes(p))];
-      ta.value = merged.join('\n');
-      setField(['approvedShellPrefixes'], merged);
+      ta.value = merged.join('\n'); setField(['approvedShellPrefixes'], merged);
     },
   });
 
@@ -266,7 +260,7 @@ export function renderHarnessTab(host, draft, setField, fieldCtx = null, ctx = n
     mkField('Allowed Prefixes (one per line)', ta, 'Commands outside this list require explicit elevation; destructive commands are always blocked.', ['approvedShellPrefixes'], fieldCtx),
     h('div', { className: 'mx-inline-actions' }, mergeBtn),
   );
-  host.replaceChildren(gatesCard, checkpointCard, shellCard);
+  host.replaceChildren(renderSandboxStatusCard(fieldCtx?.getSandboxStatus?.(), draft, setField, fieldCtx), gatesCard, renderBrowserSafetyCard(draft, setField, fieldCtx), checkpointCard, shellCard);
 }
 
 /** Renders Tab 3: Hardware VRAM Governor, FinOps Budget Caps, and Local Proxy. */

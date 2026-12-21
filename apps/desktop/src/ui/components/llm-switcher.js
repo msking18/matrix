@@ -62,15 +62,24 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
 
   const syncLabel = () => {
     const cur = findModel(models, ctx?.state);
-    const provLabel = (PROVIDER_LABELS[cur.provider] || cur.provider || 'GEMINI').toUpperCase();
-    const provKeys = new Set(models.filter((m) => m.provider === cur.provider && m.apiKeyId).map((m) => m.apiKeyId));
-    const keyTag = provKeys.size > 1 && cur.keyLabel ? ` (${cur.keyLabel})` : '';
-    chipSlot.replaceChildren(mxProviderChip(cur.provider, { showGateway: false, modelLabel: `${provLabel}${keyTag} · ${cur.modelId}` }));
     const orch = ctx?.state?.orchestration || ctx?.state?.settings?.orchestration;
+    const orchCfg = orch?.orchestrator;
+    const showOrch = Boolean(ctx?.state?.orchestrateEnabled && orchCfg?.provider && orchCfg?.modelId && (orchCfg.provider !== cur.provider || orchCfg.modelId !== cur.modelId));
+    const shown = showOrch
+      ? (models.find((m) => m.provider === orchCfg.provider && m.modelId === orchCfg.modelId && (!orchCfg.apiKeyId || m.apiKeyId === orchCfg.apiKeyId))
+        || { provider: orchCfg.provider, modelId: orchCfg.modelId, supportsThinking: true, defaultThinkingLevel: 'auto', keyLabel: '' })
+      : cur;
+    const provLabel = (PROVIDER_LABELS[shown.provider] || shown.provider || 'GEMINI').toUpperCase();
+    const provKeys = new Set(models.filter((m) => m.provider === shown.provider && m.apiKeyId).map((m) => m.apiKeyId));
+    const keyTag = provKeys.size > 1 && shown.keyLabel ? ` (${shown.keyLabel})` : '';
+    const chipNodes = [mxProviderChip(shown.provider, { showGateway: false, modelLabel: `${provLabel}${keyTag} · ${shown.modelId}` })];
+    if (showOrch) chipNodes.push(h('span', { className: 'mx-tag' }, 'Orchestrator'));
+    chipSlot.replaceChildren(...chipNodes);
     const keyDesc = cur.keyLabel ? ` (${cur.keyLabel}${cur.keyHint ? ` ${cur.keyHint}` : ''})` : '';
-    trigger.title = `Executor (Chat): ${cur.provider}${keyDesc} / ${cur.modelId} · Planner: ${orch?.orchestrator?.modelId || 'same'} · Sub-Agent: ${orch?.subAgent?.modelId || 'same as executor'}`;
-    const thinkOpts = getSupportedThinkingLevels(cur.provider, cur.modelId, cur.supportsThinking);
-    applyThinkingOptions(thinkSel, thinkOpts, cur.supportsThinking ? (ctx?.state?.thinkingLevel || cur.defaultThinkingLevel || 'auto') : 'off', !cur.supportsThinking);
+    trigger.title = `Executor (Chat): ${cur.provider}${keyDesc} / ${cur.modelId} · Orchestrator: ${orchCfg?.modelId || 'same'} · Sub-Agent: ${orch?.subAgent?.modelId || 'same as executor'}`;
+    const thinkOpts = getSupportedThinkingLevels(shown.provider, shown.modelId, shown.supportsThinking);
+    const activeThink = showOrch ? (orchCfg.thinkingLevel || 'auto') : (ctx?.state?.thinkingLevel || shown.defaultThinkingLevel || 'auto');
+    applyThinkingOptions(thinkSel, thinkOpts, shown.supportsThinking ? activeThink : 'off', !shown.supportsThinking);
   };
   const close = () => pop.classList.add('is-hidden');
   const updateRoleOrch = async (roleTarget, patch, toastMsg) => {
@@ -87,9 +96,13 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
       syncLabel(); menu.paint(); ctx?.showToast?.(toastMsg);
     } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   };
-  const onSelectModel = async (m, roleTarget = 'active') => {
+  const onSelectModel = async (m, roleTarget = 'active', explicitThinkingLevel) => {
     if (roleTarget === 'orchestrator' || roleTarget === 'subAgent') {
-      await updateRoleOrch(roleTarget, { provider: m.provider, modelId: m.modelId, apiKeyId: m.apiKeyId || undefined }, `${roleTarget === 'orchestrator' ? 'Planner' : 'Sub-Agent override'} set to ${m.provider}${m.keyLabel ? ` (${m.keyLabel})` : ''} · ${m.modelId}`);
+      const curRole = ctx?.state?.orchestration?.[roleTarget] || ctx?.state?.settings?.orchestration?.[roleTarget];
+      const nextThink = explicitThinkingLevel || (m.supportsThinking !== false
+        ? clampThinkingLevel(curRole?.thinkingLevel || m.defaultThinkingLevel || 'auto', getSupportedThinkingLevels(m.provider, m.modelId, true))
+        : 'off');
+      await updateRoleOrch(roleTarget, { provider: m.provider, modelId: m.modelId, apiKeyId: m.apiKeyId || undefined, thinkingLevel: nextThink }, `${roleTarget === 'orchestrator' ? 'Orchestrator' : 'Sub-Agent override'} set to ${m.provider}${m.keyLabel ? ` (${m.keyLabel})` : ''} · ${m.modelId} (${nextThink})`);
       return;
     }
     const nextThink = m.supportsThinking
@@ -106,7 +119,6 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
   };
   const menu = createSwitcherMenu(pop, ctx, {
     onSelectModel,
-    onSelectThinking: (roleTarget, thinkingLevel) => { if (roleTarget === 'orchestrator' || roleTarget === 'subAgent') void updateRoleOrch(roleTarget, { thinkingLevel }, `${roleTarget === 'orchestrator' ? 'Planner' : 'Sub-Agent'} thinking set to ${thinkingLevel}`); },
     onForkArena: () => runDag(async () => {
       const parentNodeId = ctx?.state?.selectedNodeId;
       if (!parentNodeId) { ctx?.showToast?.('Select a conversation node on the DAG first.', 'error'); return; }
@@ -162,7 +174,8 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
     else if (ht?.mode === 'impromptu' && ht.conversationId) void ctx?.invokeIpc?.('impromptu:update', { conversationId: ht.conversationId, thinkingLevel: thinkSel.value })?.catch(() => {});
     emitModelChanged(cur, thinkSel.value);
   });
-  trigger.addEventListener('click', (ev) => { ev.stopPropagation(); if (!pop.classList.contains('is-hidden')) { close(); return; } pop.classList.remove('is-hidden'); menu.reset(); void loadAvailableModels(); menu.focusSearch(); });
+  trigger.addEventListener('click', (ev) => { ev.stopPropagation(); if (!pop.classList.contains('is-hidden')) { close(); return; } pop.classList.remove('is-hidden'); menu.reset(); menu.setRoleTarget?.(ctx?.state?.orchestrateEnabled ? 'orchestrator' : 'active'); void loadAvailableModels(); menu.focusSearch(); });
+  if (typeof window !== 'undefined') window.addEventListener?.('matrix:orchestrate-changed', () => syncLabel());
   document.addEventListener?.('click', (ev) => { if (!mountEl.contains(ev.target)) close(); });
   if (typeof window !== 'undefined') window.addEventListener?.('keydown', (ev) => { if (ev.key === 'Escape') close(); });
   syncLabel(); menu.setModels(models); void loadAvailableModels();

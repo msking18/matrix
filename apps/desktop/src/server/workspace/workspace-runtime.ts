@@ -3,7 +3,7 @@
  * storage repositories, and domain services with clean DB close-before-reopen rebinding.
  */
 import { mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   ApiKeysRepository, applyMigrations, DagLifecycleRepository, DagRepository,
   MatrixDatabase, ProvenanceRepository, TurnsRepository, UsageLedgerRepository, WorkspaceTasksRepository,
@@ -39,7 +39,7 @@ import {
 
 /** Configuration overrides for constructing a {@link WorkspaceRuntime}. */
 export interface WorkspaceRuntimeOptions {
-  workspaceDir?: string | null; workspaceId?: string; dbPath?: string; masterPassphrase?: string;
+  workspaceDir?: string | null; workspaceId?: string; dbPath?: string; globalDbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
   globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; pluginManager?: PluginManagerService;
@@ -74,6 +74,9 @@ export class WorkspaceRuntime {
   constructor(options: WorkspaceRuntimeOptions = {}) {
     this.options = options;
     this.seedDemo = options.seedDemo ?? (process.env.MATRIX_SEED_DEMO === '1');
+    if (options.globalDbPath && options.globalDbPath !== ':memory:' && !options.globalDbPath.startsWith('file:')) {
+      this.subagentManager.setGlobalStorePath(join(dirname(options.globalDbPath), 'subagent-runs.json'));
+    }
     if (options.workspaceDir === null) this.initUnbound();
     else this.open(resolve(options.workspaceDir ?? process.cwd()), options.dbPath);
   }

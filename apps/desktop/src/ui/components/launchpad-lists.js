@@ -79,7 +79,10 @@ export function createImpromptuCard(ctx, impData, onRefresh) {
   const render = (mode, query) => {
     const src = mode === 'archived' ? archivedList : activeList;
     const q = String(query || '').trim().toLowerCase();
-    const rows = q ? src.filter((c) => `${c.title} ${c.provider} ${c.modelId} ${c.promotedWorkspaceDir || ''}`.toLowerCase().includes(q)) : src;
+    const rows = q ? src.filter((c) => {
+      const o = c.orchestrateEnabled ? (c.orchestrationOverride?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator) : null;
+      return `${c.title} ${c.provider} ${c.modelId} ${o?.provider || ''} ${o?.modelId || ''} ${c.promotedWorkspaceDir || ''}`.toLowerCase().includes(q);
+    }) : src;
     countBadge.textContent = `${rows.length} / ${src.length} ${mode}`;
     if (!rows.length) {
       tableWrap.hidden = true;
@@ -97,6 +100,15 @@ export function createImpromptuCard(ctx, impData, onRefresh) {
         ? `In ${Number(conv.totalInputTokens || 0).toLocaleString()} / Out ${Number(conv.totalOutputTokens || 0).toLocaleString()} · $${Number(conv.totalCostUsd ?? 0).toFixed(4)}`
         : `${Number(conv.totalTokens ?? 0).toLocaleString()} tok · $${Number(conv.totalCostUsd ?? 0).toFixed(4)}`;
 
+      const orch = conv.orchestrateEnabled ? (conv.orchestrationOverride?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator) : null;
+      const hasDistinctOrch = Boolean(orch?.provider && orch?.modelId && (orch.provider !== conv.provider || orch.modelId !== conv.modelId));
+      const modelCell = hasDistinctOrch
+        ? h('div', { className: 'mx-tool-meta' },
+            mxProviderChip(orch.provider, { showGateway: false, modelLabel: orch.modelId }),
+            h('span', { className: 'mx-tag', title: `Orchestrator · Executor: ${conv.provider || 'gemini'}/${conv.modelId || '-'}` }, 'Orchestrated'),
+          )
+        : mxProviderChip(conv.provider || 'gemini', { showGateway: false, modelLabel: conv.modelId });
+
       return h('tr', null,
         h('td', null,
           h('div', { className: 'mx-tool-meta' },
@@ -104,7 +116,7 @@ export function createImpromptuCard(ctx, impData, onRefresh) {
             conv.promotedWorkspaceDir ? h('span', { className: 'mx-tag', dataset: { tone: 'ok' }, title: conv.promotedWorkspaceDir }, 'Promoted') : null,
           ),
         ),
-        h('td', null, mxProviderChip(conv.provider || 'gemini', { showGateway: false, modelLabel: conv.modelId })),
+        h('td', null, modelCell),
         h('td', { className: 'mx-mono mx-tabular' }, usageText),
         h('td', { className: 'mx-num' },
           h('div', { className: 'mx-key-actions' },

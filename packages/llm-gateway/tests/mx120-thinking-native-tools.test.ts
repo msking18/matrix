@@ -87,7 +87,10 @@ describe('MX-120: Provider-specific thinking levels (max) & native web search', 
     // OpenRouter & Ollama
     const orMax: Record<string, unknown> = {};
     applyOpenRouterThinking(orMax, { ...baseReq, modelId: 'anthropic/claude-sonnet-5-5', thinkingLevel: 'xhigh' });
-    assert.deepEqual(orMax.reasoning, { effort: 'high' });
+    assert.deepEqual(orMax.reasoning, { effort: 'xhigh' });
+    const orClamp: Record<string, unknown> = {};
+    applyOpenRouterThinking(orClamp, { ...baseReq, modelId: 'deepseek/deepseek-v4.1-flash-1214', thinkingLevel: 'xhigh' });
+    assert.deepEqual(orClamp.reasoning, { effort: 'high' });
 
     const olMax: Record<string, unknown> = {};
     applyLocalThinking(olMax, 'ollama', 'gpt-oss:20b', { ...baseReq, modelId: 'gpt-oss:20b', thinkingLevel: 'xhigh' });

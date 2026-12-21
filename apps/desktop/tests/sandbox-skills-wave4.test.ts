@@ -21,7 +21,7 @@ describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
       requestedMode: 'TIER2_CONTAINER',
       allowNetwork: false,
       platform: 'linux',
-      capabilities: { platform: 'linux', hasDocker: true, hasBwrap: false, hasSandboxExec: false },
+      capabilities: { platform: 'linux', hasDocker: true, hasPodman: false, hasBwrap: false, bwrapUserNsOk: false, hasSandboxExec: false, hasWslBwrap: false },
     });
     assert.equal(dockerSpec.actualTier, 'TIER2_CONTAINER');
     assert.equal(dockerSpec.file, 'docker');
@@ -35,7 +35,7 @@ describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
       requestedMode: 'TIER1_KERNEL',
       allowNetwork: false,
       platform: 'linux',
-      capabilities: { platform: 'linux', hasDocker: false, hasBwrap: true, hasSandboxExec: false },
+      capabilities: { platform: 'linux', hasDocker: false, hasPodman: false, hasBwrap: true, bwrapUserNsOk: true, hasSandboxExec: false, hasWslBwrap: false },
     });
     assert.equal(bwrapSpec.actualTier, 'TIER1_KERNEL');
     assert.equal(bwrapSpec.file, 'bwrap');
@@ -48,7 +48,7 @@ describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
       requestedMode: 'TIER1_KERNEL',
       allowNetwork: false,
       platform: 'darwin',
-      capabilities: { platform: 'darwin', hasDocker: false, hasBwrap: false, hasSandboxExec: true },
+      capabilities: { platform: 'darwin', hasDocker: false, hasPodman: false, hasBwrap: false, bwrapUserNsOk: false, hasSandboxExec: true, hasWslBwrap: false },
     });
     assert.equal(macSpec.actualTier, 'TIER1_KERNEL');
     assert.equal(macSpec.file, 'sandbox-exec');
@@ -59,9 +59,9 @@ describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
       cwd: 'D:\\repo',
       requestedMode: 'TIER1_KERNEL',
       platform: 'win32',
-      capabilities: { platform: 'win32', hasDocker: false, hasBwrap: false, hasSandboxExec: false },
+      capabilities: { platform: 'win32', hasDocker: false, hasPodman: false, hasBwrap: false, bwrapUserNsOk: false, hasSandboxExec: false, hasWslBwrap: false },
     });
-    assert.equal(winSpec.actualTier, 'HOST_CLEAN_ENV_AST');
+    assert.equal(winSpec.actualTier, 'HOST_DEGRADED');
     assert.equal(winSpec.shell, true);
     assert.ok(winSpec.fallbackReason);
   });
@@ -72,7 +72,7 @@ describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
       const btm = new BackgroundTaskManager();
       const res = await btm.runShellCommand({ command: 'node --version', cwd: dir });
       assert.equal(res.ok, true);
-      assert.ok(res.actualTier === 'HOST_CLEAN_ENV_AST' || res.actualTier === 'TIER1_KERNEL' || res.actualTier === 'TIER2_CONTAINER');
+      assert.ok(res.actualTier === 'HOST_DEGRADED' || res.actualTier === 'HOST_CLEAN_ENV_AST' || res.actualTier === 'TIER1_KERNEL' || res.actualTier === 'TIER1_WSL2_BWRAP' || res.actualTier === 'TIER2_CONTAINER');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

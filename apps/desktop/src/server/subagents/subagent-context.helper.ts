@@ -9,6 +9,9 @@ import { formatThinkingVerbosityDirective } from '../turns/agent-turn-fallback.t
 import { getModeToolDefinitions, type ToolExecContext } from '../turns/agent-tools-executor.ts';
 import { createProjectTurnStore, type TurnStore } from '../turns/turn-store.ts';
 import { computeTurnUsageSummary, hasRecordedUsage, type TurnUsageAccumulator } from '../turns/turn-usage-recorder.ts';
+import { formatStructuredToolError, classifyToolError } from '../turns/guidance/tool-error-contract.ts';
+import { fingerprintToolCall, hashToolResult } from '../turns/guidance/call-fingerprint.ts';
+import type { ToolLoopDetector } from '../turns/guidance/loop-detector.ts';
 import type { SubAgentDelegationParams } from './subagent-runner.ts';
 
 export const isModel404 = (err: unknown): boolean => {
@@ -17,9 +20,9 @@ export const isModel404 = (err: unknown): boolean => {
 };
 
 /** Creates the temporary AGENT_BRANCH DAG node, edge, and turn store when delegating in a project workspace. */
-export function setupSubAgentDagAndStore(p: { parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId: string; subCkptId: string; childRole: AgentRole; task: string; provider: ProviderId; modelId: string }): { childNodeId?: string; turnStore?: TurnStore; assistantTurnId?: string } {
+export function setupSubAgentDagAndStore(p: { fastPath?: boolean; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId: string; subCkptId: string; childRole: AgentRole; task: string; provider: ProviderId; modelId: string }): { childNodeId?: string; turnStore?: TurnStore; assistantTurnId?: string } {
   const { parentTarget, rt } = p;
-  if (parentTarget.mode !== 'project' || !parentTarget.projectId || !parentTarget.nodeId || !rt?.dagRepo || parentTarget.isTemporary) return {};
+  if (p.fastPath || parentTarget.mode !== 'project' || !parentTarget.projectId || !parentTarget.nodeId || !rt?.dagRepo || parentTarget.isTemporary) return {};
   const now = new Date().toISOString(), childNodeId = p.subId;
   rt.dagRepo.createNode({ id: childNodeId, projectId: parentTarget.projectId, parentNodeId: parentTarget.nodeId, nodeType: 'AGENT_BRANCH', title: `Sub-agent (${p.childRole}): ${p.task.trim().slice(0, 48)}`, role: p.childRole, activeProvider: p.provider, activeModelId: p.modelId, memoryNodeIds: [], status: 'RUNNING', createdAt: now });
   rt.dagRepo.createEdge({ id: `edge-${randomUUID().slice(0, 12)}`, projectId: parentTarget.projectId, sourceNodeId: parentTarget.nodeId, targetNodeId: childNodeId, edgeType: 'SEQUENTIAL', createdAt: now });
@@ -54,7 +57,7 @@ function formatSubAgentRules(rules: Array<{ scope: string; sourceName: string; c
 /** Assembles sub-agent tool definitions, system/user message array, and scoped {@link ToolExecContext}. */
 export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId?: string; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; includeBuiltinMemory?: boolean; thinkingVerbosity?: 'concise' | 'verbose'; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal; isolation?: 'shared' | 'worktree' }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
   const includeBuiltinMemory = p.includeBuiltinMemory !== false;
-  const tools: NormalizedToolDefinition[] = getModeToolDefinitions('project', { includeBuiltinMemory }).filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
+  const tools: NormalizedToolDefinition[] = getModeToolDefinitions(p.parentTarget.mode, { includeBuiltinMemory }).filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
   const disabledRules = new Set(p.workspaceSettings?.disabledRules ?? []);
   const enabledRules = (p.rt?.scanner?.scanRules() ?? []).filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
   const header = [
@@ -69,7 +72,7 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
   const messages: ChatMessage[] = p.priorMessages?.length ? [sysMsg, ...p.priorMessages, { role: 'user', content: p.task.trim() }] : [sysMsg, { role: 'user', content: p.task.trim() }];
   const mb = (p.rt as { mailbox?: { send(i: Record<string, unknown>): { ok: boolean; message?: { id?: string } } } } | null)?.mailbox;
   const toolCtx: ToolExecContext = {
-    mode: 'project', workspaceDir: p.rt?.workspaceDir, memoryWorkspaceDir: p.rt?.memoryWorkspaceDir, workspaceId: p.parentTarget.workspaceId,
+    mode: p.parentTarget.mode, workspaceDir: p.rt?.workspaceDir, memoryWorkspaceDir: p.rt?.memoryWorkspaceDir, workspaceId: p.parentTarget.workspaceId,
     projectId: p.parentTarget.projectId, nodeId: p.parentTarget.nodeId ?? p.childNodeId, turnId: p.turnId, checkpointId: p.subCkptId,
     provider: p.provider, modelId: p.modelId, apiKeyId: p.apiKeyId, dlpFirewall: p.rt?.dlpFirewall, turnService: p.rt?.turnService,
     backgroundTaskManager: p.rt?.backgroundTaskManager, provRepo: p.parentTarget.isTemporary ? undefined : p.rt?.provRepo,
@@ -89,25 +92,35 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
 }
 
 /** Executes a sub-agent step's tool calls, recording diffs, step logs, edited files, and tool messages. */
-export async function executeSubAgentToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; executeTool: SubAgentDelegationParams['executeTool']; messages: ChatMessage[]; editedFiles: Set<string>; signal: AbortSignal; subId: string; childNodeId?: string; scrub: (s: string) => string; emitProgress: SubAgentDelegationParams['emitProgress']; emitTurn: (t: TurnStreamEventType, payload: Record<string, unknown>, toolName?: string) => void; pushStep: (s: Omit<SubAgentStepLog, 'seq' | 'createdAt'>) => void }): Promise<void> {
+export async function executeSubAgentToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; executeTool: SubAgentDelegationParams['executeTool']; messages: ChatMessage[]; editedFiles: Set<string>; signal: AbortSignal; subId: string; childNodeId?: string; scrub: (s: string) => string; loopDetector?: ToolLoopDetector; emitProgress: SubAgentDelegationParams['emitProgress']; emitTurn: (t: TurnStreamEventType, payload: Record<string, unknown>, toolName?: string) => void; pushStep: (s: Omit<SubAgentStepLog, 'seq' | 'createdAt'>) => void }): Promise<void> {
   for (const call of p.calls) {
     if (p.signal.aborted) throw p.signal.reason ?? Object.assign(new Error('Sub-agent aborted'), { name: 'AbortError' });
     p.emitProgress(`Sub-agent running ${call.name}`, { subagentId: p.subId, childNodeId: p.childNodeId, toolName: call.name });
     p.emitTurn('tool_start', { args: call.arguments }, call.name);
+    const fp = fingerprintToolCall(call);
     try {
       const res = await p.executeTool(p.toolCtx, call);
       if (res.editedFile) p.editedFiles.add(res.editedFile);
       if (res.diffText) { const d = p.scrub(res.diffText); p.emitTurn('tool_diff', { filePath: res.editedFile, diffText: d }, call.name); p.pushStep({ kind: 'diff', toolName: call.name, filePath: res.editedFile, diffText: d, text: res.editedFile ?? call.name }); }
       const out = p.scrub(res.output);
-      p.emitTurn('tool_result', { output: out.slice(0, 600), ok: !out.startsWith('Error:') }, call.name);
-      p.pushStep({ kind: 'tool', toolName: call.name, filePath: res.editedFile, text: out.slice(0, 400), ok: !out.startsWith('Error:') });
+      const ok = !/^Error(?:\s*\[|:)/i.test(out.trimStart()) && !/"ok"\s*:\s*false/.test(out);
+      if (ok) p.loopDetector?.recordSuccess({ toolName: call.name, fingerprint: fp, resultHash: hashToolResult(out) });
+      else {
+        const cls = classifyToolError(call.name, out, p.toolCtx.mode);
+        p.loopDetector?.recordFailure({ toolName: call.name, fingerprint: fp, errorCode: cls.code, errorClass: cls.class, message: out.slice(0, 200), resultHash: hashToolResult(out) });
+      }
+      p.emitTurn('tool_result', { output: out.slice(0, 600), ok }, call.name);
+      p.pushStep({ kind: 'tool', toolName: call.name, filePath: res.editedFile, text: out.slice(0, 400), ok });
       p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: res.output });
     } catch (err) {
       if (p.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err;
-      const msg = `Error: ${err instanceof Error ? err.message : String(err)}`;
-      p.emitTurn('tool_result', { output: msg, ok: false }, call.name);
-      p.pushStep({ kind: 'tool', toolName: call.name, text: msg, ok: false });
-      p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: msg });
+      const rawMsg = p.scrub(err instanceof Error ? err.message : String(err));
+      const cls = classifyToolError(call.name, rawMsg, p.toolCtx.mode);
+      const attempt = p.loopDetector ? p.loopDetector.recordFailure({ toolName: call.name, fingerprint: fp, errorCode: cls.code, errorClass: cls.class, message: rawMsg, resultHash: hashToolResult(rawMsg) }).attempt : 1;
+      const formatted = formatStructuredToolError({ toolName: call.name, rawError: rawMsg, attempt, mode: p.toolCtx.mode });
+      p.emitTurn('tool_result', { output: formatted.wireText, ok: false }, call.name);
+      p.pushStep({ kind: 'tool', toolName: call.name, text: formatted.wireText.slice(0, 400), ok: false });
+      p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: formatted.wireText });
     }
   }
 }

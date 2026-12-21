@@ -6,6 +6,8 @@ import type { NormalizedToolDefinition } from '../../../../../packages/shared-ty
 import {
   def,
   FS_TOOL_PROPS,
+  IMPROMPTU_SPAWN_SUBAGENT_TOOL,
+  IMPROMPTU_SUBAGENT_CONTROL_TOOLS,
   MCP_META_TOOLS,
   PROJECT_EXTRA_TOOLS,
   TARGET_DIR_PROP,
@@ -33,9 +35,21 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
     category: { type: 'string', enum: [...VALID_MEMORY_CATEGORIES], description: 'Optional memory category filter.' },
     limit: { type: 'number', description: 'Optional maximum number of records to return.' },
   }),
+  def('search_chat_history', 'Search earlier turns of the current chat transcript when cold-resume compaction omitted older messages.', {
+    query: { type: 'string', description: 'Keyword or phrase to search for across earlier chat turns.' },
+    role: { type: 'string', enum: ['user', 'assistant', 'system'], description: 'Optional role filter.' },
+    limit: { type: 'number', description: 'Maximum matches to return (1-25, default 8).' },
+  }, ['query']),
+  def('read_turn', 'Read the exact content of an earlier turn in the current chat by turnIndex or turnId (paginated, max 12,000 chars per call).', {
+    turnIndex: { type: 'number', description: 'Zero-based turn index to read.' },
+    turnId: { type: 'string', description: 'Turn ID to read (alternative to turnIndex).' },
+    charOffset: { type: 'number', description: 'Character offset for pagination (default 0).' },
+    maxChars: { type: 'number', description: 'Maximum characters to return (256-12000, default 12000).' },
+  }),
   def('web_search', 'Search the public internet using built-in headless search and return top result titles, URLs, and snippets.', {
     query: { type: 'string', description: 'Search query string.' },
     limit: { type: 'number', description: 'Maximum results to return (1-15, default 8).' },
+    freshness: { type: 'string', enum: ['day', 'week', 'month'], description: 'Optional recency filter (day, week, month) for current news/events.' },
   }, ['query']),
   def('web_browse', 'Fetch and extract readable text + links from a public http(s) webpage using built-in headless Chrome (with fetch fallback).', {
     url: { type: 'string', description: 'Public http:// or https:// URL to browse.' },
@@ -47,15 +61,15 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
 const withTargetDir = (props: Record<string, unknown>): Record<string, unknown> => ({ ...props, ...TARGET_DIR_PROP });
 
 export const PROJECT_TOOLS: NormalizedToolDefinition[] = [
-  def('read_file', 'Read a workspace file by relative path with line numbers and bounded output.', FS_TOOL_PROPS.read_file, ['filePath']),
+  def('read_file', 'Read a workspace file by relative path with line numbers and bounded output. Not for finding unknown paths — use list_files or search_files first.', FS_TOOL_PROPS.read_file, ['filePath']),
   def('list_files', 'List workspace files respecting .gitignore and workspace folder scope.', FS_TOOL_PROPS.list_files),
   def('search_files', 'Search text or regex across workspace files respecting .gitignore.', FS_TOOL_PROPS.search_files, ['query']),
-  def('write_file', 'Create a new workspace file or overwrite an existing file with full text content (pre-edit snapshot saved automatically).', FS_TOOL_PROPS.write_file, ['filePath', 'content']),
-  def('edit_file', 'Edit an existing workspace file via targeted oldText/newText replacement, or write full content (pre-edit snapshot saved automatically).', FS_TOOL_PROPS.edit_file, ['filePath']),
-  def('multi_edit', 'Apply multiple sequential oldText/newText edits atomically to a single file (pre-edit snapshot saved automatically).', FS_TOOL_PROPS.multi_edit, ['filePath', 'edits']),
+  def('write_file', 'Create a new workspace file or overwrite an entire existing file (pre-edit snapshot saved automatically). Not for small targeted edits — use edit_file or multi_edit instead.', FS_TOOL_PROPS.write_file, ['filePath', 'content']),
+  def('edit_file', 'Apply one targeted oldText/newText replacement to an existing workspace file (pre-edit snapshot saved automatically). Not for multiple edits in one file (use multi_edit) or new files (use write_file).', FS_TOOL_PROPS.edit_file, ['filePath']),
+  def('multi_edit', 'Apply multiple sequential oldText/newText edits atomically to a single file (pre-edit snapshot saved automatically). Not for single replacements — use edit_file.', FS_TOOL_PROPS.multi_edit, ['filePath', 'edits']),
   def('move_file', 'Move or rename a file within the workspace (pre-edit snapshots saved for source and destination).', FS_TOOL_PROPS.move_file, ['sourcePath', 'destinationPath']),
   def('delete_file', 'Delete a workspace file with a pre-edit rollback snapshot.', FS_TOOL_PROPS.delete_file, ['filePath']),
-  def('run_shell', 'Run a shell command via the Tier-4 AST sandbox.', FS_TOOL_PROPS.run_shell, ['command']),
+  def('run_shell', 'Run one shell command via the Tier-4 AST sandbox. Not for reading/searching/editing files — use read_file, search_files, write_file, or edit_file instead.', FS_TOOL_PROPS.run_shell, ['command']),
   ...COMMON_UTILITY_TOOLS('Search project and global .ag-memory-mcp memory.'),
   ...PROJECT_TASK_TOOLS,
   ...PROJECT_EXTRA_TOOLS,
@@ -74,6 +88,8 @@ export const IMPROMPTU_TOOLS: NormalizedToolDefinition[] = [
   def('run_shell', 'Execute a command via the Tier-4 AST sandbox in the approved Impromptu folder (requires explicit user approval).', withTargetDir(FS_TOOL_PROPS.run_shell), ['command']),
   ...COMMON_UTILITY_TOOLS('Search global .ag-memory-mcp memory.'),
   ...IMPROMPTU_TASK_TOOLS,
+  IMPROMPTU_SPAWN_SUBAGENT_TOOL,
+  ...IMPROMPTU_SUBAGENT_CONTROL_TOOLS,
 ];
 
 const BUILTIN_MEMORY_TOOLS = new Set([

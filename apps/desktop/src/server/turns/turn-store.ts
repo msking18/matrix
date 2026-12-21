@@ -5,7 +5,7 @@
 import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { PersistedNodeTurn, PersistedTurnEvent, TurnAttachmentMeta, TurnEventKind, TurnsRepository } from '../../../../../packages/storage/src/repositories/turns.repo.ts';
 import type { PersistedTurnView, TurnStreamEvent, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
-import type { ImpromptuStore } from '../registry/impromptu-store.ts';
+import type { ImpromptuStore } from '../registry/quick-chat-store.ts';
 
 /** Unified turn persistence contract shared by Project DAG nodes and Impromptu chats. */
 export interface TurnStore {

@@ -22,7 +22,7 @@ import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts'; impo
 import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import type { SubAgentCompletionReceipt } from '../subagents/subagent-completion.helper.ts';
 import { createToolAuthorizer, enqueueSubAgentContinuations, ensureStepSeparator, NodeContinuationQueue, resolveRunnerAdapter } from './turn-runner-helpers.ts';
-import { createImpromptuToolAuthorizer } from './impromptu-workspace.helper.ts';
+import { createImpromptuToolAuthorizer } from './quick-chat-workspace.helper.ts';
 import { createTurnStreamEmitter } from './stream-event-emitter.ts';
 import { resolveProactiveHistoryCharLimit } from './prompt-budget.ts';
 import { applySmallWindowCompaction, buildStepWireMessages } from './context-compactor.helper.ts';
@@ -37,16 +37,18 @@ import { FileLeaseGuard } from './file-lease-guard.ts';
 import { drainSteersIntoMessages, handleBusyScopeStart, maybeInjectMidTurnSteers, resolveActiveScopeKey, RunQueueManager } from './run-queue.helper.ts';
 import { buildSessionEagerMcpTools, type SessionEagerMcpTools } from './mcp-eager-tools.helper.ts';
 import { injectMidTurnTaskEdits, loadScopeTasks, reconcileTurnTasksOnEnd, TaskMutationTracker } from './turn-tasks-sync.helper.ts';
-import { runOrchestratorPlanPass, runPlannerConsultation } from './orchestrator-planner.helper.ts';
+import { createCoordinatorEditGuard, filterStrictCoordinatorTools, resolveCoordinatorTurnConfig } from './strict-coordinator.helper.ts'; import { subscribeSwarmContinuations } from './swarm-continuation.helper.ts';
 import { resolveProjectScratchDir } from '../workspace/workspace-scratch.helper.ts';
-import { FileFreshnessGuard } from './file-freshness-guard.helper.ts'; import { StepReminderTracker } from './step-reminders.helper.ts';
+import { FileFreshnessGuard } from './file-freshness-guard.helper.ts'; import { appendReminderToLastToolMessage, formatSystemReminder, StepReminderTracker } from './step-reminders.helper.ts';
+import { ToolLoopDetector, type FailedApproachRecord } from './guidance/loop-detector.ts'; import { evaluatePrematureFailure } from './guidance/failure-gate.ts';
+import { createColdResumeConfirmer, persistShadowLedgerAfterTurn, prepareTurnLedger } from './ledger/turn-ledger-bridge.helper.ts';
 
 export interface ActiveWorkspaceRunnerView {
   workspaceId?: string; workspaceDir: string; projectId: string; dagRepo: DagRepository; dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown }; turnsRepo: TurnsRepository; tasksRepo?: WorkspaceTasksRepository; usageRepo: UsageLedgerRepository; provRepo: ProvenanceRepository; keysRepo: ApiKeysRepository; enclave: VaultEnclave; dlpFirewall: DlpSecretFirewall; turnService: TurnExecutionService; scanner: CustomizationsScanner; skillsManager: SkillsManagerService; mcpRegistry: McpRegistryService; subagentManager?: SubAgentManager; backgroundTaskManager?: BackgroundTaskManager;
   swarmOrchestrator?: SwarmOrchestrator; swarmMailbox?: SwarmIpcMailbox; swarmArtifactStore?: SwarmArtifactStore; swarmWorktreeCoordinator?: SwarmWorktreeCoordinator;
   getWorkspaceSettings?: () => WorkspaceSettings; getSettings?: () => OrchestrationSettingsView & { sandboxMode: string; maxAgentSteps?: number; localRuntimeUrls?: Record<string, string> }; isTemporaryNode?: (nodeId: string) => boolean; getHandoffUpdatedAt?: (nodeId: string) => string | undefined;
 }
-export interface AgentTurnRunnerDeps { globalRegistry: GlobalRegistryService; getActiveWorkspace: () => ActiveWorkspaceRunnerView | null; getWorkspaceById?: (workspaceId?: string) => ActiveWorkspaceRunnerView | null; getAllWorkspaces?: () => ActiveWorkspaceRunnerView[]; approvalBroker?: ToolApprovalBroker; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; taskMutationTracker?: TaskMutationTracker; mcpRegistry?: McpRegistryService; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; dlpFirewall?: DlpSecretFirewall; fetchFn?: FetchLike; ollamaBaseUrl?: string; }
+export interface AgentTurnRunnerDeps { globalRegistry: GlobalRegistryService; getActiveWorkspace: () => ActiveWorkspaceRunnerView | null; getWorkspaceById?: (workspaceId?: string) => ActiveWorkspaceRunnerView | null; getAllWorkspaces?: () => ActiveWorkspaceRunnerView[]; approvalBroker?: ToolApprovalBroker; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; taskMutationTracker?: TaskMutationTracker; mcpRegistry?: McpRegistryService; scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService; dlpFirewall?: DlpSecretFirewall; fetchFn?: FetchLike; ollamaBaseUrl?: string; getSubagentManager?: () => SubAgentManager | undefined; getBackgroundTaskManager?: () => BackgroundTaskManager | undefined; }
 export type RunEventListener = (event: TurnStreamEvent) => void;
 const MAX_STEPS = 25, FALLBACK_DLP = new DlpSecretFirewall();
 
@@ -55,12 +57,14 @@ export class AgentTurnRunner {
   private readonly deps: AgentTurnRunnerDeps; private readonly approvalBroker: ToolApprovalBroker; private readonly fileLeaseGuard: FileLeaseGuard;
   private readonly runs = new Map<string, RunChannel>(); private readonly activeRunByScope = new Map<string, string>();
   private readonly nodeListeners = new Map<string, Set<(evt: Record<string, unknown>) => void>>();
-  private readonly continuationQueue = new NodeContinuationQueue(); private readonly wiredManagers = new WeakSet<SubAgentManager>(); private readonly subagentManagers = new Set<SubAgentManager>();
+  private readonly continuationQueue = new NodeContinuationQueue(); private readonly wiredManagers = new WeakSet<SubAgentManager>(); private readonly wiredSwarmWs = new WeakSet<object>(); private readonly subagentManagers = new Set<SubAgentManager>();
   private readonly runQueue = new RunQueueManager(); private readonly worktreeService = new ChatWorktreeService(); private readonly sessionEagerToolsByScope = new Map<string, SessionEagerMcpTools>(); private readonly sessionApprovedMcpToolsByScope = new Map<string, Set<string>>(); private readonly taskMutationTracker: TaskMutationTracker;
   constructor(deps: AgentTurnRunnerDeps) { this.deps = deps; this.approvalBroker = deps.approvalBroker ?? new ToolApprovalBroker(deps.eventBus); this.fileLeaseGuard = deps.fileLeaseGuard ?? new FileLeaseGuard(this.approvalBroker, deps.eventBus); this.taskMutationTracker = deps.taskMutationTracker ?? new TaskMutationTracker(); }
   subscribeNodeEvents(nodeId: string, listener: (evt: Record<string, unknown>) => void): () => void { const set = this.nodeListeners.get(nodeId) ?? new Set(); set.add(listener); this.nodeListeners.set(nodeId, set); return () => { set.delete(listener); if (set.size === 0) this.nodeListeners.delete(nodeId); }; }
   private emitNodeEvent(nodeId: string, evt: Record<string, unknown>): void { for (const fn of this.nodeListeners.get(nodeId) ?? []) fn(evt); }
+  private ensureSwarmSubscription(ws: ActiveWorkspaceRunnerView | null): void { if (!ws?.swarmOrchestrator || !this.deps.eventBus || this.wiredSwarmWs.has(ws)) return; this.wiredSwarmWs.add(ws); subscribeSwarmContinuations({ ws, eventBus: this.deps.eventBus, queue: this.continuationQueue, createStore: createProjectTurnStore, startTurn: (i) => this.startTurn(i), awaitRun: (id) => this.runs.get(id)?.donePromise, getActiveRunId: (k) => this.getActiveRunId(k) }); }
   private ensureCompletionSubscription(ws: ActiveWorkspaceRunnerView | null): void {
+    this.ensureSwarmSubscription(ws);
     const mgr = ws?.subagentManager; if (!mgr) return;
     this.subagentManagers.add(mgr); if (this.wiredManagers.has(mgr)) return;
     this.wiredManagers.add(mgr);
@@ -119,6 +123,8 @@ export class AgentTurnRunner {
     this.approvalBroker.rejectAll();
     const mgrs = new Set<SubAgentManager>(this.subagentManagers);
     const actWs = this.deps.getActiveWorkspace();
+    const fallbackMgr = this.deps.getSubagentManager?.();
+    if (fallbackMgr) mgrs.add(fallbackMgr);
     if (actWs?.subagentManager) mgrs.add(actWs.subagentManager);
     actWs?.backgroundTaskManager?.killAll?.();
     for (const ws of this.deps.getAllWorkspaces?.() ?? []) { if (ws.subagentManager) mgrs.add(ws.subagentManager); ws.backgroundTaskManager?.killAll?.(); }
@@ -131,22 +137,31 @@ export class AgentTurnRunner {
 
   private async executeAsync(runId: string, turnId: string, ckptId: string | undefined, input: StartTurnInput & { thinkingLevel?: ThinkingLevel }, target: TargetBinding, history: PersistedTurnView[], ch: RunChannel, workspaceSettings: WorkspaceSettings | null): Promise<void> {
     const dlp = target.ws?.dlpFirewall ?? this.deps.dlpFirewall ?? this.deps.globalRegistry.vault.dlpFirewall ?? FALLBACK_DLP, scanner = target.ws?.scanner ?? this.deps.scanner, mcpRegistry = target.ws?.mcpRegistry ?? this.deps.mcpRegistry;
-    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false, succeeded = false, reconciled = false; const usageAcc = createUsageAccumulator(target.modelId);
+    let fullContent = '', fullReasoning = '', pausedGate = false, resolvedApiKeyId: string | null = null, resolvedIsFreeTier = false, succeeded = false, reconciled = false; let execTarget: TargetBinding = target; const usageAcc = createUsageAccumulator(target.modelId);
     const { emit, flush: flushStream } = createTurnStreamEmitter({ runId, turnId, turnStore: target.turnStore, replay: ch.replay, subscribers: ch.subscribers }), t0 = Date.now(), sig = ch.controller.signal;
     const publishTurnBus = (topic: 'turn.started' | 'turn.completed' | 'turn.failed') => this.deps.eventBus?.publish({ topic, source: 'agent-turn-runner', ...(target.workspaceId ? { workspaceId: target.workspaceId } : {}), payload: { runId, turnId, mode: input.mode, nodeId: target.node?.id, scopeKey: target.scopeKey } });
     const reconcileNow = () => { if (reconciled) return; reconciled = true; try { reconcileTurnTasksOnEnd({ mode: input.mode, ws: target.ws, workspaceId: target.workspaceId, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, scopeKey: target.scopeKey, eventBus: this.deps.eventBus, emit }); } catch { /* best-effort task reconcile */ } };
     try {
-      emit('turn_started', { runId, turnId, mode: input.mode, provider: target.provider, modelId: target.modelId, ...(ckptId ? { checkpointId: ckptId } : {}) });
+      const settings = target.ws?.getSettings?.() ?? this.deps.globalRegistry.settings.getGlobalSettings();
+      const keysRepo = target.ws?.keysRepo ?? this.deps.globalRegistry.vault.keysRepo;
+      const impConv = target.conversationId ? this.deps.globalRegistry.impromptu.get(target.conversationId) : undefined;
+      const chatOrch = input.mode === 'project' ? target.node?.orchestrationOverride : impConv?.orchestrationOverride;
+      const effectiveSettings = chatOrch && (chatOrch.orchestrator || chatOrch.subAgent) ? { ...settings, orchestration: { ...(settings?.orchestration || {}), ...(chatOrch.orchestrator ? { orchestrator: chatOrch.orchestrator } : {}), ...(chatOrch.subAgent ? { subAgent: chatOrch.subAgent } : {}) } } : settings;
+      const baseDisc = keysRepo.listDiscoveredModels({ provider: target.provider }).find((m) => m.modelId === target.modelId)?.defaultThinkingLevel;
+      const baseThinking: ThinkingLevel = input.thinkingLevel ?? (baseDisc && baseDisc !== 'auto' ? baseDisc : undefined) ?? settings?.modelThinkingDefaults?.[`${target.provider}::${target.modelId}`] ?? settings?.orchestration?.orchestrator?.thinkingLevel ?? baseDisc ?? 'auto';
+      const coord = resolveCoordinatorTurnConfig({ input, target, settings: effectiveSettings, impromptuOrchestrateEnabled: Boolean((impConv as { orchestrateEnabled?: boolean } | undefined)?.orchestrateEnabled), fallbackThinkingLevel: baseThinking });
+      execTarget = coord.isStrictCoordinator ? { ...target, provider: coord.activeProvider, modelId: coord.activeModelId, role: 'planner' } : target;
+      const thinkingLevel: ThinkingLevel = coord.isStrictCoordinator ? coord.activeThinkingLevel : baseThinking;
+      usageAcc.resolvedModel = execTarget.modelId;
+      if (coord.isStrictCoordinator) target.turnStore.updateTurnOutcome(turnId, { provider: execTarget.provider, modelId: execTarget.modelId });
+      emit('turn_started', { runId, turnId, mode: input.mode, provider: execTarget.provider, modelId: execTarget.modelId, ...(coord.isStrictCoordinator ? { isStrictCoordinator: true } : {}), ...(ckptId ? { checkpointId: ckptId } : {}) });
       publishTurnBus('turn.started');
       if (sig.aborted) throw sig.reason ?? new Error('AbortError');
-      const preferredKeyId = input.apiKeyId !== undefined ? input.apiKeyId : target.node?.activeApiKeyId;
-      const { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(target.provider, target.ws, preferredKeyId);
+      const { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(execTarget.provider, target.ws, coord.activeApiKeyId);
       resolvedApiKeyId = apiKeyId; resolvedIsFreeTier = Boolean(isFreeTier);
-      const settings = target.ws?.getSettings?.() ?? this.deps.globalRegistry.settings.getGlobalSettings();
       const rawMaxSteps = Number(settings?.maxAgentSteps ?? 50);
       const maxSteps = rawMaxSteps === 0 ? 500 : Math.max(1, Math.min(250, Math.round(rawMaxSteps)));
-      const discModel = (target.ws?.keysRepo ?? this.deps.globalRegistry.vault.keysRepo).listDiscoveredModels({ provider: target.provider }).find((m) => m.modelId === target.modelId), disc = discModel?.defaultThinkingLevel;
-      const thinkingLevel: ThinkingLevel = input.thinkingLevel ?? (disc && disc !== 'auto' ? disc : undefined) ?? settings?.modelThinkingDefaults?.[`${target.provider}::${target.modelId}`] ?? settings?.orchestration?.orchestrator?.thinkingLevel ?? disc ?? 'auto';
+      const discModel = keysRepo.listDiscoveredModels({ provider: execTarget.provider }).find((m) => m.modelId === execTarget.modelId);
       let warningCode: string | undefined;
       if (adapter?.chatStream && !fallbackReason) {
         const toolsEnabled = discModel?.supportsTools !== false;
@@ -154,6 +169,7 @@ export class AgentTurnRunner {
         let eager = this.sessionEagerToolsByScope.get(target.scopeKey);
         if (toolsEnabled && !eager) { eager = buildSessionEagerMcpTools(mcpRegistry, workspaceSettings); this.sessionEagerToolsByScope.set(target.scopeKey, eager); }
         let activeTools: NormalizedToolDefinition[] | undefined = toolsEnabled ? [...getModeToolDefinitions(input.mode, { includeBuiltinMemory }), ...(eager?.tools ?? [])] : undefined;
+        if (coord.isStrictCoordinator) activeTools = filterStrictCoordinatorTools(activeTools);
         const impromptuDir = input.mode === 'impromptu' && target.conversationId ? (this.deps.globalRegistry.impromptu.get(target.conversationId)?.workingDir || this.deps.globalRegistry.impromptu.getDefaultTempDir(target.conversationId)) : undefined;
         const execDirs = target.ws?.workspaceDir ? this.worktreeService.resolveExecutionDirs(target.ws.workspaceDir, input.mode === 'project' ? target.node?.isolatedWorkspacePath : undefined) : { fsWorkingDir: undefined, memoryWorkspaceDir: undefined };
         let scratchDir: string | undefined;
@@ -163,42 +179,17 @@ export class AgentTurnRunner {
         const effectiveWsId = target.workspaceId ?? target.ws?.workspaceId;
         const readTasks = () => loadScopeTasks({ mode: input.mode, ws: target.ws, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId });
         const activeTasks = readTasks(); this.taskMutationTracker.consumeUserEdits(target.scopeKey);
-        const contextBudget = computeEffectiveContextBudget({ provider: target.provider, modelId: target.modelId, contextWindow: discModel?.contextWindow, maxOutputTokens: settings?.maxOutputTokens, thinkingLevel, isFreeTier: resolvedIsFreeTier, sweetSpotCapTokens: resolveSweetSpotCapTokens(settings), compactTriggerPct: settings?.autoCompactTriggerPct, customPricingCatalog: settings?.customPricingCatalog });
-        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), includeBuiltinMemory, workspaceSettings, impromptuWorkingDir: impromptuDir, scratchDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, contextBudget, activeTasks, thinkingVerbosity: settings?.thinkingVerbosity };
-        const messages = applySmallWindowCompaction(buildAgentMessages(input, history, msgDeps), { contextWindow: discModel?.contextWindow, modelId: target.modelId, title: target.title, prompt: input.prompt });
-        const fileFreshnessGuard = new FileFreshnessGuard(); if (input.mode === 'project') fileFreshnessGuard.seedMentionedFiles(execDirs.fsWorkingDir, input.filePaths, workspaceSettings?.folders); const reminderTracker = new StepReminderTracker();
+        const contextBudget = computeEffectiveContextBudget({ provider: execTarget.provider, modelId: execTarget.modelId, contextWindow: discModel?.contextWindow, maxOutputTokens: settings?.maxOutputTokens, thinkingLevel, isFreeTier: resolvedIsFreeTier, sweetSpotCapTokens: resolveSweetSpotCapTokens(settings, `${execTarget.provider}::${execTarget.modelId}`), compactTriggerPct: settings?.autoCompactTriggerPct, customPricingCatalog: settings?.customPricingCatalog });
         const emitStatus = (p: Record<string, unknown>) => emit('status', p);
+        const ledgerPrep = await prepareTurnLedger({ mode: input.mode, workspaceDir: target.ws?.workspaceDir, globalDbPath: this.deps.globalRegistry.dbPath, scopeKey: target.scopeKey, history, prompt: input.prompt, nextProvider: execTarget.provider, nextModelId: execTarget.modelId, nextApiKeyId: resolvedApiKeyId, nextIsStrictCoordinator: coord.isStrictCoordinator, settings, emitStatus, signal: sig, confirmColdResume: createColdResumeConfirmer({ approvalBroker: this.approvalBroker, runId, nodeId: target.node?.id ?? target.scopeKey, workspaceId: effectiveWsId, mode: input.mode, conversationId: target.conversationId, emitStatus, signal: sig }), resolveClassifier: async () => { const cfg = effectiveSettings?.compactionModel ?? effectiveSettings?.orchestration?.subAgent ?? { provider: execTarget.provider, modelId: execTarget.modelId, apiKeyId: resolvedApiKeyId ?? undefined }; const res = await this.resolveAdapter(cfg.provider, target.ws, cfg.apiKeyId ?? undefined); return res.adapter?.chatStream && !res.fallbackReason ? { adapter: res.adapter, modelId: cfg.modelId, apiKeyId: res.apiKeyId } : null; } });
+        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), includeBuiltinMemory, workspaceSettings, impromptuWorkingDir: impromptuDir, scratchDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, contextBudget, activeTasks, thinkingVerbosity: settings?.thinkingVerbosity, isStrictCoordinator: coord.isStrictCoordinator, ...(ledgerPrep.coldResumeMessages ? { coldResumeMessages: ledgerPrep.coldResumeMessages } : {}), ...(ledgerPrep.modelSwapNotice ? { modelSwapNotice: ledgerPrep.modelSwapNotice } : {}) };
+        const messages = applySmallWindowCompaction(buildAgentMessages(input, history, msgDeps), { contextWindow: discModel?.contextWindow, modelId: execTarget.modelId, title: target.title, prompt: input.prompt });
+        const fileFreshnessGuard = new FileFreshnessGuard(); if (input.mode === 'project') fileFreshnessGuard.seedMentionedFiles(execDirs.fsWorkingDir, input.filePaths, workspaceSettings?.folders); const reminderTracker = new StepReminderTracker();
         let approvedMcpTools = this.sessionApprovedMcpToolsByScope.get(target.scopeKey);
         if (!approvedMcpTools) { approvedMcpTools = new Set<string>(); this.sessionApprovedMcpToolsByScope.set(target.scopeKey, approvedMcpTools); }
         const authorizeTool = input.mode === 'impromptu' && target.conversationId ? createImpromptuToolAuthorizer({ runId, conversationId: target.conversationId, workspaceId: effectiveWsId, impromptuStore: this.deps.globalRegistry.impromptu, approvalBroker: this.approvalBroker, signal: sig, emitStatus, approvedMcpTools }) : createToolAuthorizer({ runId, nodeId: target.node?.id ?? target.scopeKey, workspaceId: effectiveWsId, workspaceDir: execDirs.fsWorkingDir, scratchDir, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, approvalBroker: this.approvalBroker, signal: sig, emitStatus, approvedMcpTools });
-        const chatOrch = input.mode === 'project'
-          ? target.node?.orchestrationOverride
-          : (target.conversationId ? this.deps.globalRegistry.impromptu.get(target.conversationId)?.orchestrationOverride : undefined);
-        const effectiveSettings = chatOrch && (chatOrch.orchestrator || chatOrch.subAgent)
-          ? {
-              ...settings,
-              orchestration: {
-                ...(settings?.orchestration || {}),
-                ...(chatOrch.orchestrator ? { orchestrator: chatOrch.orchestrator } : {}),
-                ...(chatOrch.subAgent ? { subAgent: chatOrch.subAgent } : {}),
-              },
-            }
-          : settings;
-        const toolCtx: ToolExecContext = { mode: input.mode, workspaceDir: execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, scratchDir, workspaceId: effectiveWsId, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, runId, turnId, checkpointId: ckptId, provider: target.provider, modelId: target.modelId, apiKeyId, memoryNodeIds: target.node?.memoryNodeIds, attachments: input.attachments, dlpFirewall: dlp, turnService: target.ws?.turnService, backgroundTaskManager: target.ws?.backgroundTaskManager, swarmOrchestrator: input.mode === 'project' ? target.ws?.swarmOrchestrator : undefined, swarmMailbox: input.mode === 'project' ? target.ws?.swarmMailbox : undefined, swarmArtifactStore: input.mode === 'project' ? target.ws?.swarmArtifactStore : undefined, provRepo: target.isTemporary ? undefined : target.ws?.provRepo, dagRepo: target.ws?.dagRepo, turnsRepo: target.ws?.turnsRepo, tasksRepo: target.ws?.tasksRepo, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, eventBus: this.deps.eventBus, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, eagerMcpToolMap: eager?.nameMap, fileLeaseGuard: this.fileLeaseGuard, fileFreshnessGuard, isSharedTree: input.mode === 'project' && !target.node?.isolatedWorkspacePath, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, emitStatus, authorizeTool, signal: sig, checkpointedShell: new Set<string>(), ...buildSubAgentToolHooks({ ws: target.ws, fsWorkingDir: execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, parentTarget: { mode: input.mode, workspaceId: effectiveWsId, projectId: target.ws?.projectId, nodeId: target.node?.id, provider: target.provider, modelId: target.modelId, isTemporary: target.isTemporary }, settings: effectiveSettings, sig, ckptId, workspaceSettings, authorizeTool, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, emitProgress: (message, meta) => emit('status', { state: String(meta?.state || 'SUBAGENT_PROGRESS'), message, ...meta }), resolveAdapter: (p) => this.resolveAdapter(p, target.ws), executeTool: executeAgentTool }) };
-        let plannerEscalations = 0;
-        const MAX_PLANNER_ESCALATIONS = 2;
-        if (input.mode === 'project' && Boolean(input.orchestrate ?? target.node?.orchestrateEnabled) && effectiveSettings?.orchestration?.orchestrator?.modelId) {
-          toolCtx.consultPlanner = async ({ reason, statusReport }) => {
-            if (plannerEscalations >= MAX_PLANNER_ESCALATIONS) {
-              return JSON.stringify({ ok: false, error: `Planner escalation limit (${MAX_PLANNER_ESCALATIONS}) reached for this run; proceed with best judgment or ask the user.` });
-            }
-            plannerEscalations += 1;
-            const revisedPlan = await runPlannerConsultation({ input, target, turnId, thinkingLevel, settings: effectiveSettings, messages, resolveAdapter: (p, ws, k) => this.resolveAdapter(p, ws, k), dlp, sig, emit, globalRegistry: this.deps.globalRegistry, tools: activeTools, executeTool: activeTools?.length ? (c) => executeAgentTool(toolCtx, c) : undefined, reason, statusReport });
-            return JSON.stringify({ ok: Boolean(revisedPlan), escalation: plannerEscalations, maxEscalations: MAX_PLANNER_ESCALATIONS, ...(revisedPlan ? { revisedPlan } : { error: 'Planner unavailable or returned empty plan.' }) });
-          };
-        }
-        await runOrchestratorPlanPass({ input, target, turnId, thinkingLevel, settings: effectiveSettings, messages, resolveAdapter: (p, ws, k) => this.resolveAdapter(p, ws, k), dlp, sig, emit, globalRegistry: this.deps.globalRegistry, tools: input.mode === 'project' ? activeTools : undefined, executeTool: input.mode === 'project' && activeTools?.length ? (call) => executeAgentTool(toolCtx, call) : undefined });
-        let usedSubagent = false, postSubagentText = '', hitStepLimit = false, consecutiveErrorSteps = 0, truncationResumes = 0; const MAX_TRUNCATION_RESUMES = 2; const receipts: SubAgentCompletionReceipt[] = [];
+        const toolCtx: ToolExecContext = { mode: input.mode, workspaceDir: execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, scratchDir, workspaceId: effectiveWsId, projectId: target.ws?.projectId, nodeId: target.node?.id, conversationId: target.conversationId, runId, turnId, checkpointId: ckptId, provider: execTarget.provider, modelId: execTarget.modelId, apiKeyId, memoryNodeIds: target.node?.memoryNodeIds, attachments: input.attachments, dlpFirewall: dlp, turnService: target.ws?.turnService, backgroundTaskManager: target.ws?.backgroundTaskManager ?? this.deps.getBackgroundTaskManager?.(), swarmOrchestrator: input.mode === 'project' ? target.ws?.swarmOrchestrator : undefined, swarmMailbox: input.mode === 'project' ? target.ws?.swarmMailbox : undefined, swarmArtifactStore: input.mode === 'project' ? target.ws?.swarmArtifactStore : undefined, provRepo: target.isTemporary ? undefined : target.ws?.provRepo, dagRepo: target.ws?.dagRepo, turnsRepo: target.ws?.turnsRepo, turnStore: target.turnStore, tasksRepo: target.ws?.tasksRepo, impromptuTasks: this.deps.globalRegistry.impromptu.tasks, eventBus: this.deps.eventBus, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, eagerMcpToolMap: eager?.nameMap, fileLeaseGuard: this.fileLeaseGuard, fileFreshnessGuard, isSharedTree: input.mode === 'project' && !target.node?.isolatedWorkspacePath, getWorkspaceSettings: () => target.ws?.getWorkspaceSettings?.() ?? workspaceSettings, workspaceSettings, browserSafety: effectiveSettings?.browserSafety, sandboxMode: effectiveSettings?.sandboxMode, sandboxContainerImage: effectiveSettings?.sandboxContainerImage, emitStatus, authorizeTool, signal: sig, checkpointedShell: new Set<string>(), ...(coord.isStrictCoordinator ? { coordinatorEditGuard: createCoordinatorEditGuard() } : {}), workerDefaultModel: { provider: coord.workerDefaultProvider, modelId: coord.workerDefaultModelId }, ...buildSubAgentToolHooks({ ws: input.mode === 'project' ? target.ws : null, subagentManager: target.ws?.subagentManager ?? this.deps.getSubagentManager?.(), fsWorkingDir: input.mode === 'impromptu' ? impromptuDir : execDirs.fsWorkingDir, memoryWorkspaceDir: execDirs.memoryWorkspaceDir, parentTarget: { mode: input.mode, workspaceId: effectiveWsId, projectId: input.mode === 'project' ? target.ws?.projectId : undefined, nodeId: input.mode === 'project' ? target.node?.id : target.conversationId, provider: coord.workerDefaultProvider, modelId: coord.workerDefaultModelId, isTemporary: target.isTemporary }, turnId, settings: effectiveSettings, sig, ckptId, workspaceSettings, authorizeTool, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, emitProgress: (message, meta) => emit('status', { state: String(meta?.state || 'SUBAGENT_PROGRESS'), message, ...meta }), resolveAdapter: (p) => this.resolveAdapter(p, target.ws), executeTool: executeAgentTool }) };
+        let usedSubagent = false, postSubagentText = '', hitStepLimit = false, consecutiveErrorSteps = 0, truncationResumes = 0, failureGateNudged = false; const MAX_TRUNCATION_RESUMES = 2; const receipts: SubAgentCompletionReceipt[] = []; const turnFailures: FailedApproachRecord[] = []; const loopDetector = new ToolLoopDetector({ onFailedApproach: (rec) => turnFailures.push(rec) });
         const effectiveMaxOutputTokens = resolveEffectiveMaxOutputTokens(settings?.maxOutputTokens, thinkingLevel);
         for (let step = 0; step < maxSteps; step++) {
           if (sig.aborted) throw sig.reason ?? new Error('AbortError');
@@ -211,15 +202,15 @@ export class AgentTurnRunner {
           const maxTransientRetries = settings?.apiRetryEnabled === false ? 0 : Math.max(0, Math.min(10, Math.round(settings?.apiMaxRetries ?? 2)));
           for (let attempt = 0; attempt <= Math.max(1, maxTransientRetries); attempt++) {
             try {
-              const orPrefs = target.provider === 'openrouter' && (settings?.autoFallbackEnabled ?? true)
+              const orPrefs = execTarget.provider === 'openrouter' && (settings?.autoFallbackEnabled ?? true)
                 ? { openRouterProviderPrefs: { allowFallbacks: true } }
                 : {};
               const cacheTtl: 'extended' | undefined =
-                ((target.provider === 'anthropic' || target.provider === 'openrouter') && settings?.anthropicCacheTtl === '1h') ||
-                (target.provider === 'openai' && settings?.openaiCacheRetention === '24h')
+                ((execTarget.provider === 'anthropic' || execTarget.provider === 'openrouter') && settings?.anthropicCacheTtl === '1h') ||
+                (execTarget.provider === 'openai' && settings?.openaiCacheRetention === '24h')
                   ? 'extended'
                   : undefined;
-              for await (const c of adapter.chatStream({ modelId: target.modelId, role: target.role, messages: buildStepWireMessages(messages, { keepRecentToolSteps: 5, minMaskChars: 2400, maskThresholdChars: Math.min(200_000, Math.max(48_000, Math.floor((discModel?.contextWindow ?? 128_000) * 2))), maskBatchStride: 8 }), tools: activeTools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel, ...(settings?.nativeWebSearchEnabled ? { nativeWebSearch: true } : {}), cacheKey: target.scopeKey, ...(cacheTtl ? { cacheTtl } : {}), ...orPrefs }, apiKeyId, sig)) {
+              for await (const c of adapter.chatStream({ modelId: execTarget.modelId, role: execTarget.role, messages: buildStepWireMessages(messages, { keepRecentToolSteps: 5, minMaskChars: 2400, maskThresholdChars: Math.min(200_000, Math.max(48_000, Math.floor((discModel?.contextWindow ?? 128_000) * 2))), maskBatchStride: 8 }), tools: activeTools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel, ...(settings?.nativeWebSearchEnabled ? { nativeWebSearch: true } : {}), cacheKey: target.scopeKey, ...(cacheTtl ? { cacheTtl } : {}), ...orPrefs }, apiKeyId, sig)) {
                 if (c.type === 'thought') {
                   const rawThought = c.text ?? c.reasoningContent;
                   if (rawThought) { const t = dlp.scrub(rawThought).sanitizedText; if (c.text) pendingThinking += c.text; stepReasoning += t; fullReasoning += t; emit('thought_delta', { text: t }); }
@@ -234,7 +225,7 @@ export class AgentTurnRunner {
                 else if (c.type === 'usage' && c.usage) {
                   addUsageSample(usageAcc, c.usage);
                   const stepPrompt = (c.usage.inputTokens ?? 0) + (c.usage.cachedReadTokens ?? 0) + (c.usage.cachedWriteTokens ?? 0);
-                  const runningCost = computeTurnUsageSummary(usageAcc, { provider: target.provider, apiKeyId: resolvedApiKeyId, isFreeTier: resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog }).costUsd;
+                  const runningCost = computeTurnUsageSummary(usageAcc, { provider: execTarget.provider, apiKeyId: resolvedApiKeyId, isFreeTier: resolvedIsFreeTier, customCatalog: settings?.customPricingCatalog }).costUsd;
                   if (stepPrompt > 0 || runningCost > 0) emit('status', { state: 'CONTEXT_USAGE', promptTokens: stepPrompt, costUsd: runningCost });
                 } else if (c.type === 'done' && c.finishReason) {
                   stepFinishReason = c.finishReason;
@@ -264,36 +255,34 @@ export class AgentTurnRunner {
               fullContent += note;
               emit('assistant_delta', { text: note });
             }
+            const fg = evaluatePrematureFailure({ stepText, loopDetector, remainingSteps: maxSteps - step - 1, alreadyNudged: failureGateNudged });
+            if (fg.shouldNudge && fg.nudgeMessage) { failureGateNudged = true; messages.push({ role: 'assistant', content: stepText }, { role: 'user', content: fg.nudgeMessage }); continue; }
             if (maybeInjectMidTurnSteers({ runQueue: this.runQueue, runId, step, maxSteps, stepText, messages, emit })) continue;
             break;
           }
           else if (step === maxSteps - 1) hitStepLimit = true;
           messages.push({ role: 'assistant', content: stepText || '', toolCalls: calls, ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}) });
           const preToolMsgCount = messages.length;
-          if (await executeTurnToolCalls({ calls, toolCtx, target, messages, receipts, dlp, sig, emit })) { usedSubagent = true; postSubagentText = ''; }
+          if (await executeTurnToolCalls({ calls, toolCtx, target, messages, receipts, dlp, sig, emit, loopDetector })) { usedSubagent = true; postSubagentText = ''; }
+          const esc = loopDetector.consumePendingEscalation();
+          if (esc?.level === 'block_report' && esc.blockReport) { fullContent += ensureStepSeparator(fullContent, (t, p) => emit(t, p), 'assistant_delta') + esc.blockReport; emit('assistant_delta', { text: esc.blockReport }); break; }
+          if ((esc?.level === 'nudge' || esc?.level === 'reflect') && esc.message) appendReminderToLastToolMessage(messages, formatSystemReminder([esc.message]));
           const stepToolMsgs = messages.slice(preToolMsgCount).filter((m) => m.role === 'tool');
-          const allFailed = stepToolMsgs.length > 0 && stepToolMsgs.every((m) => m.content.startsWith('Error:') || /"ok"\s*:\s*false/.test(m.content));
+          const allFailed = stepToolMsgs.length > 0 && stepToolMsgs.every((m) => /^Error(?:\s*\[|:)/i.test(m.content) || /"ok"\s*:\s*false/.test(m.content));
           consecutiveErrorSteps = allFailed ? consecutiveErrorSteps + 1 : 0;
-          let plannerEscalated = false;
-          if (consecutiveErrorSteps === 2 && toolCtx.consultPlanner && settings?.threeStrikeEnabled !== false && plannerEscalations < MAX_PLANNER_ESCALATIONS) {
-            const failSummary = stepToolMsgs.map((m) => `${m.toolName}: ${m.content.slice(0, 200)}`).join('\n');
-            const escRaw = await toolCtx.consultPlanner({ reason: 'Two consecutive tool failure steps', statusReport: failSummary });
-            try {
-              const esc = JSON.parse(escRaw) as { ok?: boolean; revisedPlan?: string };
-              if (esc.ok && esc.revisedPlan) { plannerEscalated = true; messages.push({ role: 'system', content: `[PLANNER ESCALATION]:\n${esc.revisedPlan}` }); }
-            } catch { /* ignore parse errors */ }
-          }
+          const plannerEscalated = false;
           reminderTracker.applyAfterToolStep({ step, maxSteps, calls, stepToolMsgs, messages, consecutiveErrorSteps, plannerEscalated, activeTasks: readTasks(), emit });
         }
-        fullContent += await runTurnPostLoopWrapUp({ hitStepLimit, usedSubagent, postSubagentText, pausedGate, fullContent, maxSteps, adapter, apiKeyId, target, messages, receipts, sig, dlp, emit, usageAcc });
+        fullContent += await runTurnPostLoopWrapUp({ hitStepLimit, usedSubagent, postSubagentText, pausedGate, fullContent, maxSteps, adapter, apiKeyId, target: execTarget, messages, receipts, sig, dlp, emit, usageAcc });
+        persistShadowLedgerAfterTurn({ prepared: ledgerPrep, transcript: target.turnStore.getTranscript(), provider: execTarget.provider, modelId: execTarget.modelId, apiKeyId: resolvedApiKeyId, isStrictCoordinator: coord.isStrictCoordinator, failedApproaches: turnFailures, activeTasks: readTasks() });
       } else {
-        const fb = await runFallbackTurnStream({ mode: input.mode, provider: target.provider, modelId: target.modelId, prompt: input.prompt.trim(), reason: fallbackReason ?? 'no active vault key', targetTitle: target.title, isTemporary: target.isTemporary, attachments: input.attachments, skills: input.skillNames, mcpServerIds: input.mcpServerIds, mcpRegistry, signal: sig }, (t, p, tn) => { const clean = scrubObj(dlp, p); if (t === 'thought_delta' && typeof clean.text === 'string') fullReasoning += clean.text; else if (t === 'assistant_delta' && typeof clean.text === 'string') fullContent += clean.text; emit(t, clean, tn); });
+        const fb = await runFallbackTurnStream({ mode: input.mode, provider: execTarget.provider, modelId: execTarget.modelId, prompt: input.prompt.trim(), reason: fallbackReason ?? 'no active vault key', targetTitle: target.title, isTemporary: target.isTemporary, attachments: input.attachments, skills: input.skillNames, mcpServerIds: input.mcpServerIds, mcpRegistry, signal: sig }, (t, p, tn) => { const clean = scrubObj(dlp, p); if (t === 'thought_delta' && typeof clean.text === 'string') fullReasoning += clean.text; else if (t === 'assistant_delta' && typeof clean.text === 'string') fullContent += clean.text; emit(t, clean, tn); });
         usageAcc.inTok = fb.inputTokens; usageAcc.outTok = fb.outputTokens; warningCode = fb.warningCode; fullContent ||= dlp.scrub(fb.content).sanitizedText; fullReasoning ||= dlp.scrub(fb.reasoningText).sanitizedText;
       }
       reconcileNow();
-      finalizeTurnSuccess({ mode: input.mode, turnId, ckptId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, warningCode, pausedGate, fullContent, fullReasoning, t0, customCatalog: settings?.customPricingCatalog, globalRegistry: this.deps.globalRegistry, emit });
+      finalizeTurnSuccess({ mode: input.mode, turnId, ckptId, target: execTarget, nodeModel: { provider: target.provider, modelId: target.modelId }, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, warningCode, pausedGate, fullContent, fullReasoning, t0, customCatalog: settings?.customPricingCatalog, globalRegistry: this.deps.globalRegistry, emit });
       succeeded = true;
-    } catch (err) { reconcileNow(); finalizeTurnFailure({ err, sig, mode: input.mode, turnId, target, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, fullContent, fullReasoning, t0, dlp, globalRegistry: this.deps.globalRegistry, emit }); }
+    } catch (err) { reconcileNow(); finalizeTurnFailure({ err, sig, mode: input.mode, turnId, target: execTarget, usageAcc, resolvedApiKeyId, resolvedIsFreeTier, fullContent, fullReasoning, t0, dlp, globalRegistry: this.deps.globalRegistry, emit }); }
     finally { reconcileNow(); this.taskMutationTracker.clearScope(target.scopeKey); flushStream(); this.approvalBroker.rejectForRun(runId); this.fileLeaseGuard.releaseRun(runId); const unconsumedSteers = this.runQueue.drainSteers(runId); if (unconsumedSteers.length > 0 && !sig.aborted) { this.runQueue.unshift(target.scopeKey, { ...input, prompt: unconsumedSteers.join('\n\n'), concurrencyMode: 'queue' }); } ch.done = true; ch.subscribers.clear(); if (this.activeRunByScope.get(target.scopeKey) === runId) this.activeRunByScope.delete(target.scopeKey); publishTurnBus(succeeded ? 'turn.completed' : 'turn.failed'); ch.resolveDone(); ch.cleanupTimer = setTimeout(() => this.runs.delete(runId), 300_000); ch.cleanupTimer.unref(); const next = this.runQueue.shiftNext(target.scopeKey); if (next) void this.startTurn(next).catch(() => undefined); }
   }
 }

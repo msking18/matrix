@@ -32,7 +32,7 @@ export function appendReminderToLastToolMessage(messages: ChatMessage[], reminde
 
 function isFailedToolContent(content: string): boolean {
   const trimmed = content.trimStart();
-  return /^Error:/i.test(trimmed) || /"ok"\s*:\s*false/.test(trimmed);
+  return /^Error(?:\s*\[|:)/i.test(trimmed) || /"ok"\s*:\s*false/.test(trimmed);
 }
 
 function stableArgsKey(args: Record<string, unknown> | undefined): string {

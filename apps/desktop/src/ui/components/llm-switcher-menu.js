@@ -1,9 +1,10 @@
 /** @fileoverview Provider-grouped submenu & flyout renderer for the Multi-LLM Switcher. */
 import { h } from './dom.js';
+import { buildKeyGroupElements } from './llm-switcher-row.helper.js';
 import { icon } from './icon.js';
 import { providerToken } from './provider.js';
 import { mxButton, mxProviderChip, mxSegmented } from './mx-primitives.js';
-import { applyThinkingOptions, getSupportedThinkingLevels } from './thinking-levels.helper.js';
+import { getSupportedThinkingLevels } from './thinking-levels.helper.js';
 
 export const PROVIDER_ORDER = ['anthropic', 'openai', 'gemini', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
 export const PROVIDER_LABELS = {
@@ -11,10 +12,10 @@ export const PROVIDER_LABELS = {
   groq: 'Groq', deepseek: 'DeepSeek', xai: 'xAI', mistral: 'Mistral', together: 'Together', cerebras: 'Cerebras',
   ollama: 'Ollama', 'lm-studio': 'LM Studio', 'llama-cpp': 'llama.cpp', vllm: 'vLLM',
 };
-const ROLE_TARGETS = [['active', 'Executor (Chat)'], ['orchestrator', 'Planner'], ['subAgent', 'Sub-Agent']];
+const ROLE_TARGETS = [['active', 'Executor (Chat)'], ['orchestrator', 'Orchestrator'], ['subAgent', 'Sub-Agent']];
 const ROLE_DESCRIPTIONS = {
   active: 'Executor (chat + default sub-agents)',
-  orchestrator: 'Planner (runs before Executor when Orchestrate is on)',
+  orchestrator: 'Orchestrator (coordinates sub-agents/swarms when Orchestrate is on)',
   subAgent: 'Sub-Agent override (optional; defaults to Executor)',
 };
 const THINKING_LEVELS = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'XHigh'], ['max', 'Max']];
@@ -72,15 +73,32 @@ function targetModelFor(roleTarget, state) {
   return { provider: state?.activeProvider || 'gemini', modelId: state?.activeModelId || '', apiKeyId: state?.activeApiKeyId || '' };
 }
 
-function buildModelItem(m, curTarget, showProviderBadge, onSelect, showKeyBadge = false) {
+function buildModelItem(m, curTarget, showProviderBadge, onSelect, showKeyBadge = false, showThinkPills = false) {
   const isAct = m.modelId === curTarget.modelId && m.provider === curTarget.provider
     && (!curTarget.apiKeyId || !m.apiKeyId || m.apiKeyId === curTarget.apiKeyId);
   const ctxLbl = m.contextWindow ? ` · ${Math.round(Number(m.contextWindow) / 1000)}k` : '';
   const keyBadgeText = m.keyLabel ? `${m.keyLabel}${m.isFreeTier ? ' · Free' : ''}` : '';
-  return h('button', {
+  const thinkLevels = showThinkPills && m.supportsThinking !== false ? getSupportedThinkingLevels(m.provider, m.modelId, true) : [];
+  const activeThink = isAct ? (curTarget.thinkingLevel || 'auto') : '';
+  const thinkRow = thinkLevels.length > 0
+    ? h('div', { className: 'llm-think-pills' },
+        ...thinkLevels.map((entry) => {
+          const [lvl, rawLbl] = Array.isArray(entry) ? entry : [entry, entry];
+          const lbl = THINKING_LEVELS.find(([v]) => v === lvl)?.[1] || rawLbl || lvl;
+          return h('button', {
+            type: 'button',
+            className: `llm-think-pill${lvl === activeThink ? ' is-active' : ''}`,
+            onClick: (ev) => { ev.stopPropagation(); onSelect(m, lvl); },
+          }, lbl);
+        }),
+      )
+    : null;
+  return h('div', {
     className: `llm-flyout-item${isAct ? ' is-active' : ''}`,
-    type: 'button',
+    role: 'button',
+    tabIndex: 0,
     onClick: (ev) => { ev.stopPropagation(); onSelect(m); },
+    onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); onSelect(m); } },
   },
     h('div', { className: 'llm-flyout-main' },
       h('div', { className: 'mx-tool-meta' },
@@ -98,11 +116,12 @@ function buildModelItem(m, curTarget, showProviderBadge, onSelect, showKeyBadge 
       m.isLoadedInVram ? h('span', { className: 'mx-tag', dataset: { tone: 'ok' } }, 'VRAM') : null,
       isAct ? icon('done', { size: 16 }) : null,
     ),
+    thinkRow,
   );
 }
 
 /** Creates and manages the provider-grouped popover body and nested flyout menu. */
-export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, onHotSwap, onForkArena }) {
+export function createSwitcherMenu(pop, ctx, { onSelectModel, onHotSwap, onForkArena }) {
   let models = [], roleTarget = 'active', query = '', hoveredProv = null, pinnedProvider = null, closeTimer = null;
   const collapsedKeys = new Set();
   const cancelClose = () => { if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; } };
@@ -112,14 +131,6 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
   const head = h('div', { className: 'llm-pop-head' }, h('h3', { className: 'mx-sec-title' }, 'Model Routing Hub'), fbBadge);
 
   const roleHint = h('div', { className: 'llm-role-hint mx-mono' });
-  const roleThinkSel = h('select', {
-    className: 'mx-select mx-mono',
-    title: 'Default Thinking Mode',
-    'aria-label': 'Role Default Thinking Mode',
-    onClick: (ev) => ev.stopPropagation(),
-    onChange: (ev) => { ev.stopPropagation(); onSelectThinking?.(roleTarget, roleThinkSel.value); },
-  }, THINKING_LEVELS.map(([val, lbl]) => h('option', { value: val }, lbl)));
-  const roleThinkWrap = h('label', { className: 'mx-inline-actions', hidden: true }, h('span', { className: 'mx-small' }, 'Think:'), roleThinkSel);
 
   const roleBtns = new Map();
   const roleTabs = mxSegmented({
@@ -133,10 +144,7 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
     if (id) roleBtns.set(id, b);
   });
 
-  const roleWrap = h('div', { className: 'llm-role-bar' },
-    roleTabs,
-    h('div', { className: 'mx-tool-head' }, roleHint, roleThinkWrap),
-  );
+  const roleWrap = h('div', { className: 'llm-role-bar' }, roleTabs, roleHint);
 
   const search = h('input', {
     className: 'mx-input mx-mono',
@@ -168,47 +176,16 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
 
     const groups = groupModelsByKey(provModels);
     const hasKeyGroups = groups.some((g) => Boolean(g.keyId));
-    const onPick = (sel) => {
+    const isRole = roleTarget === 'orchestrator' || roleTarget === 'subAgent';
+    const onPick = (sel, lvl) => {
       pinnedProvider = null;
       hideFlyout();
-      onSelectModel(sel, roleTarget);
+      onSelectModel(sel, roleTarget, lvl);
     };
 
     const content = hasKeyGroups
-      ? groups.map((g) => {
-          const groupKey = `${prov}::${g.keyId}`;
-          const isCollapsed = collapsedKeys.has(groupKey);
-          const groupEl = h('div', { className: `llm-key-group${isCollapsed ? ' is-collapsed' : ''}`, dataset: { apiKeyId: g.keyId } });
-          const headBtn = h('button', {
-            className: 'llm-key-group-head',
-            type: 'button',
-            'aria-expanded': String(!isCollapsed),
-            onClick: (ev) => {
-              ev.stopPropagation();
-              const nextCollapsed = !collapsedKeys.has(groupKey);
-              if (nextCollapsed) collapsedKeys.add(groupKey);
-              else collapsedKeys.delete(groupKey);
-              groupEl.classList.toggle('is-collapsed', nextCollapsed);
-              headBtn.setAttribute('aria-expanded', String(!nextCollapsed));
-            },
-          },
-            h('div', { className: 'llm-key-group-title' },
-              h('span', { className: 'llm-key-group-chevron' }, icon('chevron-down', { size: 16 })),
-              h('span', null, g.keyLabel || g.keyId || 'Built-in / Local'),
-              g.keyHint ? h('span', { className: 'llm-key-group-hint mx-mono' }, g.keyHint) : null,
-            ),
-            h('div', { className: 'llm-key-group-meta' },
-              g.keyId ? h('span', { className: 'mx-tag', dataset: { tone: g.isFreeTier ? 'warn' : 'ok' } }, g.isFreeTier ? 'Free' : 'Paid') : null,
-              h('span', { className: 'mx-meta-line mx-tabular' }, String(g.models.length)),
-            ),
-          );
-          const itemsEl = h('div', { className: 'llm-key-group-items' },
-            ...g.models.map((m) => buildModelItem(m, curTarget, false, onPick, false)),
-          );
-          groupEl.append(headBtn, itemsEl);
-          return groupEl;
-        })
-      : provModels.map((m) => buildModelItem(m, curTarget, false, onPick, false));
+      ? buildKeyGroupElements({ prov, groups, collapsedKeys, curTarget, isRole, onPick, buildModelItem })
+      : provModels.map((m) => buildModelItem(m, curTarget, false, onPick, false, isRole));
 
     flyout.replaceChildren(
       h('div', { className: 'llm-flyout-head' },
@@ -242,12 +219,6 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
     const curKeyLabel = curKeyMatch?.keyLabel || (roleTarget === 'active' ? ctx?.state?.activeKeyLabel : '') || '';
     roleHint.textContent = `${desc}: ${curTarget.provider || '—'}${curKeyLabel ? ` (${curKeyLabel})` : ''} / ${curTarget.modelId || 'same as executor'}`;
     const isRole = roleTarget === 'orchestrator' || roleTarget === 'subAgent';
-    roleThinkWrap.hidden = !isRole;
-    if (isRole) {
-      const mInfo = models.find((m) => m.provider === curTarget.provider && m.modelId === curTarget.modelId);
-      const supports = mInfo ? mInfo.supportsThinking !== false : true;
-      applyThinkingOptions(roleThinkSel, getSupportedThinkingLevels(curTarget.provider, curTarget.modelId, supports), curTarget.thinkingLevel || 'auto', !supports);
-    }
     for (const [id, b] of roleBtns) b.classList?.toggle?.('is-active', id === roleTarget);
 
     const q = query.trim().toLowerCase();
@@ -256,7 +227,7 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
       hideFlyout();
       const hits = models.filter((m) => `${m.provider} ${m.modelId} ${m.displayName} ${m.keyLabel || ''} ${m.keyHint || ''}`.toLowerCase().includes(q));
       if (!hits.length) { bodyList.append(h('div', { className: 'mx-small' }, 'No matching enabled models.')); return; }
-      for (const m of hits) bodyList.append(buildModelItem(m, curTarget, true, (sel) => onSelectModel(sel, roleTarget), Boolean(m.keyLabel)));
+      for (const m of hits) bodyList.append(buildModelItem(m, curTarget, true, (sel, lvl) => onSelectModel(sel, roleTarget, lvl), Boolean(m.keyLabel), isRole));
       return;
     }
 
@@ -308,6 +279,7 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onSelectThinking, 
 
   return {
     setModels: (next) => { models = Array.isArray(next) ? next : []; paint(); },
+    setRoleTarget: (next) => { if (next === 'active' || next === 'orchestrator' || next === 'subAgent') { roleTarget = next; pinnedProvider = null; hideFlyout(); paint(); } },
     paint,
     reset: () => { query = ''; search.value = ''; pinnedProvider = null; hideFlyout(); paint(); },
     focusSearch: () => search.focus(),

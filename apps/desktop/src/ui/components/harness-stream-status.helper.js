@@ -17,12 +17,15 @@ function addRoleModelTag(modelEl, role, provider, modelId) {
   modelEl.append(tag);
 }
 
+/** Reveals the toolStack container (clears `[hidden]` which uses `display: none !important`). */
+const showToolStack = (el) => { el.hidden = false; el.style.display = 'flex'; };
+
 /** Applies a `status` SSE event to the active assistant turn block and forwards UI step events. */
 export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts = {}) {
   if (p.state === 'TOOL_APPROVAL_REQUIRED') {
     const id = String(p.approvalId || '');
     if (id && !approvalsById.has(id)) {
-      toolStack.style.display = 'flex';
+      showToolStack(toolStack);
       const card = createApprovalCard({ payload: p, onResolve: trailOpts.onResolveApproval, onPickFolder: trailOpts.onPickFolder });
       approvalsById.set(id, card);
       toolStack.append(card.el);
@@ -42,12 +45,12 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
     const merged = p.state === 'SUBAGENT_RECEIPT' && p.receipt ? { ...p, ...p.receipt, message: p.receipt.summaryExcerpt || p.message } : p;
     if (key && subStepsById.has(key)) subStepsById.get(key).update(merged);
     else {
-      toolStack.style.display = 'flex';
+      showToolStack(toolStack);
       const row = createSubAgentStepRow({
         payload: merged, onOpenSubAgent: trailOpts.onOpenSubAgent, onCancelSubAgent: trailOpts.onCancelSubAgent,
         onRevertSubAgent: trailOpts.onRevertSubAgent, onOpenFile: trailOpts.onOpenFile,
       });
-      if (key) subStepsById.set(key, row);
+      if (key) { subStepsById.set(key, row); trailOpts?.allSubStepsById?.set?.(key, row); }
       toolStack.append(row.el);
     }
     trailOpts.onStepEvent?.({ kind: 'subagent', payload: merged });
@@ -56,14 +59,14 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
   } else if (p.state === 'TASK_LIST_UPDATED') {
     if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'task_list', tasks: Array.isArray(p.tasks) ? p.tasks : [] });
   } else if (p.state === 'TASK_MILESTONE' && p.task) {
-    toolStack.style.display = 'flex';
+    showToolStack(toolStack);
     toolStack.append(createTaskMilestoneRow(p.task));
   } else if (p.state === 'CONTEXT_USAGE') {
     const promptTokens = Number(p.promptTokens || 0);
     if (promptTokens > 0) trailOpts.onStepEvent?.({ kind: 'context_usage', promptTokens });
   } else if (p.state === 'ORCHESTRATOR_PLANNING' || p.state === 'ORCHESTRATOR_PLAN_READY') {
     addRoleModelTag(modelEl, 'Planner', p.provider, p.modelId);
-    toolStack.style.display = 'flex';
+    showToolStack(toolStack);
     const escFlag = p.isEscalation ? 'true' : 'false';
     const existingPending = Array.from(toolStack.children || []).find(
       (c) => c.classList?.contains?.('harness-plan-row') && c.dataset?.pending === 'true' && c.dataset?.escalation === escFlag,
@@ -96,13 +99,13 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
     // Append (or move finished plan after any Planner tool rows) into toolStack.
     toolStack.append(box);
   } else if (p.state === 'OUTPUT_TRUNCATED_RESUME') {
-    toolStack.style.display = 'flex';
+    showToolStack(toolStack);
     const row = document.createElement('div');
     row.className = 'harness-step-row mx-small';
     row.textContent = p.message || 'Output truncated mid-thought; auto-resuming...';
     toolStack.append(row);
   } else if (p.state === 'MAX_STEPS_REACHED') {
-    toolStack.style.display = 'flex';
+    showToolStack(toolStack);
     const row = document.createElement('div');
     row.className = 'harness-step-row harness-max-steps-row';
     row.style.display = 'flex';

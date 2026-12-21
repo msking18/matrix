@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { applyMigrations, MatrixDatabase, WorkspaceTasksRepository } from '../src/index.ts';
-import { ImpromptuStore } from '../../../apps/desktop/src/server/registry/impromptu-store.ts';
+import { ImpromptuStore } from '../../../apps/desktop/src/server/registry/quick-chat-store.ts';
 
 function openRepo(): { db: MatrixDatabase; repo: WorkspaceTasksRepository } {
   const db = new MatrixDatabase(':memory:');

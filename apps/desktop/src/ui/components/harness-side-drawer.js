@@ -7,7 +7,7 @@ import { applySwarmEventToMap, getSwarmBadgeState, renderInspectorSwarmSection, 
 import { countActiveTasks, renderInspectorTasksTab } from './inspector-tasks-tab.js';
 
 /** Builds the collapsible Project & Quick Chat right Inspector sidebar. */
-export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd, ctx, onReload, onVisibilityChange, onTaskMutated }) {
+export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd, ctx, deferInitialRefresh = false, onReload, onVisibilityChange, onTaskMutated, onSubAgentMutated, onSyncSubAgents }) {
   const isProj = mode === 'project';
   const defaultOpen = typeof window !== 'undefined' ? window.innerWidth >= 1200 : false;
   const drawer = h('aside', {
@@ -41,11 +41,10 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   });
-  if (typeof window !== 'undefined') {
-    window.addEventListener('resize', () => {
-      if (drawer.isConnected && drawer.style.width) drawer.style.width = `${clampWidth(parseFloat(drawer.style.width))}px`;
-    });
-  }
+  const onWindowResize = () => {
+    if (drawer.isConnected && drawer.style.width) drawer.style.width = `${clampWidth(parseFloat(drawer.style.width))}px`;
+  };
+  if (typeof window !== 'undefined') window.addEventListener('resize', onWindowResize);
 
   const setOpen = (open) => {
     drawer.classList.toggle('is-hidden', !open);
@@ -87,7 +86,7 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   const [toolsBtn] = mkTab('tools', 'Tools');
   const tabDefs = isProj
     ? [[filesBtn, 'files'], [tasksBtn, 'tasks'], [swarmBtn, 'swarm'], [agentsBtn, 'agents'], [toolsBtn, 'tools']]
-    : [[filesBtn, 'files'], [tasksBtn, 'tasks'], [toolsBtn, 'tools']];
+    : [[filesBtn, 'files'], [tasksBtn, 'tasks'], [agentsBtn, 'agents'], [toolsBtn, 'tools']];
   const tabBar = h('div', { className: 'inspector-tabs' }, tabDefs.map(([b]) => b));
   const body = h('div', { className: 'inspector-body' });
 
@@ -127,7 +126,7 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     if (activeTab === 'files') renderInspectorFilesTab(body, { ctx, modifiedFiles, scope: filesScope, onScopeChange: (next) => { filesScope = next; refresh(); } });
     else if (activeTab === 'tasks') renderTasksTab();
     else if (activeTab === 'swarm' && isProj) renderInspectorSwarmSection(body, { node, ctx, onRefresh: refresh, onSwarmsLoaded: syncSwarmList });
-    else if (activeTab === 'agents' && isProj) renderInspectorSubAgentsTab(body, { node, ctx, liveSubAgents, onRefresh: refresh });
+    else if (activeTab === 'agents') renderInspectorSubAgentsTab(body, { node: isProj ? node : { id: conv?.id }, ctx, liveSubAgents, onRefresh: refresh, onSubAgentMutated, onSyncSubAgents });
     else renderInspectorToolsTab(body, { node: node || { id: conv?.id, data: {} }, handoffMd, ctx, onReload });
   };
 
@@ -151,10 +150,18 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     if (activeTab === 'files') refresh();
   };
 
+  let filesRefreshTimer = 0;
   const recordModifiedFile = (filePath, diffText, toolName, action) => {
     if (!filePath) return;
     mergeConversationFile(modifiedFiles, filePath, { diffText, toolName, action });
-    if (activeTab === 'files') refresh();
+    if (activeTab !== 'files') return;
+    if (filesScope === 'workspace' && toolName === 'read_file') return;
+    if (filesRefreshTimer) return;
+    const delay = filesScope === 'workspace' ? 600 : 200;
+    filesRefreshTimer = setTimeout(() => {
+      filesRefreshTimer = 0;
+      if (drawer.isConnected !== false && activeTab === 'files') refresh();
+    }, delay);
   };
 
   const recordSubAgentEvent = (payload) => {
@@ -187,9 +194,9 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     : () => {};
 
   drawer.append(resizer, head, tabBar, body);
-  refresh();
+  if (!deferInitialRefresh) refresh();
   if (ctx?.invokeIpc && (isProj ? node?.id : conv?.id)) { void refreshTasks(); void refreshSwarms(); }
   onVisibilityChange?.(defaultOpen);
 
-  return { el: drawer, toggle, setOpen, isOpen, refresh, refreshTasks, setTasksCount, seedConversationFiles, recordModifiedFile, recordSubAgentEvent, recordSwarmEvent, dispose: unsubSwarms };
+  return { el: drawer, toggle, setOpen, isOpen, refresh, refreshTasks, setTasksCount, seedConversationFiles, recordModifiedFile, recordSubAgentEvent, recordSwarmEvent, dispose: () => { unsubSwarms(); if (typeof window !== 'undefined') window.removeEventListener('resize', onWindowResize); if (filesRefreshTimer) clearTimeout(filesRefreshTimer); } };
 }

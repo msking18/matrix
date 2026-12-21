@@ -15,6 +15,7 @@ export { capMcpOutput, runCallMcpTool, runInspectMcpTool, runReadMcpResource } f
 type ExtendedBgManager = BackgroundTaskManager & {
   startBackgroundCommand?: (opts: {
     command: string; cwd: string; nodeId?: string; bypassSandbox?: boolean; dlpFirewall?: DlpSecretFirewall;
+    sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER'; containerImage?: string;
   }) => unknown | Promise<unknown>;
   getTaskOutput?: (taskId: string, tailChars?: number) => unknown;
 };
@@ -22,7 +23,7 @@ type ExtendedBgManager = BackgroundTaskManager & {
 export interface ExtraToolParams {
   toolName: string; wsDir: string; memoryWsDir?: string; nodeId?: string; checkpointId?: string; checkpointedShell?: Set<string>;
   approvedElevation?: boolean; dlpFirewall?: DlpSecretFirewall; dataRoot?: string;
-  backgroundTaskManager?: BackgroundTaskManager; args: Record<string, unknown>;
+  backgroundTaskManager?: BackgroundTaskManager; sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER'; sandboxContainerImage?: string; args: Record<string, unknown>;
 }
 
 const WRITE_CAT_SET = new Set<string>(MEMORY_WRITE_CATEGORIES);
@@ -159,7 +160,7 @@ export async function executeExtraProjectTool(p: ExtraToolParams): Promise<{ out
     if (!command) throw new Error('start_background_command requires a non-empty command.');
     if (!mgr || typeof mgr.startBackgroundCommand !== 'function') throw new Error('start_background_command unavailable: backgroundTaskManager not configured.');
     ensureShellCheckpoint(p.wsDir, p.checkpointId, p.checkpointedShell);
-    const res = await mgr.startBackgroundCommand({ command, cwd: p.wsDir, nodeId: p.nodeId, bypassSandbox: p.approvedElevation, dlpFirewall: p.dlpFirewall });
+    const res = await mgr.startBackgroundCommand({ command, cwd: p.wsDir, nodeId: p.nodeId, bypassSandbox: p.approvedElevation, dlpFirewall: p.dlpFirewall, ...(p.sandboxMode ? { sandboxMode: p.sandboxMode } : {}), ...(p.sandboxContainerImage ? { containerImage: p.sandboxContainerImage } : {}) });
     return { output: JSON.stringify(res) };
   }
   if (p.toolName === 'check_background_task') {

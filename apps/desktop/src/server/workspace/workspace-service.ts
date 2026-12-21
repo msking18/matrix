@@ -98,6 +98,7 @@ export class WorkspaceService {
       ...(partial.localRuntimeUrls ? { localRuntimeUrls: { ...(this.projectOverrides.localRuntimeUrls || {}), ...partial.localRuntimeUrls } } : {}),
       ...(partial.shortcuts ? { shortcuts: { ...(this.projectOverrides.shortcuts || {}), ...partial.shortcuts } } : {}),
       ...(partial.modelThinkingDefaults ? { modelThinkingDefaults: { ...(this.projectOverrides.modelThinkingDefaults || {}), ...partial.modelThinkingDefaults } } : {}),
+      ...(partial.modelContextCaps ? { modelContextCaps: { ...(this.projectOverrides.modelContextCaps || {}), ...partial.modelContextCaps } } : {}),
       ...(partial.orchestration ? {
         orchestration: {
           ...(this.projectOverrides.orchestration || {}),

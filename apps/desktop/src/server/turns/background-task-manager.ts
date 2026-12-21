@@ -74,14 +74,36 @@ export class BackgroundTaskManager {
     if (opts.signal?.aborted) {
       return Promise.resolve({ taskId, ok: false, aborted: true, exitCode: null, stdout: '', stderr: '', output: '' });
     }
-    const rec = this.createShellRecord(taskId, opts);
     const timeoutMs = opts.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS;
+    const resolvedCwd = resolve(opts.cwd);
+    const requireTier2 = opts.sandboxMode === 'TIER2_CONTAINER';
     const spec = resolveSandboxSpawnSpec({
       command: opts.command,
-      cwd: rec.cwd,
+      cwd: resolvedCwd,
       requestedMode: opts.sandboxMode,
       allowNetwork: Boolean(opts.bypassSandbox),
+      policy: opts.sandboxPolicy,
+      failClosed: requireTier2,
+      allowDegradedHost: opts.allowDegradedHost ?? !requireTier2,
+      containerImage: opts.containerImage,
+      sessionKey: resolvedCwd,
     });
+    if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
+      return Promise.resolve({
+        taskId, ok: false, exitCode: 126, stdout: '', stderr: '', output: '',
+        blockedReason: spec.fallbackReason ?? 'Sandbox fail-closed: no isolation backend available.',
+        verdict: 'BLOCK', actualTier: 'FAIL_CLOSED', enforcementGaps: spec.enforcementGaps,
+      });
+    }
+    const tierGate = evaluateShellGate(opts.command, { ...opts, actualTier: spec.actualTier });
+    if (!tierGate.allowed) {
+      return Promise.resolve({
+        taskId, ok: false, exitCode: 126, stdout: '', stderr: '', output: '',
+        blockedReason: tierGate.blockedReason, verdict: tierGate.verdict,
+        actualTier: spec.actualTier, enforcementGaps: spec.enforcementGaps,
+      });
+    }
+    const rec = this.createShellRecord(taskId, opts);
 
     return new Promise((resolveRun) => {
       let stdout = '', stderr = '', timedOut = false, aborted = false, killed = false, settled = false;
@@ -117,7 +139,7 @@ export class BackgroundTaskManager {
         const ok = exitCode === 0 && !timedOut && !aborted && !killed;
         rec.status = (killed || aborted) ? 'killed' : (ok ? 'completed' : 'failed');
         this.persist(); this.emitChange();
-        resolveRun({ taskId, ok, stdout: scrubbed.stdout, stderr: scrubbed.stderr, output: scrubbed.output, exitCode, actualTier: spec.actualTier, ...(timedOut ? { timedOut: true } : {}), ...(aborted ? { aborted: true } : {}) });
+        resolveRun({ taskId, ok, stdout: scrubbed.stdout, stderr: scrubbed.stderr, output: scrubbed.output, exitCode, actualTier: spec.actualTier, enforcementGaps: spec.enforcementGaps, ...(timedOut ? { timedOut: true } : {}), ...(aborted ? { aborted: true } : {}) });
       };
       proc.once('error', (err) => finish(null, err.message));
       proc.once('close', (code) => finish(code));
@@ -128,10 +150,33 @@ export class BackgroundTaskManager {
   startBackgroundCommand(opts: StartBackgroundCommandOptions): StartBackgroundCommandResult {
     const gate = evaluateShellGate(opts.command, opts);
     if (!gate.allowed) return { ok: false, blockedReason: gate.blockedReason, verdict: gate.verdict };
+    const resolvedCwd = resolve(opts.cwd);
+    const requireTier2 = opts.sandboxMode === 'TIER2_CONTAINER';
+    const spec = resolveSandboxSpawnSpec({
+      command: opts.command,
+      cwd: resolvedCwd,
+      requestedMode: opts.sandboxMode,
+      allowNetwork: Boolean(opts.bypassSandbox),
+      policy: opts.sandboxPolicy,
+      failClosed: requireTier2,
+      allowDegradedHost: opts.allowDegradedHost ?? !requireTier2,
+      containerImage: opts.containerImage,
+      sessionKey: resolvedCwd,
+    });
+    if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
+      return {
+        ok: false, verdict: 'BLOCK', actualTier: 'FAIL_CLOSED', enforcementGaps: spec.enforcementGaps,
+        blockedReason: spec.fallbackReason ?? 'Sandbox fail-closed: no isolation backend available.',
+      };
+    }
+    const tierGate = evaluateShellGate(opts.command, { ...opts, actualTier: spec.actualTier });
+    if (!tierGate.allowed) {
+      return { ok: false, blockedReason: tierGate.blockedReason, verdict: tierGate.verdict, actualTier: spec.actualTier, enforcementGaps: spec.enforcementGaps };
+    }
     const taskId = `task-${randomUUID().slice(0, 12)}`;
     const rec = this.createShellRecord(taskId, opts);
     let killed = false, settled = false;
-    const proc = spawn(opts.command, { cwd: rec.cwd, shell: true, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    const proc = spawn(spec.file, spec.args, { cwd: rec.cwd, shell: spec.shell, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     proc.unref?.();
     if (typeof proc.pid === 'number') rec.pid = proc.pid;
     this.children.set(taskId, {
@@ -157,7 +202,7 @@ export class BackgroundTaskManager {
     };
     proc.once('error', (err) => finalize(null, err.message));
     proc.once('close', (code) => finalize(code));
-    return { ok: true, taskId, status: 'running', command: opts.command, cwd: rec.cwd };
+    return { ok: true, taskId, status: 'running', command: opts.command, cwd: rec.cwd, actualTier: spec.actualTier, enforcementGaps: spec.enforcementGaps };
   }
 
   /** Returns task metadata and bounded trailing `stdout`/`stderr` output for `taskId`. */

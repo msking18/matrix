@@ -2,6 +2,7 @@
  * @fileoverview 3-primitive (`shell`, `mcp`, `agent`/`subagent`) workflow step-chain runner
  * with real cost/token tracking, DLP scrubbing, budget guards, and `#4` task generation.
  */
+import { narrowSandboxPolicy, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
 import type { AgentRole, ProviderId, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
@@ -37,10 +38,11 @@ export type AgentStepExecutor = (params: {
 
 export interface WorkflowRunnerDeps {
   dlpFirewall: DlpSecretFirewall;
-  execShell: (command: string, opts?: { background?: boolean }) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string; exitCode?: number }>;
+  execShell: (command: string, opts?: { background?: boolean; sandboxPolicy?: SandboxPolicy }) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string; exitCode?: number }>;
   mcpRegistry?: McpRegistryService;
   tasksRepo?: WorkspaceTasksRepository;
   projectId?: string;
+  sandboxPolicy?: SandboxPolicy;
   runAgentStep?: AgentStepExecutor;
   onStepEvent?: (ev: { type: 'started' | 'completed'; workflowId: string; stepId: string; kind: string; index: number; total: number; status?: string }) => void;
 }
@@ -64,9 +66,15 @@ export class WorkflowRunner {
 
   async run(
     wf: WorkflowDefinition,
-    opts: { input?: string; branch?: string; gitDiff?: string; selectedFiles?: string[]; nodeId?: string | null } = {},
+    opts: { input?: string; branch?: string; gitDiff?: string; selectedFiles?: string[]; nodeId?: string | null; sandboxPolicy?: SandboxPolicy; isUnattended?: boolean } = {},
   ): Promise<WorkflowRunResult> {
     const started = Date.now();
+    const effectivePolicy = this.deps.sandboxPolicy
+      ? narrowSandboxPolicy(this.deps.sandboxPolicy, {
+        ...opts.sandboxPolicy,
+        ...(opts.isUnattended ? { failClosed: true, allowDegradedHost: false } : {}),
+      })
+      : opts.sandboxPolicy;
     const stepOutputs: Record<string, string> = {};
     const stepResults: StepExecResult[] = [];
     const generatedTaskIds: string[] = [];
@@ -94,7 +102,7 @@ export class WorkflowRunner {
 
       if (step.kind === 'shell') {
         const cmd = interpolateTemplateVars(step.command ?? '', tplCtx);
-        const res = await this.deps.execShell(cmd, { background: step.background });
+        const res = await this.deps.execShell(cmd, { background: step.background, ...(effectivePolicy ? { sandboxPolicy: effectivePolicy } : {}) });
         rawOutput = res.output;
         if (res.decision === 'BLOCK' || res.decision === 'ASK') { status = 'BLOCKED'; finalStatus = 'BLOCKED'; }
         else if (typeof res.exitCode === 'number' && res.exitCode !== 0) { status = 'FAILED'; finalStatus = 'FAILED'; }

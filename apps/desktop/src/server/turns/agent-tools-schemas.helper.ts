@@ -170,8 +170,23 @@ export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
     turnIndex: { type: 'number', description: 'Optional 1-based turn index to read a single long turn with charOffset pagination.' },
     charOffset: { type: 'number', description: 'Optional 0-based character offset when paginating a long turn.' },
   }, ['sourceNodeId']),
-  def('consult_planner', 'Escalate back to the Planner (Orchestrator) mid-run when an assumption fails, a step fails twice, or an unaddressed architectural decision arises.', {
-    reason: { type: 'string', description: 'Why escalation is needed (blocked, failed assumption, repeated error, or design decision).' },
-    statusReport: { type: 'string', description: 'Concise report of completed steps, what failed, and what remains.' },
-  }, ['reason', 'statusReport']),
+];
+
+/** Quick Chat (Impromptu) `spawn_subagent`: shared-tree only (no Git/worktree isolation), supports foreground or background. */
+export const IMPROMPTU_SPAWN_SUBAGENT_TOOL: NormalizedToolDefinition = def('spawn_subagent', 'Delegate a focused sub-task to a bounded child agent working in the same approved folder.', {
+  task: { type: 'string', description: 'Clear, self-contained task description for the child agent.' },
+  role: { type: 'string', enum: ['subagent', 'planner', 'coder', 'reviewer'], description: 'Role specialization for the child agent.' },
+  targetFiles: { type: 'array', items: { type: 'string' }, description: 'Optional files (relative to the approved folder) to focus on.' },
+  thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Reasoning depth override for the child agent.' },
+  background: { type: 'boolean', description: 'Run in background and return handle immediately; default false awaits completion.' },
+}, ['task']);
+
+/** Quick Chat (Impromptu) sub-agent control tools matching project schemas (`revert_subagent` remains project-only). */
+export const IMPROMPTU_SUBAGENT_CONTROL_TOOLS: NormalizedToolDefinition[] = [
+  def('check_subagent', 'Check status, edited files, and summary of a specific sub-agent or all sub-agents.', {
+    subagentId: { type: 'string', description: 'Optional sub-agent ID to inspect; omit to list all.' },
+  }),
+  def('cancel_subagent', 'Cancel a running sub-agent.', {
+    subagentId: { type: 'string', description: 'ID of the running sub-agent to cancel.' },
+  }, ['subagentId']),
 ];

@@ -22,7 +22,7 @@ import { TurnExecutionService } from '../src/server/turns/turn-execution-service
 import { revertConversationToTurn } from '../src/server/turns/turn-revert-service.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import type { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
-import type { ImpromptuStore } from '../src/server/registry/impromptu-store.ts';
+import type { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
 
 const safeRm = (dir: string) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* win lock */ } };
 const writeJsonl = (filePath: string, rows: unknown[]) => writeFileSync(filePath, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');

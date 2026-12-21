@@ -8,6 +8,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { browserPreviewStore } from '../customizations/browser-preview.helper.ts';
+import {
+  assertPublicResolvedDns,
+  buildHardenedHeadlessArgs,
+  detectBrowserLabel,
+  extractMainContentHtml,
+  getBrowserBinaryCandidates,
+  isHostBlockedByPolicy,
+  looksLikeJsShellHtml,
+  type BrowserSafetySettings,
+  type DnsLookupFn,
+} from './browser-policy.helper.ts';
+export { buildHardenedHeadlessArgs, getBrowserBinaryCandidates };
+import { runElectronOffscreenBrowse } from './electron-browser-fallback.helper.ts';
 
 const execFileAsync = promisify(execFile);
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -51,26 +64,15 @@ export function detectBotChallenge(html: string): boolean {
   return BOT_CHALLENGE_RE.test(String(html || ''));
 }
 
-/** Locates an installed Chrome/Edge/Chromium binary for `--headless=new`, or `null` if unavailable. */
-export function findHeadlessChromeBinary(): string | null {
-  const candidates = [
-    process.env.MATRIX_CHROME_PATH,
-    process.env.CHROME_PATH,
-    ...(process.platform === 'win32' ? [
-      join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      join(process.env.LOCALAPPDATA ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-      join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    ] : process.platform === 'darwin' ? [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    ] : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']),
-  ].filter((p): p is string => Boolean(p && p.trim()));
+/** Locates an installed Chrome/Edge/Brave/Chromium binary for `--headless=new`, or `null` if unavailable. */
+export function findHeadlessChromeBinary(settings?: Partial<BrowserSafetySettings>): string | null {
+  const candidates = getBrowserBinaryCandidates(settings?.engine ?? 'auto', settings?.customBinaryPath);
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
 const decodeEntities = (s: string): string => s
+  .replace(/&#x([0-9a-f]+);/gi, (m, hex) => { const cp = parseInt(hex, 16); return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m; })
+  .replace(/&#(\d+);/g, (m, dec) => { const cp = parseInt(dec, 10); return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m; })
   .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
   .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&nbsp;/gi, ' ');
 
@@ -85,8 +87,7 @@ export function extractReadableTextFromHtml(html: string, maxChars = 12_000): { 
     const label = decodeEntities(m[2]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
     if (label) links.push({ text: label.slice(0, 100), href: m[1]! });
   }
-  const body = src
-    .replace(/<!--[\s\S]*?-->/g, ' ')
+  const body = extractMainContentHtml(src)
     .replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<\/(p|div|li|tr|h[1-6]|section|article|br)\b[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
@@ -116,32 +117,29 @@ export function parseDuckDuckGoHtmlResults(html: string, limit = 8): Array<{ tit
   return results;
 }
 
-/** Renders a URL via ephemeral incognito headless Chrome/Edge `--dump-dom` (popup/prompt-blocked). */
+/** Renders a URL via ephemeral incognito headless Chrome/Edge/Brave `--dump-dom` with guaranteed profile wipe. */
 export async function runHeadlessDumpDom(
   chromePath: string,
   url: string,
-  opts: { timeoutMs?: number; captureScreenshot?: boolean; signal?: AbortSignal } = {},
+  opts: { timeoutMs?: number; captureScreenshot?: boolean; signal?: AbortSignal; proxyUrl?: string; ephemeralSessions?: boolean } = {},
 ): Promise<{ html: string; screenshotDataUrl?: string }> {
   const timeout = opts.timeoutMs ?? 15_000;
-  const args = [
-    '--headless=new', '--incognito', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--deny-permission-prompts', '--disable-notifications', '--disable-extensions',
-    '--disable-background-networking', '--disable-sync', '--block-new-web-contents',
-    '--virtual-time-budget=4000',
-  ];
+  const profileDir = opts.ephemeralSessions === false ? '' : mkdtempSync(join(tmpdir(), 'mx-chrome-'));
+  const args = buildHardenedHeadlessArgs({ ...(profileDir ? { userDataDir: profileDir } : {}), ...(opts.proxyUrl ? { proxyUrl: opts.proxyUrl } : {}) });
   let shotDir = '';
   let shotPath = '';
-  if (opts.captureScreenshot) {
-    shotDir = mkdtempSync(join(tmpdir(), 'mx-shot-'));
-    shotPath = join(shotDir, 'frame.png');
-    await execFileAsync(chromePath, [...args, `--screenshot=${shotPath}`, '--window-size=1280,800', url], { timeout, signal: opts.signal, maxBuffer: 8 * 1024 * 1024 }).catch(() => undefined);
-  }
   try {
+    if (opts.captureScreenshot) {
+      shotDir = mkdtempSync(join(tmpdir(), 'mx-shot-'));
+      shotPath = join(shotDir, 'frame.png');
+      await execFileAsync(chromePath, [...args, `--screenshot=${shotPath}`, '--window-size=1280,800', url], { timeout, signal: opts.signal, maxBuffer: 8 * 1024 * 1024 }).catch(() => undefined);
+    }
     const { stdout } = await execFileAsync(chromePath, [...args, '--dump-dom', url], { timeout, signal: opts.signal, maxBuffer: 8 * 1024 * 1024 });
     const screenshotDataUrl = shotPath && existsSync(shotPath) ? `data:image/png;base64,${readFileSync(shotPath).toString('base64')}` : undefined;
     return { html: stdout, ...(screenshotDataUrl ? { screenshotDataUrl } : {}) };
   } finally {
     if (shotDir) rmSync(shotDir, { recursive: true, force: true });
+    if (profileDir) rmSync(profileDir, { recursive: true, force: true });
   }
 }
 
@@ -149,12 +147,19 @@ export interface WebToolDeps {
   fetchFn?: typeof fetch;
   chromePath?: string | null;
   signal?: AbortSignal;
+  browserSafety?: Partial<BrowserSafetySettings>;
+  proxyUrl?: string;
+  lookupFn?: DnsLookupFn;
   onBrowserEvent?: (payload: Record<string, unknown>) => void;
 }
 
-async function fetchHtml(rawUrl: string, fetchFn: typeof fetch, signal?: AbortSignal): Promise<{ html: string; finalUrl: string }> {
+async function fetchHtml(rawUrl: string, fetchFn: typeof fetch, signal?: AbortSignal, deps: WebToolDeps = {}): Promise<{ html: string; finalUrl: string }> {
   let currentUrl = validatePublicWebUrl(rawUrl).toString();
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const parsed = validatePublicWebUrl(currentUrl);
+    const block = isHostBlockedByPolicy(parsed.hostname, deps.browserSafety?.networkBlocklist, deps.browserSafety?.networkAllowlist);
+    if (block.blocked) throw new Error(block.reason ?? `Blocked host "${parsed.hostname}".`);
+    if (deps.lookupFn || !deps.fetchFn) await assertPublicResolvedDns(parsed.hostname, deps.lookupFn);
     const res = await fetchFn(currentUrl, {
       redirect: 'manual',
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8' },
@@ -180,39 +185,77 @@ async function fetchHtml(rawUrl: string, fetchFn: typeof fetch, signal?: AbortSi
   throw new Error(`Exceeded maximum redirects (${MAX_REDIRECTS}).`);
 }
 
-/** Built-in `web_browse`: fetches & renders a public URL via headless Chrome (with `fetch` fallback). */
+/** Built-in `web_browse`: fetches & renders a public URL via headless Chrome/Edge/Brave (with Electron & `fetch` fallback). */
 export async function runBuiltInWebBrowse(
   args: { url: string; useHeadless?: boolean; maxChars?: number; captureScreenshot?: boolean },
   deps: WebToolDeps = {},
 ): Promise<string> {
-  let target = validatePublicWebUrl(args.url).toString();
+  const parsedTarget = validatePublicWebUrl(args.url);
+  const blockCheck = isHostBlockedByPolicy(parsedTarget.hostname, deps.browserSafety?.networkBlocklist, deps.browserSafety?.networkAllowlist);
+  if (blockCheck.blocked) {
+    return JSON.stringify({ ok: false, url: parsedTarget.toString(), error: blockCheck.reason ?? 'Blocked by network policy.' });
+  }
+  if (deps.lookupFn || !deps.fetchFn) await assertPublicResolvedDns(parsedTarget.hostname, deps.lookupFn);
+  let target = parsedTarget.toString();
   const maxChars = Math.max(1_000, Math.min(20_000, Number(args.maxChars) || 12_000));
   deps.onBrowserEvent?.({ state: 'BROWSER_ACTION', ...browserPreviewStore.setActionStart(SERVER_ID, 'web_browse', { url: target }) });
 
-  const chromePath = args.useHeadless === false ? null : (deps.chromePath !== undefined ? deps.chromePath : findHeadlessChromeBinary());
-  let html = '', engine: 'headless-chrome' | 'fetch' = 'fetch', frameDataUrl: string | undefined;
+  let html = '', fetchFallbackHtml = '', engine: 'headless-chrome' | 'electron-offscreen' | 'fetch' = 'fetch', browserName: string | undefined, frameDataUrl: string | undefined;
   try {
-    if (chromePath) {
+    let needHeadless = args.useHeadless !== false && Boolean(args.captureScreenshot);
+    if (!needHeadless) {
       try {
-        const res = await runHeadlessDumpDom(chromePath, target, { captureScreenshot: Boolean(args.captureScreenshot), signal: deps.signal });
-        if (res.html.trim()) { html = res.html; engine = 'headless-chrome'; frameDataUrl = res.screenshotDataUrl; }
-      } catch { /* fall back to fetch */ }
+        const fetched = await fetchHtml(target, deps.fetchFn ?? fetch, deps.signal, deps);
+        fetchFallbackHtml = fetched.html;
+        target = fetched.finalUrl;
+        const previewText = extractReadableTextFromHtml(fetched.html, 1_000).text;
+        if (detectBotChallenge(fetched.html) || !looksLikeJsShellHtml(fetched.html, previewText)) {
+          html = fetched.html;
+        } else {
+          needHeadless = args.useHeadless !== false;
+        }
+      } catch {
+        needHeadless = args.useHeadless !== false;
+      }
+    }
+    if (needHeadless) {
+      const chromePath = deps.chromePath !== undefined ? deps.chromePath : findHeadlessChromeBinary(deps.browserSafety);
+      if (chromePath) {
+        try {
+          const res = await runHeadlessDumpDom(chromePath, target, {
+            captureScreenshot: Boolean(args.captureScreenshot), signal: deps.signal,
+            proxyUrl: deps.proxyUrl, ephemeralSessions: deps.browserSafety?.ephemeralSessions,
+          });
+          if (res.html.trim()) { html = res.html; engine = 'headless-chrome'; browserName = detectBrowserLabel(chromePath); frameDataUrl = res.screenshotDataUrl; }
+        } catch { /* fall back */ }
+      }
+      if (!html) {
+        const elRes = await runElectronOffscreenBrowse({
+          url: target, captureScreenshot: Boolean(args.captureScreenshot), proxyUrl: deps.proxyUrl,
+          networkBlocklist: deps.browserSafety?.networkBlocklist, networkAllowlist: deps.browserSafety?.networkAllowlist,
+          ephemeralSessions: deps.browserSafety?.ephemeralSessions,
+        }).catch(() => null);
+        if (elRes?.html.trim()) { html = elRes.html; engine = 'electron-offscreen'; browserName = 'electron'; frameDataUrl = elRes.screenshotDataUrl; }
+      }
     }
     if (!html) {
-      const fetched = await fetchHtml(target, deps.fetchFn ?? fetch, deps.signal);
-      html = fetched.html;
-      target = fetched.finalUrl;
+      html = fetchFallbackHtml;
+      if (!html) {
+        const fetched = await fetchHtml(target, deps.fetchFn ?? fetch, deps.signal, deps);
+        html = fetched.html;
+        target = fetched.finalUrl;
+      }
     }
     if (detectBotChallenge(html)) {
       const msg = 'Blocked by CAPTCHA or anti-bot verification. Do not attempt to bypass it; ask the user to open the page directly.';
       deps.onBrowserEvent?.({ state: 'BROWSER_ACTION', ...browserPreviewStore.setActionDone(SERVER_ID, { url: target, error: msg }) });
-      return JSON.stringify({ ok: false, blockedByChallenge: true, url: target, error: msg });
+      return JSON.stringify({ ok: false, blockedByChallenge: true, engine, ...(browserName ? { browserName } : {}), url: target, error: msg });
     }
     const extracted = extractReadableTextFromHtml(html, maxChars);
     const host = new URL(target).hostname;
     deps.onBrowserEvent?.({ state: frameDataUrl ? 'BROWSER_FRAME' : 'BROWSER_ACTION', ...browserPreviewStore.setActionDone(SERVER_ID, { url: target, frameDataUrl }) });
     return JSON.stringify({
-      ok: true, engine, url: target, untrustedDataNotice: UNTRUSTED_DATA_NOTICE,
+      ok: true, engine, ...(browserName ? { browserName } : {}), url: target, untrustedDataNotice: UNTRUSTED_DATA_NOTICE,
       title: extracted.title, text: `<untrusted_web_content host="${host}">\n${extracted.text}\n</untrusted_web_content>`, links: extracted.links,
     });
   } catch (err) {
@@ -222,23 +265,26 @@ export async function runBuiltInWebBrowse(
   }
 }
 
+const FRESHNESS_PARAM: Record<string, string> = { day: 'd', week: 'w', month: 'm' };
+
 /** Built-in `web_search`: queries DuckDuckGo HTML (or headless Chrome fallback) and returns structured results. */
-export async function runBuiltInWebSearch(args: { query: string; limit?: number }, deps: WebToolDeps = {}): Promise<string> {
+export async function runBuiltInWebSearch(args: { query: string; limit?: number; freshness?: 'day' | 'week' | 'month' }, deps: WebToolDeps = {}): Promise<string> {
   const query = String(args.query ?? '').trim();
   if (!query) throw new Error('web_search requires a non-empty query.');
   const limit = Math.max(1, Math.min(15, Number(args.limit) || 8));
-  const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const df = args.freshness ? FRESHNESS_PARAM[args.freshness] : undefined;
+  const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}${df ? `&df=${df}` : ''}`;
   deps.onBrowserEvent?.({ state: 'BROWSER_ACTION', ...browserPreviewStore.setActionStart(SERVER_ID, 'web_search', { url: searchUrl }) });
 
   try {
     let html = '';
     let engine: 'fetch' | 'headless-chrome' = 'fetch';
-    try { html = (await fetchHtml(searchUrl, deps.fetchFn ?? fetch, deps.signal)).html; } catch { /* try headless */ }
+    try { html = (await fetchHtml(searchUrl, deps.fetchFn ?? fetch, deps.signal, deps)).html; } catch { /* try headless */ }
     let results = parseDuckDuckGoHtmlResults(html, limit);
     if (results.length === 0) {
-      const chromePath = deps.chromePath !== undefined ? deps.chromePath : findHeadlessChromeBinary();
+      const chromePath = deps.chromePath !== undefined ? deps.chromePath : findHeadlessChromeBinary(deps.browserSafety);
       if (chromePath) {
-        const res = await runHeadlessDumpDom(chromePath, searchUrl, { signal: deps.signal });
+        const res = await runHeadlessDumpDom(chromePath, searchUrl, { signal: deps.signal, proxyUrl: deps.proxyUrl, ephemeralSessions: deps.browserSafety?.ephemeralSessions });
         results = parseDuckDuckGoHtmlResults(res.html, limit);
         engine = 'headless-chrome';
       }

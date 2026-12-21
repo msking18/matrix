@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
 import { DaemonEventBus, type MatrixEvent } from '../src/server/daemon/daemon-event-bus.ts';
-import { ImpromptuStore } from '../src/server/registry/impromptu-store.ts';
+import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
 import { executeAgentTool, getModeToolDefinitions, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
 import { TASK_TOOL_GUIDE } from '../src/server/turns/agent-tools-tasks.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';

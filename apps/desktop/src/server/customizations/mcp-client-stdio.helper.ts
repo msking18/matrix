@@ -24,8 +24,11 @@ export interface McpRpcClient {
   notify(method: string, params?: Record<string, unknown>): Promise<void> | void;
   serverInfo?: Record<string, unknown>; capabilities?: Record<string, unknown>; instructions?: string;
 }
+import type { SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
+
 export interface StdioMcpSessionOptions {
   command: string; args?: string[]; env?: Record<string, string>; cwd?: string; timeoutMs?: number;
+  sandboxPolicy?: SandboxPolicy;
   onStderrLine?: (line: string) => void;
   onExit?: (code: number | null) => void;
 }

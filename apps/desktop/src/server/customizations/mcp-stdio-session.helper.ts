@@ -4,6 +4,7 @@
  * one-shot `runStdioMcpSession` wrappers (`apps/desktop`, ADR D12 & D14).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { resolveSandboxSpawnSpec } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv } from '../../../../../packages/security-vault/src/index.ts';
 import {
   DEFAULT_MCP_TIMEOUT_MS, inspectViaRpc, isRecord, MCP_INIT_PARAMS, McpRpcError,
@@ -49,9 +50,23 @@ export async function openStdioMcpSession(opts: StdioMcpSessionOptions & { initT
   let reqTimeoutMs = opts.initTimeoutMs ?? opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
   const env: NodeJS.ProcessEnv = { ...createCleanProcessEnv(process.env), ...(opts.env ?? {}) };
   const spawnOpts = { env, ...(opts.cwd ? { cwd: opts.cwd } : {}), stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'], windowsHide: true };
-  const child = isWinCmdShim(command)
-    ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(quoteWinArg).join(' ')}"`], { ...spawnOpts, windowsVerbatimArguments: true })
-    : spawn(command, args, spawnOpts);
+  let child: ChildProcess;
+  if (opts.sandboxPolicy) {
+    const cmdLine = [command, ...args].map((a) => (/[\s"'$`]/.test(a) ? JSON.stringify(a) : a)).join(' ');
+    const spec = resolveSandboxSpawnSpec({
+      command: cmdLine,
+      cwd: opts.cwd ?? process.cwd(),
+      policy: opts.sandboxPolicy,
+    });
+    if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
+      throw new Error(`MCP stdio server blocked by sandbox policy: ${spec.fallbackReason ?? 'no sandbox backend available'}`);
+    }
+    child = spawn(spec.file, spec.args, { ...spawnOpts, shell: spec.shell });
+  } else {
+    child = isWinCmdShim(command)
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(quoteWinArg).join(' ')}"`], { ...spawnOpts, windowsVerbatimArguments: true })
+      : spawn(command, args, spawnOpts);
+  }
 
   let nextId = 1, buf = '', stderr = '', stderrBuf = '', closed = false;
   const pending = new Map<number, { resolve: (r: Record<string, unknown>) => void; reject: (e: Error) => void }>();

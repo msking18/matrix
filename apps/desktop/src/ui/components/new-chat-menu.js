@@ -58,7 +58,7 @@ export function buildNewChatMenu({ ctx }) {
       }, false);
     }, { disabled: !wsOpen });
     menu.appendChild(mk('div', 'ctx-menu-sep'));
-    addItem('New Quick Chat (Impromptu)', () => ctx?.createQuickChat?.(), { accent: !wsOpen });
+    addItem('New Quick Chat', () => ctx?.createQuickChat?.(), { accent: !wsOpen });
 
     document.body.appendChild(menu);
     openMenu = menu;

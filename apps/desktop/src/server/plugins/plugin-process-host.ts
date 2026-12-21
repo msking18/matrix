@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { InstalledPluginRecord } from '../../../../../packages/shared-types/src/index.ts';
+import { resolveSandboxSpawnSpec, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
 import { createCleanProcessEnv } from '../../../../../packages/security-vault/src/index.ts';
 import type { ApiTokensStore } from '../registry/api-tokens-store.ts';
 import type { PluginsStore } from '../registry/plugins-store.ts';
@@ -47,7 +48,7 @@ export class PluginProcessHost {
   }
 
   /** Spawns a child process for an ACTIVE Tier 2 plugin and initializes it with a scoped `#3` token. */
-  async startPlugin(record: InstalledPluginRecord, apiUrl = 'http://127.0.0.1:4173'): Promise<void> {
+  async startPlugin(record: InstalledPluginRecord, apiUrl = 'http://127.0.0.1:4173', sandboxPolicy?: SandboxPolicy): Promise<void> {
     if (record.tier !== 2 || !record.enabled || record.status !== 'ACTIVE' || !record.manifest.entry) {
       throw new Error(`Plugin "${record.id}" is not an ACTIVE Tier 2 plugin`);
     }
@@ -58,11 +59,23 @@ export class PluginProcessHost {
       ? this.apiTokens.createToken({ name: `plugin:${record.id}`, scopes: record.approvedPermissions })
       : null;
 
-    const child = spawn(process.execPath, ['--experimental-strip-types', WORKER_RUNNER_PATH], {
-      env: createCleanProcessEnv(process.env),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
+    const spawnEnv = createCleanProcessEnv(process.env);
+    let child: ChildProcessWithoutNullStreams;
+    if (sandboxPolicy) {
+      const cmdLine = `${JSON.stringify(process.execPath)} --experimental-strip-types ${JSON.stringify(WORKER_RUNNER_PATH)}`;
+      const spec = resolveSandboxSpawnSpec({ command: cmdLine, cwd: record.installDir, policy: sandboxPolicy });
+      if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
+        if (minted?.record.id) this.apiTokens.revokeToken(minted.record.id);
+        throw new Error(`Plugin "${record.id}" blocked by sandbox policy: ${spec.fallbackReason ?? 'no sandbox backend available'}`);
+      }
+      child = spawn(spec.file, spec.args, { env: spawnEnv, shell: spec.shell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } else {
+      child = spawn(process.execPath, ['--experimental-strip-types', WORKER_RUNNER_PATH], {
+        env: spawnEnv,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    }
 
     const entry: WorkerEntry = {
       record,

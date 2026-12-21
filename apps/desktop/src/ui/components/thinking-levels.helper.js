@@ -5,6 +5,7 @@ const ALL_SEVEN = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 
 const ALL_SIX = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['max', 'Max']];
 const ANTHROPIC_XHIGH_RE = /(?:opus-4[.-][7-9]|(?:fable|mythos|opus|sonnet|haiku)-[5-9]|claude-[5-9])/i;
 const THREE_TIER_WITH_OFF = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
+const FOUR_TIER_XHIGH_WITH_OFF = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'XHigh']];
 const THREE_TIER_NO_OFF = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
 const FOUR_TIER_NO_OFF = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['max', 'Max']];
 const OLLAMA_BOOL = [['auto', 'Auto'], ['off', 'Off'], ['medium', 'On']];
@@ -23,6 +24,9 @@ export function getSupportedThinkingLevels(provider, modelId, supportsThinking =
     if (/gemini-[34]/i.test(id)) return [...THREE_TIER_WITH_OFF];
     if (/gemini-2\.5-pro/i.test(id)) return [...FOUR_TIER_NO_OFF];
     return [...ALL_SIX];
+  }
+  if (prov === 'openrouter') {
+    if ((/^anthropic\//i.test(id) && ANTHROPIC_XHIGH_RE.test(id)) || /^openai\/gpt-[6-9]/i.test(id)) return [...FOUR_TIER_XHIGH_WITH_OFF];
   }
   if (prov === 'ollama') return /gpt-oss/i.test(id) ? [...THREE_TIER_WITH_OFF] : [...OLLAMA_BOOL];
   return [...THREE_TIER_WITH_OFF];

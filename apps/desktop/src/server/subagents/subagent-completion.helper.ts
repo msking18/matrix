@@ -43,7 +43,10 @@ export function detectSubAgentIssues(run: SubAgentRunView, res: Record<string, u
   const issues: string[] = [];
   if (run.status !== 'COMPLETED') issues.push(`Sub-agent ended with status ${run.status}${run.error ? `: ${run.error}` : ''}`);
   if (run.role === 'coder' && run.editedFiles.length === 0 && run.status === 'COMPLETED') {
-    issues.push('Coder sub-agent completed with 0 edited files.');
+    const usedShell = run.steps.some((s) => s.toolName === 'run_shell');
+    issues.push(usedShell
+      ? 'Coder sub-agent recorded 0 file-edit tool calls (files may have been written via run_shell).'
+      : 'Coder sub-agent completed with 0 edited files.');
   }
   const failedSteps = run.steps.filter((s) => s.ok === false);
   if (failedSteps.length > 0) issues.push(`${failedSteps.length} tool step(s) failed during execution.`);
@@ -85,7 +88,7 @@ export function buildCompletionReceipt(
     ok: run.status === 'COMPLETED',
     editedFiles: [...run.editedFiles],
     stepsExecuted: Number(res.stepsExecuted ?? run.steps.length ?? 0),
-    summaryExcerpt: rawSummary.length <= 700 ? rawSummary : `${rawSummary.slice(0, 697)}...`,
+    summaryExcerpt: rawSummary.length <= 2000 ? rawSummary : `${rawSummary.slice(0, 1997)}...`,
     issuesDetected: detectSubAgentIssues(run, res, workspaceDir),
     ...(run.outputArtifactId ? { outputArtifactId: run.outputArtifactId } : {}),
     ...(run.error ? { error: run.error } : {}),
@@ -111,13 +114,13 @@ export function compactSubAgentToolOutput(
     editedFiles: receipt.editedFiles,
     issuesDetected: receipt.issuesDetected,
     ...(receipt.outputArtifactId ? { outputArtifactId: receipt.outputArtifactId } : res.outputArtifactId ? { outputArtifactId: res.outputArtifactId } : {}),
-    summary: receipt.summaryExcerpt.slice(0, 500),
+    summary: receipt.summaryExcerpt.slice(0, 1600),
     ...(typeof res.reasoningText === 'string' && res.reasoningText ? { reasoningText: res.reasoningText.slice(0, 400) } : {}),
     ...(receipt.error ? { error: receipt.error } : {}),
     ...(batchStatus ? { batch: { batchId: batchStatus.batchId, completed: batchStatus.completedCount, total: batchStatus.totalInBatch, remaining: batchStatus.remainingCount, batchComplete: batchStatus.batchComplete } } : {}),
   };
   const raw = JSON.stringify(payload);
-  return raw.length <= 2000 ? raw : JSON.stringify({ ...payload, summary: receipt.summaryExcerpt.slice(0, 220) });
+  return raw.length <= 3500 ? raw : JSON.stringify({ ...payload, summary: receipt.summaryExcerpt.slice(0, 600) });
 }
 
 /** Tracks spawned sub-agent batches and emits consolidated batch status on completion. */

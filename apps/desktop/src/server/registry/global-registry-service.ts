@@ -21,8 +21,8 @@ import { AutomationInboxStore } from './automation-inbox-store.ts';
 import { PluginsStore } from './plugins-store.ts';
 import { WebhooksStore } from './webhooks-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
-import { ImpromptuStore } from './impromptu-store.ts';
-import { resolveImpromptuTempRoot } from '../turns/impromptu-workspace.helper.ts';
+import { ImpromptuStore } from './quick-chat-store.ts';
+import { resolveImpromptuTempRoot } from '../turns/quick-chat-workspace.helper.ts';
 
 /** Configuration options for {@link GlobalRegistryService}. */
 export interface GlobalRegistryOptions {

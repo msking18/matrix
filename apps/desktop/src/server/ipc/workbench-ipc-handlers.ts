@@ -19,6 +19,8 @@ import { createWorkspaceSettingsHandlers } from './workspace-settings-handlers.t
 import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
 import type { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
 import { revertConversationToTurn } from '../turns/turn-revert-service.ts';
+import { rebuildLedgerFromTranscript } from '../turns/ledger/turn-ledger-bridge.helper.ts';
+import { createImpromptuTurnStore, createProjectTurnStore } from '../turns/turn-store.ts';
 import { reconcileWorkspaceDiskProvenance } from '../turns/shell-provenance.helper.ts';
 import { backfillProvenanceSpanCosts } from '../registry/pricing-recompute.helper.ts';
 import { readContainedWorkspaceFile } from '../workspace/workspace-read-file.helper.ts';
@@ -147,10 +149,21 @@ export function createWorkbenchIpcHandlers(
     'orchestrator:deletePendingMessage': async (req) => ({ deleted: turnRunner.deletePendingMessage(req) }),
     'orchestrator:revertTurn': async (req) => {
       const rt = getRuntime();
-      return revertConversationToTurn(
+      const res = await revertConversationToTurn(
         { db: rt.hasWorkspace ? rt.db : undefined, workspaceDir: rt.workspaceDir || undefined, dagRepo: rt.hasWorkspace ? rt.dagRepo : undefined, impromptuStore: globalRegistry.impromptu, turnRunner },
         req,
       );
+      try {
+        if (req.mode === 'project' && rt.hasWorkspace && req.nodeId) {
+          const wsId = rt.workspaceId || rt.projectId || 'default';
+          const transcript = createProjectTurnStore(rt.turnsRepo, { projectId: rt.projectId, nodeId: req.nodeId }).getTranscript();
+          rebuildLedgerFromTranscript({ mode: 'project', workspaceDir: rt.workspaceDir, scopeKey: `project:${wsId}:${req.nodeId}`, transcript });
+        } else if (req.mode === 'impromptu' && req.conversationId) {
+          const transcript = createImpromptuTurnStore(globalRegistry.impromptu, req.conversationId).getTranscript();
+          rebuildLedgerFromTranscript({ mode: 'impromptu', globalDbPath: globalRegistry.dbPath, scopeKey: `impromptu:${req.conversationId}`, transcript });
+        }
+      } catch { /* best-effort ledger rebuild */ }
+      return res;
     },
     'orchestrator:getNodeTranscript': async (req) => {
       const wsId = (req as { workspaceId?: string }).workspaceId;

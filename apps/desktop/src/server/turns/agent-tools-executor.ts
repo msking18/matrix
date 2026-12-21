@@ -17,13 +17,16 @@ import { getModeToolDefinitions, VALID_MEMORY_CATEGORIES } from './agent-tools-d
 import { buildBoundedMemoryJson, buildCompactCapabilitiesJson, capShellJsonOutput, capSkillBody } from './tool-output-budget.helper.ts';
 import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { mapToolToCapability, type ToolCapability } from './tool-approval-broker.ts';
-import { execImpromptuShellCommand } from './impromptu-workspace.helper.ts';
+import { execImpromptuShellCommandAsync } from './quick-chat-workspace.helper.ts';
 import type { BackgroundTaskManager } from './background-task-manager.ts';
 import { ensureShellCheckpoint, normImpromptuRel, rollbackFileSnapshots, runDeleteFile, runInspectAttachment, runMoveFile, runMultiEdit, runScopedWriteOrEdit, type FileSnapshotEntry } from './tool-snapshot.helper.ts';
 import { runListFiles, runReadFile, runSearchFiles } from './agent-tools-fs.helper.ts';
 import { executeExtraProjectTool } from './agent-tools-extra.helper.ts';
 import { runReadParentContext } from './agent-tools-handoff.helper.ts';
+import { runReadTurn, runSearchChatHistory } from './ledger/recall-tools.ts';
+import type { TurnStore } from './turn-store.ts';
 import { runBuiltInWebBrowse, runBuiltInWebSearch } from './headless-browser.helper.ts';
+import type { BrowserSafetySettings } from './browser-policy.helper.ts';
 import { executeTaskTool, isTaskTool } from './agent-tools-tasks.helper.ts';
 import { executeSwarmTool, isSwarmTool } from './agent-tools-swarm.helper.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
@@ -38,6 +41,7 @@ import { authorizeToolWithMcpPolicy, type McpToolAuthMeta } from './mcp-approval
 import { resolveScopedReadPath, resolveScopedWritePath } from '../workspace/workspace-scope.helper.ts';
 import { FileFreshnessGuard } from './file-freshness-guard.helper.ts';
 import { formatSystemReminder } from './step-reminders.helper.ts';
+import { normalizeToolArguments } from './guidance/arg-normalizer.ts';
 
 export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
 
@@ -64,25 +68,31 @@ export interface ToolExecContext {
   fileLeaseGuard?: FileLeaseGuard; fileFreshnessGuard?: FileFreshnessGuard; isSharedTree?: boolean;
   memoryNodeIds?: string[]; attachments?: HarnessAttachmentInput[]; dlpFirewall?: DlpSecretFirewall;
   turnService?: Pick<TurnExecutionService, 'execSandboxCommand'>; provRepo?: ProvenanceRepository;
-  dagRepo?: DagRepository; turnsRepo?: TurnsRepository; tasksRepo?: WorkspaceTasksRepository; impromptuTasks?: ImpromptuTasksStore; eventBus?: DaemonEventBus;
+  dagRepo?: DagRepository; turnsRepo?: TurnsRepository; turnStore?: TurnStore; tasksRepo?: WorkspaceTasksRepository; impromptuTasks?: ImpromptuTasksStore; eventBus?: DaemonEventBus;
   scanner?: CustomizationsScanner; skillsManager?: SkillsManagerService;
   mcpRegistry?: McpToolRegistryLike; eagerMcpToolMap?: Map<string, { serverId: string; toolName: string }>;
   workspaceSettings?: WorkspaceSettings | null; getWorkspaceSettings?: () => WorkspaceSettings | null;
   backgroundTaskManager?: BackgroundTaskManager;
   emitStatus?: (payload: Record<string, unknown>) => void;
   onBrowserEvent?: (payload: Record<string, unknown>) => void;
+  browserSafety?: Partial<BrowserSafetySettings>;
+  egressProxyUrl?: string;
+  sandboxMode?: 'TIER1_KERNEL' | 'TIER2_CONTAINER';
+  sandboxContainerImage?: string;
   authorizeTool?: (capability: ToolCapability, call: NormalizedToolCall, meta?: McpToolAuthMeta) => Promise<{ allowed: boolean; approvedElevation?: boolean; workingDir?: string; extraExternalFolder?: string; reason?: string }>;
   signal?: AbortSignal; checkpointedShell?: Set<string>;
   spawnSubagent?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   sendAgentMessage?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   swarmOrchestrator?: SwarmOrchestrator; swarmMailbox?: SwarmIpcMailbox; swarmArtifactStore?: SwarmArtifactStore;
   agentId?: string; agentName?: string; swarmId?: string | null; swarmParentNodeId?: string;
-  consultPlanner?: (args: { reason: string; statusReport: string }) => Promise<string>;
+  consultPlanner?: never;
+  coordinatorEditGuard?: { check(args: Record<string, unknown>): string | null; recordSuccess(): void };
+  workerDefaultModel?: { provider: ProviderId; modelId: string };
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 
 const IMPROMPTU_PROJECT_ONLY = new Set([
-  'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent',
+  'revert_subagent',
   'spawn_swarm', 'check_swarm', 'cancel_swarm', 'send_agent_message', 'read_artifact', 'read_agent_output', 'resolve_swarm_conflict', 'wait_for_message',
   'start_background_command', 'check_background_task', 'kill_background_task',
   'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end', 'read_parent_context',
@@ -90,8 +100,9 @@ const IMPROMPTU_PROJECT_ONLY = new Set([
 const DEFAULT_DLP = new DlpSecretFirewall();
 
 /** Executes a single mode-scoped agent tool call with containment, permissions, snapshots, and DLP scrubbing. */
-export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string; harnessReminder?: string }> {
-  if (call.parseError) throw new Error(call.parseError);
+export async function executeAgentTool(ctx: ToolExecContext, rawCall: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string; harnessReminder?: string }> {
+  if (rawCall.parseError) throw new Error(rawCall.parseError);
+  const call = normalizeToolArguments(rawCall).call;
   const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;
   const scrub = (res: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}), ...(res.harnessReminder !== undefined ? { harnessReminder: res.harnessReminder } : {}) });
   if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
@@ -114,11 +125,9 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
   if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
   if (isSwarmTool(call.name)) return scrub({ output: await executeSwarmTool(ctx, call) });
-  if (call.name === 'consult_planner') {
-    if (!ctx.consultPlanner) return scrub({ output: JSON.stringify({ ok: false, error: 'Planner escalation is unavailable (enable Orchestrate with a distinct Planner model).' }) });
-    return scrub({ output: await ctx.consultPlanner({ reason: String(args.reason ?? ''), statusReport: String(args.statusReport ?? '') }) });
-  }
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
+  if (call.name === 'search_chat_history') return scrub({ output: runSearchChatHistory({ turnStore: ctx.turnStore, query: String(args.query ?? ''), limit: typeof args.limit === 'number' ? args.limit : undefined, role: args.role === 'user' || args.role === 'assistant' || args.role === 'system' ? args.role : undefined }) });
+  if (call.name === 'read_turn') return scrub({ output: runReadTurn({ turnStore: ctx.turnStore, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, turnId: typeof args.turnId === 'string' ? args.turnId : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined, maxChars: typeof args.maxChars === 'number' ? args.maxChars : undefined }) });
   if (call.name === 'load_skill') {
     const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();
     const match = list.find((s) => s.name.toLowerCase() === q) ?? list.find((s) => s.name.toLowerCase().includes(q));
@@ -132,8 +141,16 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     const mcpServers = formatCapabilitiesMcpServers(ctx.mcpRegistry, ctx.mode, liveWs);
     return scrub({ output: buildCompactCapabilitiesJson({ mode: ctx.mode, tools: getModeToolDefinitions(ctx.mode).map((t) => t.name), skills, mcpServers, query: typeof args.query === 'string' ? args.query : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }) });
   }
-  if (call.name === 'web_search') return scrub({ output: await runBuiltInWebSearch({ query: String(args.query ?? ''), limit: typeof args.limit === 'number' ? args.limit : undefined }, { signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
-  if (call.name === 'web_browse') return scrub({ output: await runBuiltInWebBrowse({ url: String(args.url ?? ''), useHeadless: typeof args.useHeadless === 'boolean' ? args.useHeadless : undefined, maxChars: typeof args.maxChars === 'number' ? args.maxChars : undefined }, { signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent }) });
+  if (call.name === 'web_search' || call.name === 'web_browse') {
+    const showPreview = Boolean(ctx.browserSafety?.showHeadlessPreview);
+    const webDeps = { signal: ctx.signal, onBrowserEvent: showPreview ? ctx.onBrowserEvent : undefined, browserSafety: ctx.browserSafety, proxyUrl: ctx.egressProxyUrl };
+    if (call.name === 'web_search') {
+      const f = args.freshness;
+      const freshness = f === 'day' || f === 'week' || f === 'month' ? f : undefined;
+      return scrub({ output: await runBuiltInWebSearch({ query: String(args.query ?? ''), limit: typeof args.limit === 'number' ? args.limit : undefined, ...(freshness ? { freshness } : {}) }, webDeps) });
+    }
+    return scrub({ output: await runBuiltInWebBrowse({ url: String(args.url ?? ''), useHeadless: typeof args.useHeadless === 'boolean' ? args.useHeadless : undefined, maxChars: typeof args.maxChars === 'number' ? args.maxChars : undefined, ...(showPreview ? { captureScreenshot: true } : {}) }, webDeps) });
+  }
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
   const driftReapprove = ctx.authorizeTool ? async ({ serverId, toolName }: { serverId: string; toolName: string }) => (await ctx.authorizeTool!('codeExec', call, { mcpApprovalRequired: true, targetPreview: `${serverId}::${toolName} [HASH DRIFT - RE-APPROVE]`, serverId, toolName })).allowed : undefined;
   if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });
@@ -178,12 +195,17 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     const rawArg = String(args.filePath ?? args.path ?? '').trim();
     const rawPath = ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, rawArg, false) : rawArg;
     let guardWarn = false, targetAbs = '', targetRel = rawPath;
+    if (call.name === 'edit_file' && ctx.coordinatorEditGuard) {
+      const guardErr = ctx.coordinatorEditGuard.check(args);
+      if (guardErr) return scrub({ output: JSON.stringify({ ok: false, error: guardErr }) });
+    }
     if (ctx.fileFreshnessGuard && rawPath) {
       try { const r = resolveScopedWritePath(wsDir, rawPath, folders); targetAbs = r.abs; targetRel = r.rel; } catch { /* let tool validate */ }
       if (targetAbs) guardWarn = ctx.fileFreshnessGuard.checkBeforeWriteOrEdit({ toolName: call.name, absPath: targetAbs, relPath: targetRel }).unreadWarning;
     }
     const res = await runLockedFileOp(wsDir, [rawArg], ctx, () => call.name === 'multi_edit' ? runMultiEdit(fsParams) : runScopedWriteOrEdit({ toolName: call.name, ...fsParams }));
     if (targetAbs) ctx.fileFreshnessGuard?.recordWrite(targetAbs);
+    if (call.name === 'edit_file') ctx.coordinatorEditGuard?.recordSuccess();
     const harnessReminder = guardWarn ? formatSystemReminder([`Note: You edited "${targetRel}" without reading it in this turn; read surrounding context with read_file if making further changes.`]) : undefined;
     return scrub({ ...res, ...(harnessReminder ? { harnessReminder } : {}) });
   }
@@ -211,7 +233,18 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   if (call.name === 'run_shell') {
     const command = String(args.command ?? '');
     const timeoutMs = typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? Math.floor(args.timeoutMs) : undefined;
-    if (ctx.mode === 'impromptu') return scrub({ output: capShellJsonOutput(JSON.stringify(execImpromptuShellCommand({ cwd: wsDir, command, bypassSandbox: approvedElevation, dlpFirewall: dlp }))) });
+    if (ctx.mode === 'impromptu') {
+      const impRes = await execImpromptuShellCommandAsync({ cwd: wsDir, command, timeoutMs, signal: ctx.signal, bypassSandbox: approvedElevation, dlpFirewall: dlp, sandboxMode: ctx.sandboxMode, containerImage: ctx.sandboxContainerImage });
+      ctx.backgroundTaskManager?.recordCompletedTask?.({
+        kind: 'shell', command, title: command.trim().slice(0, 80) || 'shell', cwd: wsDir,
+        status: impRes.executed && impRes.exitCode === 0 ? 'completed' : 'failed',
+        startedAt: new Date().toISOString(), endedAt: new Date().toISOString(),
+        ...(impRes.exitCode !== undefined ? { exitCode: impRes.exitCode } : {}),
+        stdoutTail: impRes.output.slice(-4000), stderrTail: '',
+        ...(ctx.nodeId ? { nodeId: ctx.nodeId } : {}),
+      });
+      return scrub({ output: capShellJsonOutput(JSON.stringify(impRes)) });
+    }
     ensureShellCheckpoint(wsDir, ctx.checkpointId, ctx.checkpointedShell);
     const trackDiff = Boolean((ctx.provRepo && ctx.projectId && ctx.nodeId) || (ctx.fileLeaseGuard && ctx.isSharedTree !== false));
     const beforeIndex = trackDiff ? captureWorkspaceFileIndex(wsDir, folders) : null;
@@ -230,7 +263,7 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
     };
     if (ctx.backgroundTaskManager) {
       let shRes, leaseCollisions: ReturnType<typeof detectShellLeaseCollisions> = [];
-      try { shRes = await ctx.backgroundTaskManager.runShellCommand({ command, cwd: wsDir, nodeId: ctx.nodeId, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}), bypassSandbox: approvedElevation, dlpFirewall: dlp } as Parameters<BackgroundTaskManager['runShellCommand']>[0]); }
+      try { shRes = await ctx.backgroundTaskManager.runShellCommand({ command, cwd: wsDir, nodeId: ctx.nodeId, ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}), ...(ctx.sandboxMode ? { sandboxMode: ctx.sandboxMode } : {}), ...(ctx.sandboxContainerImage ? { containerImage: ctx.sandboxContainerImage } : {}), bypassSandbox: approvedElevation, dlpFirewall: dlp } as Parameters<BackgroundTaskManager['runShellCommand']>[0]); }
       finally { leaseCollisions = await reconcileShell(); }
       return scrub({ output: capShellJsonOutput(JSON.stringify({ command, cwd: wsDir, ...shRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
     }
@@ -242,7 +275,7 @@ export async function executeAgentTool(ctx: ToolExecContext, call: NormalizedToo
   }
   const extraRes = await executeExtraProjectTool({
     toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
-    approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, args,
+    approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, sandboxMode: ctx.sandboxMode, sandboxContainerImage: ctx.sandboxContainerImage, args,
   });
   if (extraRes) return scrub(extraRes);
   throw new Error(`Unknown tool "${call.name}".`);

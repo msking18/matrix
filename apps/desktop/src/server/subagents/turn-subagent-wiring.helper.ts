@@ -46,10 +46,12 @@ export interface SubAgentWiringWorkspace {
 /** Input parameters for {@link buildSubAgentToolHooks}. */
 export interface BuildSubAgentHooksParams {
   ws: SubAgentWiringWorkspace | null;
+  subagentManager?: SubAgentManager;
   parentTarget: SubAgentDelegationParams['parentTarget'];
   settings?: OrchestrationSettingsView;
   sig: AbortSignal;
   ckptId?: string;
+  turnId?: string;
   batchId?: string;
   fsWorkingDir?: string;
   memoryWorkspaceDir?: string;
@@ -87,21 +89,25 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
     mcpRegistry: ws.mcpRegistry ?? mcpRegistry, dlpFirewall: ws.dlpFirewall,
     tasksRepo: ws.tasksRepo ?? params.tasksRepo, fileLeaseGuard: ws.fileLeaseGuard ?? params.fileLeaseGuard,
     isSharedTree: ws.isSharedTree ?? params.isSharedTree, artifactStore, mailbox, worktreeCoordinator,
-  } : null;
+  } : (fsWorkingDir ? { workspaceDir: fsWorkingDir, memoryWorkspaceDir: memoryWorkspaceDir ?? fsWorkingDir, scanner, skillsManager, mcpRegistry } : null);
 
+  const mgr = ws?.subagentManager ?? params.subagentManager;
   const spawnSubagent = (a: Record<string, unknown>) => {
-    const isolation = (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
+    const isImpromptu = parentTarget.mode === 'impromptu';
+    const isolation = isImpromptu ? 'shared' : (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
+    const background = Boolean(a.background);
+    const fastPath = !background && isolation !== 'worktree';
     const base = {
       task: String(a.task ?? ''),
       role: typeof a.role === 'string' ? a.role : undefined,
       targetFiles: Array.isArray(a.targetFiles) ? a.targetFiles.map(String) : undefined,
       thinkingLevel: typeof a.thinkingLevel === 'string' ? (a.thinkingLevel as ThinkingLevel) : undefined,
-      workspaceSettings, authorizeTool, isolation,
+      workspaceSettings, authorizeTool, isolation, fastPath, ...(fastPath && params.turnId ? { parentTurnId: params.turnId } : {}),
       depth: 0, parentTarget, rt, settings, emitProgress, resolveAdapter, executeTool,
     };
-    if (ws?.subagentManager) {
-      return ws.subagentManager.spawn({
-        ...base, background: Boolean(a.background), batchId: typeof a.batchId === 'string' ? a.batchId : batchId,
+    if (mgr) {
+      return mgr.spawn({
+        ...base, background, batchId: typeof a.batchId === 'string' ? a.batchId : batchId,
         parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator,
         ...(isolation === 'worktree' && stopScopedProcesses ? { stopScopedProcesses } : {}),
       });
@@ -109,14 +115,14 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
     return runSubAgentDelegation({ ...base, signal: sig, checkpointId: ckptId, isolation });
   };
 
-  if (!ws?.subagentManager) return { spawnSubagent };
-  const mgr = ws.subagentManager;
+  if (!mgr) return { spawnSubagent };
+  const activeWsDir = ws?.workspaceDir ?? fsWorkingDir ?? '';
   return {
     spawnSubagent,
     subagentOps: {
       check: async (a) => mgr.check(typeof a.subagentId === 'string' ? a.subagentId : undefined, parentTarget.nodeId),
-      cancel: async (a) => ({ ...(await mgr.cancel(String(a.subagentId ?? ''), { revert: Boolean(a.revert), workspaceDir: ws.workspaceDir, provRepo: ws.provRepo, projectId: ws.projectId })) }),
-      revert: async (a) => ({ ...(await mgr.revert(String(a.subagentId ?? ''), { workspaceDir: ws.workspaceDir, provRepo: ws.provRepo, projectId: ws.projectId })) }),
+      cancel: async (a) => ({ ...(await mgr.cancel(String(a.subagentId ?? ''), { revert: Boolean(a.revert), workspaceDir: activeWsDir, provRepo: ws?.provRepo, projectId: ws?.projectId })) }),
+      revert: async (a) => ({ ...(await mgr.revert(String(a.subagentId ?? ''), { workspaceDir: activeWsDir, provRepo: ws?.provRepo, projectId: ws?.projectId })) }),
     },
   };
 }

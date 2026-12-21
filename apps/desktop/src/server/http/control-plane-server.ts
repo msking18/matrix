@@ -19,6 +19,8 @@ import { handleDaemonEventsSse, parseSseTopics } from './sse-events-route.ts';
 import { handleNodeEventsSse, handleTurnSseStream } from './sse-turn-route.ts';
 import { handleAttachmentRoute } from './attachment-route.ts';
 import { handleMcpOAuthRoute } from './mcp-oauth-route.ts';
+import { probeSandboxCapabilitiesAsync, stopAllSessionContainers } from '../../../../../packages/sandbox/src/index.ts';
+import { SandboxEgressProxy } from './sandbox-egress-proxy.ts';
 import { bootstrapWorkspaceControlPlane, type BootstrappedControlPlane } from '../workspace/workspace-bootstrap.ts';
 
 /** Configuration options for `ControlPlaneServer`. */
@@ -44,6 +46,7 @@ export class ControlPlaneServer {
   private address: ControlPlaneAddress | null = null;
   private readonly activeWsSockets = new Set<Duplex>();
   private readonly startedAt = new Date().toISOString();
+  private readonly egressProxy = new SandboxEgressProxy({ host: '127.0.0.1', port: 0 });
   private plane: BootstrappedControlPlane | null;
   private ownsPlane: boolean;
 
@@ -89,14 +92,24 @@ export class ControlPlaneServer {
     this.server = server;
     const info = server.address() as AddressInfo;
     this.address = { host: this.host, port: info.port, url: `http://${this.host}:${info.port}` };
+    const browserSafety = this.plane?.globalRegistry?.settings?.getGlobalSettings?.()?.browserSafety;
+    this.egressProxy.updatePolicy({
+      blockedPorts: [info.port],
+      blockedDomains: browserSafety?.networkBlocklist ?? [],
+      allowedDomains: browserSafety?.networkAllowlist ?? [],
+    });
+    await this.egressProxy.start();
     this.plane?.mcpOAuth?.setRedirectBaseUrl(this.address.url);
     this.plane?.cronScheduler?.start();
+    void probeSandboxCapabilitiesAsync();
     return this.address;
   }
 
   /** Stops the HTTP server and closes owned SQLite/Vault resources. */
   async stop(): Promise<void> {
     this.plane?.cronScheduler?.stop();
+    stopAllSessionContainers(false);
+    await this.egressProxy.stop();
     if (this.ownsPlane && this.plane) this.plane.turnRunner?.abortAll();
     if (this.server) {
       const srv = this.server; this.server = null; this.address = null;
@@ -111,6 +124,8 @@ export class ControlPlaneServer {
 
   /** Returns the active loopback bind address, or `null` when stopped. */
   getAddress(): ControlPlaneAddress | null { return this.address; }
+  /** Returns the active loopback egress proxy URL for sandboxes and headless browsers, or `null`. */
+  getEgressProxyUrl(): string | null { return this.egressProxy.getProxyUrl(); }
   /** Returns the underlying `BootstrappedControlPlane`, or `null` before `start()`. */
   getControlPlane(): BootstrappedControlPlane | null { return this.plane; }
 

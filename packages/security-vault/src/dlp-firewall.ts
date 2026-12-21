@@ -191,6 +191,17 @@ export class DlpSecretFirewall {
     for (let m = tokenRegex.exec(input); m !== null; m = tokenRegex.exec(input)) {
       const token = m[0];
       if (/[a-z]/.test(token) && /[A-Z]/.test(token) && /\d/.test(token) && shannonEntropy(token) >= MIN_SHANNON_ENTROPY) {
+        // Avoid false positives on public http(s) URL path segments (e.g. Google News topic IDs).
+        // Query strings (?token=...), known secret prefixes, and registered Vault fingerprints still scrub.
+        const segStart = Math.max(
+          input.lastIndexOf(' ', m.index),
+          input.lastIndexOf('\n', m.index),
+          input.lastIndexOf('"', m.index),
+          input.lastIndexOf("'", m.index),
+          input.lastIndexOf('(', m.index),
+        ) + 1;
+        const prefix = input.slice(segStart, m.index);
+        if (/^https?:\/\/[^?\s"']+$/i.test(prefix)) continue;
         spans.push({ start: m.index, end: m.index + token.length, category: 'high-entropy-token' });
       }
     }

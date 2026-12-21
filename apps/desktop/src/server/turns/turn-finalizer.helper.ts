@@ -17,6 +17,9 @@ import { ensureStepSeparator, parseReceiptFromToolOutput, runForcedSubAgentSynth
 import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './turn-usage-recorder.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunnerDeps, RunEventListener } from './agent-turn-runner.ts';
 import { wrapUntrustedToolContent } from './external-content-guard.helper.ts';
+import { fingerprintToolCall, hashToolResult } from './guidance/call-fingerprint.ts';
+import { classifyToolError, formatStructuredToolError } from './guidance/tool-error-contract.ts';
+import type { ToolLoopDetector } from './guidance/loop-detector.ts';
 
 export interface RunChannel { controller: AbortController; replay: TurnStreamEvent[]; subscribers: Set<RunEventListener>; done: boolean; donePromise: Promise<void>; resolveDone: () => void; cleanupTimer?: ReturnType<typeof setTimeout>; ws?: ActiveWorkspaceRunnerView | null; }
 export interface TargetBinding { scopeKey: string; workspaceId?: string; turnStore: TurnStore; ws: ActiveWorkspaceRunnerView | null; node?: ConversationNodeRecord; conversationId?: string; title: string; role: AgentRole; provider: ProviderId; modelId: string; isTemporary: boolean; }
@@ -31,7 +34,7 @@ const JSON_STATUS_TOOLS = new Set([
 export const READ_ONLY_TOOLS = new Set([
   'read_file', 'list_files', 'search_files', 'list_capabilities', 'search_memory',
   'get_file_memories', 'check_dead_ends', 'inspect_attachment', 'load_skill',
-  'check_background_task', 'check_subagent', 'read_parent_context',
+  'check_background_task', 'check_subagent', 'read_parent_context', 'search_chat_history', 'read_turn',
   'check_swarm', 'read_artifact', 'read_agent_output',
 ]);
 export const isToolOk = (n: string, out: string): boolean => {
@@ -77,10 +80,28 @@ export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOut
   }
   return { retry: false, activeTools: p.activeTools };
 }
+/** True when batched `spawn_subagent` calls can run concurrently: all worktree-isolated, or all have non-empty, mutually disjoint `targetFiles`. */
+export function areSpawnCallsParallelSafe(calls: NormalizedToolCall[]): boolean {
+  if (calls.some((c) => c.parseError)) return false;
+  if (calls.every((c) => c.arguments?.isolation === 'worktree')) return true;
+  const sets = calls.map((c) => (Array.isArray(c.arguments?.targetFiles) ? (c.arguments!.targetFiles as unknown[]).map((f) => String(f).replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()).filter(Boolean) : []));
+  if (sets.some((s) => s.length === 0)) return false;
+  const overlap = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) for (const a of sets[i]!) for (const b of sets[j]!) if (overlap(a, b)) return false;
+  return true;
+}
 /** Executes a single step's tool calls with safe contiguous read-only parallel batching and strict write barriers. */
-export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; target: TargetBinding; messages: ChatMessage[]; receipts: SubAgentCompletionReceipt[]; dlp: DlpSecretFirewall; sig: AbortSignal; emit: EmitFn; executeTool?: typeof executeAgentTool }): Promise<boolean> {
+export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; target: TargetBinding; messages: ChatMessage[]; receipts: SubAgentCompletionReceipt[]; dlp: DlpSecretFirewall; sig: AbortSignal; emit: EmitFn; loopDetector?: ToolLoopDetector; executeTool?: typeof executeAgentTool }): Promise<boolean> {
   const stepBatchId = p.calls.some((c) => c.name === 'spawn_subagent') ? `batch-${randomUUID().slice(0, 10)}` : undefined;
-  const execTool = p.executeTool ?? executeAgentTool;
+  const execRaw = p.executeTool ?? executeAgentTool;
+  const execTool: typeof executeAgentTool = async (ctx, call) => {
+    try { return await execRaw(ctx, call); } catch (err) {
+      if (isAbortErr(err, p.sig) || classifyToolError(call.name, err instanceof Error ? err.message : String(err), ctx.mode).class !== 'transient') throw err;
+      await new Promise((r) => setTimeout(r, 250));
+      if (p.sig.aborted) throw err;
+      return execRaw(ctx, call);
+    }
+  };
   const emitStatus = (payload: Record<string, unknown>) => p.emit('status', payload);
   const toolCtxWithBrowser = p.toolCtx.onBrowserEvent && p.toolCtx.emitStatus
     ? p.toolCtx
@@ -90,17 +111,31 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
   let sawSubagent = false;
 
   const recordOutcome = (call: NormalizedToolCall, outcome: { res?: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }; err?: unknown }): void => {
+    const fp = fingerprintToolCall(call);
     if (outcome.err !== undefined) {
       if (isAbortErr(outcome.err, p.sig)) throw outcome.err;
       const msg = p.dlp.scrub(outcome.err instanceof Error ? outcome.err.message : String(outcome.err)).sanitizedText;
-      p.emit('tool_result', { callId: call.id, toolName: call.name, ok: false, output: msg }, call.name);
-      p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: `Error: ${msg}` });
+      const cls = classifyToolError(call.name, msg, p.toolCtx.mode);
+      const attempt = p.loopDetector ? p.loopDetector.recordFailure({ toolName: call.name, fingerprint: fp, errorCode: cls.code, errorClass: cls.class, message: msg, resultHash: hashToolResult(msg) }).attempt : 1;
+      const formatted = formatStructuredToolError({ toolName: call.name, rawError: msg, attempt, mode: p.toolCtx.mode });
+      p.emit('tool_result', { callId: call.id, toolName: call.name, ok: false, output: formatted.wireText }, call.name);
+      p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: formatted.wireText });
       return;
     }
     const res = outcome.res!;
+    const ok = isToolOk(call.name, res.output);
+    if (ok) p.loopDetector?.recordSuccess({ toolName: call.name, fingerprint: fp, resultHash: hashToolResult(res.output) });
+    else {
+      const cls = classifyToolError(call.name, res.output, p.toolCtx.mode);
+      p.loopDetector?.recordFailure({ toolName: call.name, fingerprint: fp, errorCode: cls.code, errorClass: cls.class, message: res.output.slice(0, 200), resultHash: hashToolResult(res.output) });
+    }
     if (res.diffText) p.emit('tool_diff', { callId: call.id, toolName: call.name, filePath: res.editedFile ?? '', diffText: res.diffText }, call.name);
-    p.emit('tool_result', { callId: call.id, toolName: call.name, ok: isToolOk(call.name, res.output), output: res.output, ...(res.editedFile ? { editedFile: res.editedFile } : {}) }, call.name);
+    p.emit('tool_result', { callId: call.id, toolName: call.name, ok, output: res.output, ...(res.editedFile ? { editedFile: res.editedFile } : {}) }, call.name);
     let wireContent = wrapUntrustedToolContent(call.name, res.output);
+    if (!ok) {
+      const cls = classifyToolError(call.name, res.output, p.toolCtx.mode);
+      wireContent = `${wireContent}\n\nFix [${cls.code} | class=${cls.class} | retryable=${cls.retryable}]: ${cls.fix}`;
+    }
     if (res.harnessReminder) wireContent = `${wireContent}\n\n${res.harnessReminder}`;
     p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: wireContent });
     if (call.name === 'spawn_subagent' || call.name === 'check_subagent') {
@@ -110,16 +145,27 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
     }
   };
 
-  const segments: Array<{ parallel: boolean; items: NormalizedToolCall[] }> = [];
+  const segments: Array<{ parallel: boolean; spawn?: boolean; items: NormalizedToolCall[] }> = [];
   for (const call of p.calls) {
-    const isRo = READ_ONLY_TOOLS.has(call.name);
+    const isRo = READ_ONLY_TOOLS.has(call.name), isSpawn = call.name === 'spawn_subagent';
     const prev = segments.at(-1);
-    if (isRo && prev?.parallel) prev.items.push(call);
-    else segments.push({ parallel: isRo, items: [call] });
+    if (isSpawn && prev?.spawn) prev.items.push(call);
+    else if (isRo && prev?.parallel) prev.items.push(call);
+    else segments.push({ parallel: isRo, spawn: isSpawn, items: [call] });
   }
 
   for (const seg of segments) {
     if (p.sig.aborted) throw p.sig.reason ?? new Error('AbortError');
+    if (seg.spawn && seg.items.length >= 2 && areSpawnCallsParallelSafe(seg.items)) {
+      for (const call of seg.items) p.emit('tool_start', { callId: call.id, toolName: call.name, arguments: call.arguments }, call.name);
+      const settled = await Promise.all(seg.items.map(async (call) => {
+        if (call.parseError) return { call, err: new Error(call.parseError) };
+        try { return { call, res: await execTool(toolCtxWithBrowser, stepBatchId ? { ...call, arguments: { ...(call.arguments ?? {}), batchId: stepBatchId } } : call) }; }
+        catch (err) { return { call, err }; }
+      }));
+      for (const item of settled) recordOutcome(item.call, item);
+      continue;
+    }
     if (seg.parallel && canParallelRead && seg.items.length >= 2) {
       for (const call of seg.items) p.emit('tool_start', { callId: call.id, toolName: call.name, arguments: call.arguments }, call.name);
       const settled = await Promise.all(seg.items.map(async (call) => {
@@ -153,16 +199,16 @@ export async function runTurnPostLoopWrapUp(p: { hitStepLimit: boolean; usedSuba
   return '';
 }
 /** Persists completed/warning/paused turn outcome, records usage ledger, updates DAG node, and emits `turn_completed`. */
-export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; emit: EmitFn }): void {
+export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeModel?: { provider: ProviderId; modelId: string }; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; emit: EmitFn }): void {
   if (p.usageAcc.resolvedModel && p.usageAcc.resolvedModel !== p.target.modelId) p.emit('status', { state: 'MODEL_ALIAS_RESOLVED', requestedModelId: p.target.modelId, resolvedModelId: p.usageAcc.resolvedModel, message: `Requested ${p.target.modelId} → served by ${p.usageAcc.resolvedModel}` });
   const completedAt = new Date().toISOString(), summary = computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, warningCode: p.warningCode, customCatalog: p.customCatalog }), finalStatus = p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'WARNING' : 'COMPLETED';
-  p.target.turnStore.updateTurnOutcome(p.turnId, { status: finalStatus, modelId: summary.resolvedModel, content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, completedAt });
+  p.target.turnStore.updateTurnOutcome(p.turnId, { status: finalStatus, provider: p.target.provider, modelId: summary.resolvedModel, content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, completedAt });
   if (summary.totalTokens > 0) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status: finalStatus, wasDeadEnd: Boolean(p.warningCode), latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry });
   if (p.target.ws?.provRepo && summary.costUsd >= 0) {
     const upstreamProvider = (p.usageAcc as TurnUsageAccumulator & { upstreamProvider?: string | null }).upstreamProvider ?? null;
     p.target.ws.provRepo.backfillTurnSpanMetadata(p.turnId, { totalCostUsd: summary.costUsd, resolvedModelId: summary.resolvedModel, upstreamProvider });
   }
-  if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'IDLE' : 'COMPLETED', { activeProvider: p.target.provider, activeModelId: p.target.modelId, ...(p.ckptId ? { checkpointTreeHash: p.ckptId } : {}) });
+  if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'IDLE' : 'COMPLETED', { activeProvider: p.nodeModel?.provider ?? p.target.provider, activeModelId: p.nodeModel?.modelId ?? p.target.modelId, ...(p.ckptId ? { checkpointTreeHash: p.ckptId } : {}) });
   if (p.mode === 'project' && p.target.ws && !p.target.isTemporary && finalStatus === 'COMPLETED') {
     const wsSettings = p.target.ws.getSettings?.();
     if ((wsSettings?.memoryBackend ?? 'builtin') === 'builtin' && (wsSettings?.agMemoryAutoHydrate ?? true)) {

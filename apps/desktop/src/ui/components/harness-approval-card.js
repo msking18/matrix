@@ -29,13 +29,14 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
   const isBlanketFolder = Boolean(folderPath || permissionScope);
   const isImpromptu = payload?.mode === 'impromptu';
   const isFileLease = payload?.conflictKind === 'file_lease';
+  const isColdResume = payload?.conflictKind === 'cold_resume';
 
   const card = mk('div', 'approval-card');
   const head = mk('div', 'approval-card-head');
   const left = mk('div', 'topbar-left');
-  const badge = mk('span', 'badge badge-gold mono', isFileLease ? 'FILE LEASE CONFLICT' : 'APPROVAL REQUIRED');
+  const badge = mk('span', 'badge badge-gold mono', isColdResume ? 'COLD RESUME' : isFileLease ? 'FILE LEASE CONFLICT' : 'APPROVAL REQUIRED');
   left.append(
-    mk('span', 'step-pill mono', CAP_LABELS[cap] || cap.toUpperCase()),
+    mk('span', 'step-pill mono', isColdResume ? 'CONTEXT' : (CAP_LABELS[cap] || cap.toUpperCase())),
     mk('strong', 'mono', toolName),
     badge,
   );
@@ -43,7 +44,7 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
 
   let folderIn = null;
   let folderRow = null;
-  if (isImpromptu) {
+  if (isImpromptu && !isColdResume && !isFileLease) {
     folderRow = mk('div', 'topbar-left', null);
     Object.assign(folderRow.style, { gap: '6px', flexWrap: 'wrap', margin: '4px 0' });
     const dirBadge = mk('span', 'badge mono', payload?.isDefaultTempDir ? 'Matrix Temp Folder' : 'Custom Folder');
@@ -59,9 +60,21 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
 
   const previewText = isFileLease
     ? `File is currently being edited by another active turn:\n${targetPreview || '(unknown file)'}`
-    : isBlanketFolder
-      ? `Grant blanket Read & Write access to folder:\n${folderPath || targetPreview || '(workspace folder)'}`
-      : (targetPreview || '(no target preview)');
+    : isColdResume
+      ? (targetPreview || 'Cold-resume context compaction.')
+      : isImpromptu
+      ? cap === 'terminalExec'
+        ? `Run command:\n${targetPreview || '(command)'}\nFolder: ${folderPath || '(default)'}`
+        : cap === 'subAgentSpawn'
+          ? `Spawn sub-agent:\n${targetPreview || 'sub-agent task'}\nFolder: ${folderPath || '(default)'}`
+          : cap === 'fileRead'
+            ? `Read file:\n${targetPreview || '(file)'}\nFolder: ${folderPath || '(default)'}`
+            : cap === 'fileWrite'
+              ? `Write file:\n${targetPreview || '(file)'}\nFolder: ${folderPath || '(default)'}`
+              : `Allow ${toolName}:\n${targetPreview || folderPath || '(default)'}`
+      : isBlanketFolder
+        ? `Allow ${CAP_LABELS[cap] || cap} in folder:\n${folderPath || targetPreview || '(workspace folder)'}`
+        : (targetPreview || '(no target preview)');
   const preview = mk('pre', 'md-pre approval-preview', previewText);
   const actions = mk('div', 'approval-actions');
 
@@ -78,7 +91,13 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     }
   };
 
-  if (isFileLease) {
+  if (isColdResume) {
+    const compactBtn = mk('button', 'btn btn-sm btn-primary', 'Compact Resume', { type: 'button' });
+    const fullBtn = mk('button', 'btn btn-sm', 'Send Full History', { type: 'button' });
+    compactBtn.addEventListener('click', () => { void settle(true, false, 'compact'); });
+    fullBtn.addEventListener('click', () => { void settle(true, false, 'full'); });
+    actions.append(compactBtn, fullBtn);
+  } else if (isFileLease) {
     const waitBtn = mk('button', 'btn btn-sm btn-primary', 'Wait for Turn', { type: 'button' });
     const proceedBtn = mk('button', 'btn btn-sm', 'Proceed Anyway', { type: 'button' });
     const forkBtn = mk('button', 'btn btn-sm', 'Fork to Worktree', { type: 'button' });
@@ -87,8 +106,8 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     forkBtn.addEventListener('click', () => { void settle(true, false, 'fork_worktree'); });
     actions.append(waitBtn, proceedBtn, forkBtn);
   } else {
-    const approveBtn = mk('button', 'btn btn-sm btn-primary', isBlanketFolder ? 'Allow Once' : 'Approve Once', { type: 'button' });
-    const alwaysBtn = mk('button', 'btn btn-sm', isBlanketFolder ? 'Allow for Entire Folder' : (isImpromptu ? 'Allow for this chat' : 'Always Allow'), { type: 'button' });
+    const approveBtn = mk('button', 'btn btn-sm btn-primary', (isImpromptu || isBlanketFolder) ? 'Allow Once' : 'Approve Once', { type: 'button' });
+    const alwaysBtn = mk('button', 'btn btn-sm', isImpromptu ? 'Allow for this chat' : (isBlanketFolder ? 'Allow for Entire Folder' : 'Always Allow'), { type: 'button' });
     const denyBtn = mk('button', 'btn btn-sm btn-danger', 'Deny', { type: 'button' });
     approveBtn.addEventListener('click', () => { void settle(true, false); });
     alwaysBtn.addEventListener('click', () => { void settle(true, true); });
@@ -102,15 +121,26 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     card.classList.toggle('is-approved', ok);
     card.classList.toggle('is-denied', !ok);
     badge.className = ok ? 'badge badge-openai mono' : 'badge badge-danger mono';
+    if (isColdResume) {
+      const useFull = action === 'full' || !ok;
+      badge.className = 'badge badge-openai mono';
+      badge.textContent = useFull ? 'FULL HISTORY' : 'COMPACT RESUME';
+      actions.replaceChildren(mk('span', 'muted mono', useFull ? 'Sending full conversation history.' : 'Using compacted cold-resume context ledger.', { style: 'font-size:11px' }));
+      return;
+    }
     if (isFileLease && action) {
       badge.textContent = action === 'wait' ? 'WAITING' : action === 'proceed' ? 'PROCEEDING' : action === 'fork_worktree' ? 'FORK WORKTREE' : 'DENIED';
       const msg = action === 'wait' ? 'Waiting for conflicting turn to finish.' : action === 'proceed' ? 'Proceeding with concurrent edit.' : action === 'fork_worktree' ? 'Paused — fork this chat to a Git worktree to isolate edits.' : 'Edit blocked.';
       actions.replaceChildren(mk('span', 'muted mono', msg, { style: 'font-size:11px' }));
       return;
     }
-    badge.textContent = ok ? (alwaysAllow ? (isBlanketFolder ? 'FOLDER ALLOWED' : (isImpromptu ? 'ALLOWED FOR THIS CHAT' : 'ALWAYS ALLOWED')) : 'APPROVED') : 'DENIED';
+    badge.textContent = ok ? (alwaysAllow ? (isImpromptu ? 'ALLOWED FOR THIS CHAT' : (isBlanketFolder ? 'FOLDER ALLOWED' : 'ALWAYS ALLOWED')) : 'ALLOWED ONCE') : 'DENIED';
     const suffix = ok && isImpromptu && workingDir ? ` (${workingDir})` : '';
-    const msg = ok && alwaysAllow && isBlanketFolder ? 'Blanket Read & Write access granted for folder.' : (ok ? 'Execution permitted.' : 'Execution blocked.');
+    const msg = !ok
+      ? 'Execution blocked.'
+      : alwaysAllow
+        ? (isImpromptu ? `Allowed for this chat (${CAP_LABELS[cap] || cap}).` : (isBlanketFolder ? 'Blanket Read & Write access granted for folder.' : 'Always allowed.'))
+        : 'Allowed once (this call only).';
     actions.replaceChildren(mk('span', 'muted mono', msg + suffix, { style: 'font-size:11px' }));
   };
 
