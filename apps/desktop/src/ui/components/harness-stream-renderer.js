@@ -1,10 +1,11 @@
 /** @fileoverview CSP-safe Markdown/diff renderer and live SSE + historical transcript trail controller. */
 import { h } from './dom.js';
-import { icon } from './icon.js';
 import { providerToken } from './provider.js';
 import { mxButton, mxEmptyState, mxProviderChip, mxStatus } from './mx-primitives.js';
 import { renderSafeMarkdown } from './markdown-renderer.js';
 import { createStepRow } from './harness-step-row.js';
+import { createStepGroupManager } from './harness-step-group.js';
+import { buildTurnSummaryBar, createTurnFileTracker, fmtTurnStats as fmtStats, mkCopyBtn as mkCopyBtnBase } from './harness-turn-summary-bar.js';
 import { applyStreamStatusEvent } from './harness-stream-status.helper.js';
 import { formatApiError } from './error-formatter.js';
 import { createStreamFrameScheduler, createThoughtPacer } from './stream-frame-scheduler.js';
@@ -16,29 +17,7 @@ import { createTurnTimeEl, updateTurnTimeEl } from './turn-timestamp.helper.js';
 import { buildPendingMessageCard, buildUserTurnCard, renderTranscriptIntoTrail } from './harness-stream-history.helper.js';
 
 export { renderSafeMarkdown };
-
-const fmtStats = (cost, tok, extra) => (extra?.inputTokens || extra?.outputTokens
-  ? `In ${Number(extra.inputTokens || 0).toLocaleString()} ($${Number(extra.inputCostUsd || 0).toFixed(4)}) · Out ${Number(extra.outputTokens || 0).toLocaleString()} ($${Number(extra.outputCostUsd || 0).toFixed(4)}) · ${Number(tok || 0).toLocaleString()} tok ($${Number(cost || 0).toFixed(4)})`
-  : `$${Number(cost || 0).toFixed(4)} · ${Number(tok || 0).toLocaleString()} tok`);
-
-function mkCopyBtn(getText, title = 'Copy message') {
-  const b = mxButton({
-    label: 'Copy',
-    iconName: 'copy',
-    variant: 'ghost',
-    size: 'sm',
-    title,
-    onClick: () => {
-      const txt = String(getText() || '').trim();
-      if (!txt) return;
-      void navigator.clipboard?.writeText(txt).then(() => {
-        b.replaceChildren(icon('done', { size: 16 }), 'Copied');
-        setTimeout(() => { if (b.isConnected) b.replaceChildren(icon('copy', { size: 16 }), 'Copy'); }, 1400);
-      });
-    },
-  });
-  return b;
-}
+const mkCopyBtn = (getText, title) => mkCopyBtnBase(getText, title, mxButton);
 
 const statusKey = (s) => (s === 'COMPLETED' ? 'done' : s === 'FAILED' || s === 'ABORTED' || s === 'PAUSED_GATE' || s === 'INTERRUPTED' ? 'failed' : 'streaming');
 
@@ -72,21 +51,24 @@ function createAssistantTurn(opts, trailOpts) {
   const thoughtAcc = h('details', { className: 'thought-acc', open: Boolean(opts.openThought) || undefined, hidden: true }, thoughtSum, thoughtBody);
   const toolStack = h('div', { className: 'step-stack', hidden: true });
   const mdHost = h('div', null, opts.status === 'STREAMING' ? h('span', { className: 'mx-small' }, 'Waiting for model response...') : null);
+  const summarySlot = h('div', { hidden: true });
   const errEl = h('div', { className: 'harness-error-box', hidden: true });
-  turn.append(meta, thoughtAcc, toolStack, mdHost, errEl);
+  turn.append(meta, thoughtAcc, toolStack, mdHost, summarySlot, errEl);
 
   let thoughtChars = 0, mdDirty = false, done = false, thoughtStartMs = 0, thoughtDoneLabel = '', userToggledThought = false, collapseTimer = 0;
   thoughtSum.addEventListener?.('click', () => { userToggledThought = true; if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = 0; } });
-  const pacer = createThoughtPacer(), stepsByCall = new Map(), subStepsById = new Map(), approvalsById = new Map(), allSteps = [], pendingFiles = new Map();
+  const pacer = createThoughtPacer(), stepsByCall = new Map(), subStepsById = new Map(), approvalsById = new Map(), allSteps = [], pendingFiles = new Map(), fileTouches = createTurnFileTracker();
+  const mdOpts = () => ({ onOpenFile: trailOpts.onOpenFile, fileTouches });
   let lastPendingFile = null;
 
+  const isVerboseThinking = () => (opts.thinkingVerbosity ?? trailOpts.getThinkingVerbosity?.() ?? 'concise') === 'verbose';
+  const stepGroups = createStepGroupManager(toolStack, { renderMarkdown: (txt) => renderSafeMarkdown(txt, mdOpts()), isVerbose: isVerboseThinking });
   const getStep = (callId, toolName, args, source) => {
     if (callId && stepsByCall.has(callId)) return stepsByCall.get(callId);
     const rev = [...allSteps].reverse().find((s) => !callId && s.running && s.toolName === (toolName || 'tool'));
     if (rev) return rev;
-    toolStack.hidden = false;
-    const step = createStepRow({ toolName, args, source, onOpenFile: trailOpts.onOpenFile });
-    toolStack.append(step.el);
+    const step = createStepRow({ toolName, args, source, onOpenFile: trailOpts.onOpenFile, onOpenTerminal: trailOpts.onOpenTerminal });
+    stepGroups.addStep(step.el, toolName);
     if (callId) stepsByCall.set(callId, step);
     allSteps.push(step);
     return step;
@@ -103,8 +85,12 @@ function createAssistantTurn(opts, trailOpts) {
     const chunk = pacer.takeNext(immediateThought);
     if (chunk) {
       if (!textBuf && thoughtChars === 0 && !done) mdHost.replaceChildren();
-      thoughtAcc.hidden = false;
-      if (!userToggledThought) thoughtAcc.open = true;
+      if (isVerboseThinking()) {
+        thoughtAcc.hidden = false;
+        if (!userToggledThought) thoughtAcc.open = true;
+      } else {
+        thoughtAcc.hidden = true;
+      }
       if (typeof thoughtTextNode.appendData === 'function') thoughtTextNode.appendData(chunk);
       else thoughtTextNode.textContent = `${thoughtTextNode.textContent || ''}${chunk}`;
       thoughtChars += chunk.length;
@@ -119,7 +105,7 @@ function createAssistantTurn(opts, trailOpts) {
         thoughtDoneLabel = secs ? `Thought ${secs}s · ${thoughtChars} chars` : `${thoughtChars} chars`;
         thoughtCount.textContent = thoughtDoneLabel;
       }
-      mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf) : h('span'));
+      mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span'));
       changed = true;
     }
     if (pacer.hasPending()) scheduler.schedule();
@@ -139,7 +125,7 @@ function createAssistantTurn(opts, trailOpts) {
     pacer.enqueue(chunk);
     if (immediate) flushPending(true); else scheduler.schedule();
   };
-  const setMarkdown = (txt) => { textBuf = String(txt || ''); mdDirty = false; mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf) : h('span')); };
+  const setMarkdown = (txt) => { textBuf = String(txt || ''); mdDirty = false; mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span')); };
 
   const finalize = (fin = {}) => {
     done = true;
@@ -155,7 +141,7 @@ function createAssistantTurn(opts, trailOpts) {
     const ts = fin.completedAt || opts.completedAt || opts.createdAt || (fin.isReplay ? '' : new Date().toISOString()); if (ts) updateTurnTimeEl(timeEl, ts);
     if (fin.reasoningText && thoughtChars === 0 && !pacer.hasPending()) appendThought(fin.reasoningText, true);
     if (!pacer.hasPending()) {
-      if (thoughtChars === 0) thoughtAcc.hidden = true;
+      if (thoughtChars === 0 || !isVerboseThinking()) thoughtAcc.hidden = true;
       else { thoughtCount.textContent = thoughtDoneLabel || `${thoughtChars} chars`; scheduleAutoCollapse(); }
     } else scheduler.schedule();
     if (fin.content && !textBuf) setMarkdown(fin.content);
@@ -179,7 +165,10 @@ function createAssistantTurn(opts, trailOpts) {
     }
     const aborted = st === 'FAILED' || st === 'ABORTED';
     for (const s of allSteps) s.stop(aborted);
+    stepGroups.finalizeAll(aborted);
     if (aborted) for (const s of subStepsById.values()) s.stop?.(true);
+    const bar = buildTurnSummaryBar({ editedFiles: fileTouches.getEditedFiles(), onOpenFile: trailOpts.onOpenFile });
+    if (bar) { summarySlot.replaceChildren(bar); summarySlot.hidden = false; }
   };
 
   const applyEvent = (evt, evtOpts) => {
@@ -198,11 +187,13 @@ function createAssistantTurn(opts, trailOpts) {
       }
     }
     else if (t === 'tool_start') {
+      if (!evtOpts?.isReplay && textBuf.trim()) { stepGroups.addNarration(textBuf); textBuf = ''; mdDirty = false; mdHost.replaceChildren(); }
       getStep(p.callId, tName, p.arguments, p.source);
       const argFp = extractFileArgPath(tName, p.arguments ?? p.args);
-      if (argFp) { const rec = { filePath: argFp, toolName: tName }; if (p.callId) pendingFiles.set(p.callId, rec); lastPendingFile = rec; }
+      if (argFp) { const rec = { filePath: argFp, toolName: tName, args: p.arguments ?? p.args }; if (p.callId) pendingFiles.set(p.callId, rec); lastPendingFile = rec; }
     } else if (t === 'tool_diff') {
       getStep(p.callId, tName || 'edit_file').appendDiff(p.filePath, p.diffText);
+      fileTouches.recordDiff(p.filePath, p.diffText);
       trailOpts.onStepEvent?.({ kind: 'file', filePath: p.filePath, diffText: p.diffText, toolName: tName });
     } else if (t === 'tool_result') {
       getStep(p.callId, tName).finish(p.ok !== false, p.output, p.editedFile);
@@ -210,9 +201,13 @@ function createAssistantTurn(opts, trailOpts) {
       if (p.callId) pendingFiles.delete(p.callId);
       if (pf === lastPendingFile) lastPendingFile = null;
       const fp = p.ok !== false ? (p.editedFile || pf?.filePath) : null;
-      if (fp) trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName });
+      if (fp) {
+        if ((tName || pf?.toolName) === 'read_file') fileTouches.recordRead(fp, pf?.args, p.output);
+        else if (p.editedFile) fileTouches.recordEdited(p.editedFile);
+        trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName });
+      }
     } else if (t === 'status') {
-      applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts);
+      applyStreamStatusEvent(p, { opts, trailOpts, toolStack, stepGroups, modelEl, approvalsById, subStepsById }, evtOpts);
     } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') {
       if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser_idle' });
       finalize({ status: p.status || (t === 'turn_aborted' ? 'ABORTED' : t === 'turn_error' ? 'FAILED' : 'COMPLETED'), content: p.content, reasoningText: p.reasoningText, costUsd: p.costUsd, totalTokens: p.totalTokens, inputTokens: p.inputTokens, outputTokens: p.outputTokens, inputCostUsd: p.inputCostUsd, outputCostUsd: p.outputCostUsd, resolvedModelId: p.resolvedModelId, checkpointId: p.checkpointId, completedAt: evt?.createdAt || p.completedAt, isReplay: Boolean(evtOpts?.isReplay), error: p.error, errorDetail: p.errorDetail });
@@ -287,9 +282,6 @@ export function createHarnessTrailController(trailEl, opts = {}) {
     scrollBottom(autoFollow);
     return { applyEvent(evt) { const f = block.applyEvent(evt); if (evt?.eventType !== 'thought_delta' && evt?.eventType !== 'assistant_delta') scrollBottom(false); return f; }, finalize(meta) { block.finalize(meta); scrollBottom(false); } };
   };
-  const syncSubAgentStatus = (subagentId, patch) => {
-    const row = subagentId ? allSubStepsById.get(subagentId) : null;
-    if (row && patch) row.update(patch);
-  };
+  const syncSubAgentStatus = (subagentId, patch) => { const row = subagentId ? allSubStepsById.get(subagentId) : null; if (row && patch) row.update(patch); };
   return { renderTranscript, appendUserTurn, appendSystemCard, appendPendingMessageCard, appendSubAgentAckCard, beginStreamingTurn, syncSubAgentStatus };
 }

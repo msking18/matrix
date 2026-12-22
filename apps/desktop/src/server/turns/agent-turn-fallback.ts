@@ -55,6 +55,9 @@ export interface MessageContextDeps {
   modelSwapNotice?: string;
 }
 
+/** Returns the static prompt directive for optional phase markers and proportionate summaries. */
+const PHASE_AND_SUMMARY_DIRECTIVE = 'Phase markers & summaries: Before a logical group of tool calls, you may emit `<phase>Short title</phase>` (e.g. `<phase>Inspecting auth flow</phase>`). Keep closing summaries proportionate: a 1-line confirmation for trivial tasks, or a concise bulleted summary highlighting key files for multi-step work.';
+
 /** Returns the system prompt directive controlling internal reasoning verbosity (`concise` vs `verbose`). */
 export function formatThinkingVerbosityDirective(verbosity?: 'concise' | 'verbose'): string {
   return verbosity === 'verbose'
@@ -144,8 +147,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ...(ctx.scratchDir ? [`Scratch directory for temporary scripts/artifacts: ${ctx.scratchDir} (use this for one-off temp work so the project tree stays clean).`] : []),
   ].join('\n');
   const impromptuToolList = includeBuiltinMemory
-    ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks, spawn_subagent, check_subagent, cancel_subagent'
-    : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks, spawn_subagent, check_subagent, cancel_subagent';
+    ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent'
+    : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent';
   const sys = [
     `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and prefer one command per run_shell call)' : ''}.`,
     input.mode === 'project'
@@ -156,6 +159,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
     ctx.toolsEnabled === false || !ctx.isStrictCoordinator ? '' : STRICT_COORDINATOR_SYSTEM_DIRECTIVE,
     ctx.toolsEnabled === false ? '' : formatThinkingVerbosityDirective(ctx.thinkingVerbosity),
+    ctx.toolsEnabled === false ? '' : PHASE_AND_SUMMARY_DIRECTIVE,
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
   let past: ChatMessage[];

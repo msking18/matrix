@@ -4,6 +4,7 @@
  */
 import type { NormalizedToolDefinition } from '../../../../../packages/shared-types/src/index.ts';
 import {
+  BACKGROUND_COMMAND_TOOLS,
   def,
   FS_TOOL_PROPS,
   IMPROMPTU_SPAWN_SUBAGENT_TOOL,
@@ -86,6 +87,7 @@ export const IMPROMPTU_TOOLS: NormalizedToolDefinition[] = [
   def('move_file', 'Move or rename a file in the approved Impromptu folder (requires user approval).', withTargetDir(FS_TOOL_PROPS.move_file), ['sourcePath', 'destinationPath']),
   def('delete_file', 'Delete a file in the approved Impromptu folder (requires user approval).', withTargetDir(FS_TOOL_PROPS.delete_file), ['filePath']),
   def('run_shell', 'Execute a command via the Tier-4 AST sandbox in the approved Impromptu folder (requires explicit user approval).', withTargetDir(FS_TOOL_PROPS.run_shell), ['command']),
+  ...BACKGROUND_COMMAND_TOOLS.map((t) => (t.name === 'start_background_command' ? { ...t, parametersSchema: { ...t.parametersSchema, properties: withTargetDir(t.parametersSchema.properties as Record<string, unknown>) } } : t)),
   ...COMMON_UTILITY_TOOLS('Search global .ag-memory-mcp memory.'),
   ...IMPROMPTU_TASK_TOOLS,
   IMPROMPTU_SPAWN_SUBAGENT_TOOL,

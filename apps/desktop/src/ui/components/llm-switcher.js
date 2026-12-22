@@ -34,7 +34,7 @@ function syncHarnessSelection(ctx, m) {
   if (!ht) return;
   const onErr = (e) => ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error');
   if (ht.mode === 'project' && ht.nodeId) void ctx?.invokeIpc?.('conversation:updateNode', { nodeId: ht.nodeId, provider: m.provider, modelId: m.modelId, apiKeyId: m.apiKeyId ?? null })?.catch(onErr);
-  else if (ht.mode === 'impromptu' && ht.conversationId) void ctx?.invokeIpc?.('impromptu:update', { conversationId: ht.conversationId, provider: m.provider, modelId: m.modelId })?.catch(onErr);
+  else if (ht.mode === 'impromptu' && ht.conversationId) void ctx?.invokeIpc?.('impromptu:update', { conversationId: ht.conversationId, provider: m.provider, modelId: m.modelId, apiKeyId: m.apiKeyId ?? null })?.catch(onErr);
   ctx.state.syncHarnessModel?.(m.provider, m.modelId, m.displayName, m.apiKeyId ?? null);
 }
 
@@ -163,7 +163,7 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
       const nextThink = hit?.supportsThinking === false
         ? 'off'
         : clampThinkingLevel(preferredThinkingLevel || ctx.state.thinkingLevel || hit?.defaultThinkingLevel || 'auto', getSupportedThinkingLevels(nextProv, nextId, true));
-      Object.assign(ctx.state, { activeProvider: nextProv, activeModelId: nextId, activeModel: displayName || hit?.displayName || nextId, activeApiKeyId: apiKeyId !== undefined ? (apiKeyId || null) : (hit?.apiKeyId || null), activeKeyLabel: hit?.keyLabel || '', thinkingLevel: nextThink });
+      Object.assign(ctx.state, { activeProvider: nextProv, activeModelId: nextId, activeModel: displayName || hit?.displayName || nextId, activeApiKeyId: apiKeyId || hit?.apiKeyId || null, activeKeyLabel: hit?.keyLabel || '', thinkingLevel: nextThink });
       saveLastModelSelection(ctx.state); syncLabel(); menu.paint();
     };
   }

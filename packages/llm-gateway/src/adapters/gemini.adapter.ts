@@ -91,7 +91,7 @@ export class GeminiAdapter implements LLMProviderAdapter {
         supportsTools: supportsChat,
         supportsThinking:
           !/(-tts\b|embedding|imagen|veo)/i.test(modelId) &&
-          (Boolean(raw.thinking) || /2\.5|gemini-[34]|thinking|deep-research/i.test(modelId)),
+          (Boolean(raw.thinking) || /2\.5|gemini-(?:[34]|helium)|thinking|deep-research/i.test(modelId)),
         supportsCaching: methods.includes('createCachedContent'),
         supportsVision: supportsChat,
         isLoadedInVram: false,

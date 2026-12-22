@@ -63,11 +63,11 @@ export function openCreateConversationModal(ctx, graph, onCreated, defaultTemp =
       ev.preventDefault();
       const title = nameIn.value.trim();
       if (!title) return;
-      const { provider, modelId } = modelPicker.getSelection();
+      const { provider, modelId, apiKeyId } = modelPicker.getSelection();
       void runAsync(ctx, submitBtn, async () => {
         const res = await ctx.invokeIpc('conversation:createNode', {
           title, phase: phaseSel.value, groupId: groupSel.value || null,
-          parentNodeId: parentSel.value || null, provider, modelId, isTemporary: tempCb.checked,
+          parentNodeId: parentSel.value || null, provider, modelId, apiKeyId: apiKeyId ?? null, isTemporary: tempCb.checked,
         });
         close(); ctx?.showToast?.(`Created ${tempCb.checked ? 'temporary ' : ''}conversation "${title}"`);
         if (onCreated) await onCreated(res?.node?.id, res?.handoffMarkdown);

@@ -111,11 +111,12 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
 
   payload.messages = messages;
   if (systemBlocks.length > 0) payload.system = systemBlocks;
-  const anthTools: Array<Record<string, unknown>> = request.tools?.length
-    ? request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parametersSchema }))
-    : [];
-  if (request.nativeWebSearch && !anthTools.some((t) => t.name === 'web_search')) {
-    anthTools.push({ type: 'web_search_20250305', name: 'web_search' });
+  const rawTools = request.nativeWebSearch
+    ? (request.tools ?? []).filter((t) => t.name !== 'web_search')
+    : (request.tools ?? []);
+  const anthTools: Array<Record<string, unknown>> = rawTools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parametersSchema }));
+  if (request.nativeWebSearch) {
+    anthTools.push({ type: 'web_search_20260318', name: 'web_search' });
   }
   if (anthTools.length > 0) payload.tools = anthTools;
   return payload;

@@ -43,6 +43,7 @@ function parseWorkers(raw: unknown): SpawnWorkerInput[] {
       ...(optIsolation(w.isolationMode) ? { isolationMode: optIsolation(w.isolationMode) } : {}),
       ...(typeof w.modelId === 'string' && w.modelId.trim() ? { modelId: w.modelId.trim() } : {}),
       ...(typeof w.provider === 'string' && w.provider.trim() ? { provider: w.provider.trim() as ProviderId } : {}),
+      ...(typeof w.apiKeyId === 'string' && w.apiKeyId.trim() ? { apiKeyId: w.apiKeyId.trim() } : {}),
       ...(typeof w.isLocalModel === 'boolean' ? { isLocalModel: w.isLocalModel } : {}),
     };
   });
@@ -106,7 +107,7 @@ export async function executeSwarmTool(ctx: ToolExecContext, call: NormalizedToo
       maxConcurrentWorkers: optNum(args.maxConcurrentWorkers),
       contractLockFiles: optStrArr(args.contractLockFiles),
       workers: parseWorkers(args.workers),
-      ...(ctx.workerDefaultModel ? { defaultProvider: ctx.workerDefaultModel.provider, defaultModelId: ctx.workerDefaultModel.modelId } : {}),
+      ...(ctx.workerDefaultModel ? { defaultProvider: ctx.workerDefaultModel.provider, defaultModelId: ctx.workerDefaultModel.modelId, ...(ctx.workerDefaultModel.apiKeyId !== undefined ? { defaultApiKeyId: ctx.workerDefaultModel.apiKeyId } : {}) } : {}),
     });
     return JSON.stringify({ ok: true, swarmId: swarm.session.id, status: swarm.session.status, session: swarm.session, workers: swarm.workers });
   }

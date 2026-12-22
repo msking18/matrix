@@ -80,12 +80,14 @@
           <button id="automations-rail-btn" type="button" class="mx-rail-btn" data-view="automations" title="Automations (Ctrl+6)" aria-label="Automations (Ctrl+6)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-automation" /></svg>
           </button>
-          <div class="mx-rail-gap"></div>
           <button type="button" class="mx-rail-btn" data-view="provenance" title="Provenance (Ctrl+2)" aria-label="Provenance (Ctrl+2)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-provenance" /></svg>
           </button>
           <button type="button" class="mx-rail-btn" data-view="finops" title="Usage (Ctrl+3)" aria-label="Usage (Ctrl+3)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-usage" /></svg>
+          </button>
+          <button id="sidebar-collapse-btn" type="button" class="mx-rail-btn" title="Toggle conversations panel (Ctrl+B)" aria-label="Toggle conversations panel" aria-expanded="true">
+            <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-panel-toggle" /></svg>
           </button>
           <span class="mx-spacer"></span>
           <button type="button" class="mx-rail-btn" data-view="vault" title="Tools (Ctrl+4)" aria-label="Tools (Ctrl+4)">
@@ -97,11 +99,8 @@
           <button id="settings-btn" type="button" class="mx-rail-btn" data-view="settings" title="Settings (Ctrl+,)" aria-label="Settings (Ctrl+,)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-settings" /></svg>
           </button>
-          <button id="dock-toggle-btn" type="button" class="mx-rail-btn" title="Toggle terminal &amp; security dock (Ctrl+`)" aria-label="Toggle bottom dock">
-            <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-dock-toggle" /></svg>
-          </button>
-          <button id="sidebar-collapse-btn" type="button" class="mx-rail-btn" title="Toggle conversations panel (Ctrl+B)" aria-label="Toggle conversations panel" aria-expanded="true">
-            <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-panel-toggle" /></svg>
+          <button id="dock-toggle-btn" type="button" class="mx-rail-btn" title="Open terminal &amp; processes (Ctrl+`)" aria-label="Open terminal &amp; processes">
+            <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-terminal" /></svg>
           </button>
         </nav>
 
@@ -134,15 +133,6 @@
               </div>
               <div id="sidebar-quick-chats"></div>
             </section>
-            <section id="sidebar-tasks-section">
-              <div class="mx-conv-sec-head">
-                <span>Background tasks</span>
-                <button id="clear-tasks-btn" type="button" class="mx-icon-btn" title="Clear finished tasks" aria-label="Clear finished tasks">
-                  <svg class="mx-icon" data-size="16" aria-hidden="true"><use href="/assets/icons.svg#mx-close" /></svg>
-                </button>
-              </div>
-              <div id="sidebar-tasks-list"></div>
-            </section>
           </div>
         </aside>
 
@@ -166,7 +156,6 @@
             </div>
           </header>
           <main id="main-view" class="mx-stage" tabindex="-1"></main>
-          <section id="bottom-dock" class="mx-dock" aria-label="Terminal and Security Log" hidden></section>
         </div>
 
         <aside id="shell-inspector" class="mx-inspector-slot" aria-label="Inspector" hidden></aside>

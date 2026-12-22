@@ -32,7 +32,7 @@ export async function handleHarnessSlashCommand({ command, args, mode, node, cur
       const title = args || `${node.data?.label || node.id} · Branch`;
       const res = await ctx.invokeIpc('conversation:createNode', {
         title, phase: node.data?.phase || 'EXECUTE', groupId: node.data?.groupId || null,
-        parentNodeId: node.id, provider: curProvider, modelId: curModelId,
+        parentNodeId: node.id, provider: curProvider, modelId: curModelId, apiKeyId: node.data?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null,
       });
       ctx?.showToast?.(`Branched "${title}"`);
       if (res?.node?.id) await ctx?.openNodeHarness?.(res.node.id);

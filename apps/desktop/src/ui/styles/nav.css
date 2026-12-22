@@ -60,7 +60,7 @@
 }
 .mx-rail-gap { height: var(--mx-s3); flex: none; }
 .mx-rail-btn {
-  width: 36px; height: 36px; display: grid; place-items: center; position: relative;
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center; position: relative;
   border: 0; border-radius: var(--mx-r-control); background: transparent; color: var(--mx-ink-2); cursor: pointer;
 }
 .mx-rail-btn:hover { background: var(--mx-sel); color: var(--mx-ink-1); }

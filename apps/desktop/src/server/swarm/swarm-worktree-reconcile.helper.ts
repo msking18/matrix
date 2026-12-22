@@ -41,13 +41,13 @@ export async function reconcileSwarmOnCompletion(params: {
 async function runAgentConflictPass(params: {
   session: SwarmSessionRecord; conflictFiles: string[]; instructions?: string;
   preserved: SwarmWorkerWorktree[]; deps: SwarmOrchestratorDeps;
-  defaultProvider?: ProviderId; defaultModelId?: string;
+  defaultProvider?: ProviderId; defaultModelId?: string; defaultApiKeyId?: string | null;
 }): Promise<void> {
   const { session, conflictFiles, instructions, preserved, deps } = params;
   if (!deps.resolveAdapter) return;
   const provider = params.defaultProvider ?? deps.defaultProvider ?? 'gemini';
   const modelId = params.defaultModelId ?? deps.defaultModelId ?? 'gemini-2.5-flash';
-  const resolved = await deps.resolveAdapter(provider);
+  const resolved = await deps.resolveAdapter(provider, params.defaultApiKeyId ?? deps.defaultApiKeyId ?? null);
   const adapter = resolved?.adapter;
   if (!adapter?.chatStream) return;
 
@@ -114,7 +114,7 @@ async function runAgentConflictPass(params: {
 export async function resolveSwarmConflict(params: {
   swarmId: string; input: ResolveConflictInput; deps: SwarmOrchestratorDeps;
   workerWorktrees: Map<string, SwarmWorkerWorktree>; preservedWorktrees: Map<string, SwarmWorkerWorktree[]>;
-  defaultProvider?: ProviderId; defaultModelId?: string;
+  defaultProvider?: ProviderId; defaultModelId?: string; defaultApiKeyId?: string | null;
 }): Promise<SwarmSnapshot> {
   const { swarmId, input, deps, workerWorktrees, preservedWorktrees } = params;
   const wsMeta = deps.workspaceId ? { workspaceId: deps.workspaceId } : {};
@@ -141,7 +141,7 @@ export async function resolveSwarmConflict(params: {
   const conflictFiles = (parsed.conflicts ?? []).map((c) => c.filePath);
   await runAgentConflictPass({
     session, conflictFiles, instructions: input.instructions, preserved, deps,
-    defaultProvider: params.defaultProvider, defaultModelId: params.defaultModelId,
+    defaultProvider: params.defaultProvider, defaultModelId: params.defaultModelId, defaultApiKeyId: params.defaultApiKeyId,
   });
 
   if (deps.worktreeCoordinator && preserved.length > 0) {

@@ -68,6 +68,7 @@ export function createWorkspaceSwarmServices(params: {
     workspaceId: params.workspaceId,
     defaultProvider: params.getGlobalSettings?.().orchestration?.subAgent?.provider,
     defaultModelId: params.getGlobalSettings?.().orchestration?.subAgent?.modelId,
+    defaultApiKeyId: params.getGlobalSettings?.().orchestration?.subAgent?.apiKeyId ?? null,
     getDefaultSwarmBudgetTokens: () => params.getGlobalSettings?.()?.orchestration?.defaultSwarmBudgetTokens ?? null,
     swarmRepo,
     tasksRepo: params.tasksRepo,
@@ -78,11 +79,12 @@ export function createWorkspaceSwarmServices(params: {
     fileLeaseGuard: params.fileLeaseGuard,
     stopScopedProcesses: (worktreePath) => { stopScopedProcessesForPath(params.backgroundTaskManager, worktreePath); },
     eventBus,
-    resolveAdapter: (provider) => resolveRunnerAdapter({
+    resolveAdapter: (provider, activeApiKeyId) => resolveRunnerAdapter({
       provider,
       keysRepo: params.keysRepo,
       enclave: params.enclave,
       localRuntimeUrls: params.getGlobalSettings?.()?.localRuntimeUrls,
+      activeApiKeyId: activeApiKeyId ?? (params.getGlobalSettings?.()?.orchestration?.subAgent?.provider === provider ? params.getGlobalSettings?.()?.orchestration?.subAgent?.apiKeyId : undefined),
     }),
     executeTool: (ctx, call) => executeAgentTool({
       ...ctx,

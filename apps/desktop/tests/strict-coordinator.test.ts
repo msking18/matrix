@@ -188,7 +188,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.match(resolveImpromptuTempRoot('C:\\Users\\foo\\.matrix\\global.db'), /temp[/\\]quick-chat$/);
   });
 
-  it('applyOpenRouterThinking passes xhigh for OpenRouter Anthropic 5+ / OpenAI GPT-6+ and clamps others to high', () => {
+  it('applyOpenRouterThinking forwards xhigh and max directly across OpenRouter models', () => {
     const p1: Record<string, unknown> = {};
     applyOpenRouterThinking(p1, { modelId: 'anthropic/claude-opus-5-5', thinkingLevel: 'xhigh' } as any);
     assert.deepEqual(p1.reasoning, { effort: 'xhigh' });
@@ -197,7 +197,10 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.deepEqual(p2.reasoning, { effort: 'xhigh' });
     const p3: Record<string, unknown> = {};
     applyOpenRouterThinking(p3, { modelId: 'deepseek/deepseek-v4.1-flash-1214', thinkingLevel: 'xhigh' } as any);
-    assert.deepEqual(p3.reasoning, { effort: 'high' });
+    assert.deepEqual(p3.reasoning, { effort: 'xhigh' });
+    const p4: Record<string, unknown> = {};
+    applyOpenRouterThinking(p4, { modelId: 'deepseek/deepseek-v4.1-flash-1214', thinkingLevel: 'max' } as any);
+    assert.deepEqual(p4.reasoning, { effort: 'max' });
   });
 
   it('createImpromptuToolAuthorizer coalesces concurrent in-flight approvals and SubAgentManager tracks Quick Chat runs', async () => {

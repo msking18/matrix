@@ -57,6 +57,19 @@
 .dag-node[data-highlighted="true"] { border-color: var(--mx-ok); }
 .dag-node[data-dead="true"] .dag-node-title { color: var(--mx-ink-3); }
 
+:root[data-theme="mochi"] .dag-node {
+  border: 1.5px solid color-mix(in srgb, var(--mx-spine, var(--mx-line-strong)) 58%, var(--mx-line));
+  border-left: 4px solid var(--mx-spine, var(--mx-ink-3));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--mx-spine, var(--mx-ink-3)) 16%, transparent), 0 1px 2px color-mix(in srgb, var(--mx-ink-1) 6%, transparent);
+}
+:root[data-theme="mochi"] .dag-node[data-selected="true"] {
+  border-color: var(--mx-spine, var(--mx-ink-1));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mx-spine, var(--mx-ink-1)) 28%, transparent), 0 4px 12px color-mix(in srgb, var(--mx-spine, var(--mx-ink-1)) 18%, transparent);
+}
+:root[data-theme="mochi"] .dag-node[data-highlighted="true"] {
+  border-color: var(--mx-ok);
+}
+
 .dag-node-head {
   display: flex;
   align-items: center;

@@ -12,6 +12,7 @@ import { createHarnessTrailNav } from '../components/harness-trail-nav.js';
 import { promptArchiveNode, promptDeleteImpromptu, promptDeleteNode } from '../components/confirm-modal.js';
 import { openPromoteProjectModal } from '../components/workspace-modals.js';
 import { openFileViewerModal } from '../components/file-viewer-modal.js';
+import { openTerminalPopupModal } from '../components/terminal-popup-modal.js';
 import { formatApiError } from '../components/error-formatter.js';
 import { createHarnessTaskBar } from '../components/harness-task-bar.js';
 import { handleHarnessSlashCommand, persistThreadPrefs, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
@@ -57,7 +58,7 @@ export async function mountNodeHarnessView(container, ctx) {
 
   let curProvider = (mode === 'project' ? node.data?.provider : conv.provider) || ctx?.state?.activeProvider || 'gemini';
   let curModelId = (mode === 'project' ? node.data?.modelId : conv.modelId) || ctx?.state?.activeModelId || 'gemini-2.5-pro';
-  let curApiKeyId = mode === 'project' ? (node.data?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null) : (ctx?.state?.activeApiKeyId ?? null);
+  let curApiKeyId = mode === 'project' ? (node.data?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null) : (conv?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null);
   const txTotals = sumTx(transcript);
   let curCost = mode === 'project' ? Math.max(Number(node.data?.costUsd || 0), txTotals.cost) : Number(conv.totalCostUsd ?? txTotals.cost);
   let curTokens = mode === 'project' ? Math.max(Number(node.data?.tokens || 0), txTotals.tokens) : Number(conv.totalTokens ?? txTotals.tokens);
@@ -161,7 +162,8 @@ export async function mountNodeHarnessView(container, ctx) {
     onPickFolder: async (defaultPath) => { const r = await ctx.invokeIpc('dialog:pickFolder', { title: 'Select Target Folder for Quick Chat', defaultPath: defaultPath || undefined }); return r?.cancelled ? null : (r?.path || null); },
     onImpromptuDirChanged: (dir) => { if (conv && dir) { conv.workingDir = dir; header.syncWorkingDir?.(dir); } },
     shouldAutoScroll: () => trailNav?.isNearBottom?.() ?? true, onTrailChange: () => trailNav?.sync?.(),
-    onOpenFile: (filePath, diffText) => openFileViewerModal(ctx, { filePath, diffText, conversationId: mode === 'impromptu' ? conv?.id : undefined }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
+    getThinkingVerbosity: () => ctx?.state?.settings?.thinkingVerbosity || 'concise',
+    onOpenFile: (filePath, diffText, range) => openFileViewerModal(ctx, { filePath, diffText, startLine: range?.startLine, endLine: range?.endLine, ranges: range?.ranges, conversationId: mode === 'impromptu' ? conv?.id : undefined }), onOpenTerminal: (inlineShell, inlineArgs) => openTerminalPopupModal(ctx, { inlineShell, inlineArgs }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
     onCancelSubAgent: (subagentId) => subAct('subagent:cancel', subagentId, 'Sub-agent cancelled'), onRevertSubAgent: (subagentId) => subAct('subagent:revert', subagentId, (r) => `Reverted ${r?.restoredFiles?.length ?? 0} file(s)`),
     onStepEvent: (ev) => {
       if (ev?.kind === 'file' && ev.filePath) drawer?.recordModifiedFile?.(ev.filePath, ev.diffText, ev.toolName, ev.action);

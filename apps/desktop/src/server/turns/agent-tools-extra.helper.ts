@@ -159,7 +159,7 @@ export async function executeExtraProjectTool(p: ExtraToolParams): Promise<{ out
     const command = String(p.args.command ?? '').trim();
     if (!command) throw new Error('start_background_command requires a non-empty command.');
     if (!mgr || typeof mgr.startBackgroundCommand !== 'function') throw new Error('start_background_command unavailable: backgroundTaskManager not configured.');
-    ensureShellCheckpoint(p.wsDir, p.checkpointId, p.checkpointedShell);
+    if (p.checkpointId) ensureShellCheckpoint(p.wsDir, p.checkpointId, p.checkpointedShell);
     const res = await mgr.startBackgroundCommand({ command, cwd: p.wsDir, nodeId: p.nodeId, bypassSandbox: p.approvedElevation, dlpFirewall: p.dlpFirewall, ...(p.sandboxMode ? { sandboxMode: p.sandboxMode } : {}), ...(p.sandboxContainerImage ? { containerImage: p.sandboxContainerImage } : {}) });
     return { output: JSON.stringify(res) };
   }

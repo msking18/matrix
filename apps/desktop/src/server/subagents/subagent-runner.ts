@@ -18,7 +18,7 @@ import { buildSubAgentContext, executeSubAgentToolCalls, finalizeSubAgentFailure
 import { ToolLoopDetector } from '../turns/guidance/loop-detector.ts';
 import { appendReminderToLastToolMessage, formatSystemReminder } from '../turns/step-reminders.helper.ts';
 
-type RoleCfg = { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel };
+type RoleCfg = { provider: ProviderId; modelId: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel };
 /** Orchestration & role model routing settings shape (compatible with MatrixSettings). */
 export interface OrchestrationSettingsView {
   defaultRoles?: Record<string, RoleCfg>;
@@ -27,29 +27,32 @@ export interface OrchestrationSettingsView {
 }
 
 /** Resolved model and thinking level for a delegated sub-agent. */
-export interface ResolvedSubAgentModel { provider: ProviderId; modelId: string; thinkingLevel?: ThinkingLevel; }
+export interface ResolvedSubAgentModel { provider: ProviderId; modelId: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel; }
 
 /** Parameters accepted by {@link runSubAgentDelegation}. */
 export interface SubAgentDelegationParams {
   subagentId?: string; fastPath?: boolean; task: string; role?: string; targetFiles?: string[]; thinkingLevel?: ThinkingLevel;
   priorMessages?: ChatMessage[]; consumeUserInputs?: () => string[]; onStep?: (step: SubAgentStepLog) => void; onCleanupNode?: (childNodeId: string) => void;
   workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; depth: number; isolation?: 'shared' | 'worktree';
-  parentTarget: { mode: 'project' | 'impromptu'; workspaceId?: string; projectId?: string; nodeId?: string; turnId?: string; checkpointId?: string; provider: ProviderId; modelId: string; isTemporary?: boolean };
+  parentTarget: { mode: 'project' | 'impromptu'; workspaceId?: string; projectId?: string; nodeId?: string; turnId?: string; checkpointId?: string; provider: ProviderId; modelId: string; apiKeyId?: string | null; isTemporary?: boolean };
   parentTurnId?: string; parentCheckpointId?: string;
   parentSandboxPolicy?: SandboxPolicy; childSandboxOverrides?: Partial<SandboxPolicy>;
   rt: { workspaceDir?: string; memoryWorkspaceDir?: string; dagRepo?: { createNode(n: ConversationNodeRecord): void; createEdge(e: { id: string; projectId: string; sourceNodeId: string; targetNodeId: string; edgeType: 'SEQUENTIAL'; createdAt: string }): void; updateNodeStatus(id: string, status: ConversationNodeStatus): void }; dagLifecycle?: { deleteNode(id: string, cascade?: boolean): unknown }; turnsRepo?: TurnsRepository; usageRepo?: { recordUsage(r: UsageLedgerRecord): void }; provRepo?: ToolExecContext['provRepo']; turnService?: ToolExecContext['turnService']; backgroundTaskManager?: ToolExecContext['backgroundTaskManager']; scanner?: ToolExecContext['scanner']; skillsManager?: ToolExecContext['skillsManager']; mcpRegistry?: ToolExecContext['mcpRegistry']; dlpFirewall?: ToolExecContext['dlpFirewall']; tasksRepo?: ToolExecContext['tasksRepo']; fileLeaseGuard?: ToolExecContext['fileLeaseGuard']; isSharedTree?: boolean; mailbox?: unknown; artifactStore?: unknown; worktreeCoordinator?: unknown } | null;
   settings?: OrchestrationSettingsView; projectOverrides?: OrchestrationSettingsView; signal: AbortSignal; checkpointId?: string;
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
-  resolveAdapter: (provider: ProviderId) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; isFreeTier?: boolean; fallbackReason?: string }>;
+  resolveAdapter: (provider: ProviderId, activeApiKeyId?: string | null) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; isFreeTier?: boolean; fallbackReason?: string }>;
   executeTool: (ctx: ToolExecContext, call: NormalizedToolCall) => Promise<{ output: string; diffText?: string; editedFile?: string }>;
 }
 
 /** Resolves sub-agent provider/model/thinkingLevel, giving explicit project `orchestration.subAgent` precedence over global `roleOverrides`. */
 export function resolveSubAgentModel(settings: OrchestrationSettingsView | undefined, requestedRole: string | undefined, fallback: ResolvedSubAgentModel, projectOverrides?: OrchestrationSettingsView): ResolvedSubAgentModel {
   const roleKey = requestedRole?.trim() || 'subagent', pOrch = projectOverrides?.orchestration, sOrch = settings?.orchestration;
-  const pick = (c?: { provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel }) => (c?.provider && c?.modelId ? c : undefined);
+  const pick = (c?: { provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel }) => (c?.provider && c?.modelId ? c : undefined);
   const candidate = pick(pOrch?.roleOverrides?.[roleKey]) ?? pick(pOrch?.subAgent) ?? pick(sOrch?.roleOverrides?.[roleKey]) ?? pick(sOrch?.subAgent) ?? pick(settings?.defaultRoles?.[roleKey]);
-  if (candidate) return { provider: candidate.provider!, modelId: candidate.modelId!, thinkingLevel: fallback.thinkingLevel ?? candidate.thinkingLevel ?? pOrch?.subAgent?.thinkingLevel ?? sOrch?.subAgent?.thinkingLevel };
+  if (candidate) {
+    const apiKeyId = candidate.apiKeyId ?? (candidate.provider === fallback.provider ? fallback.apiKeyId : undefined);
+    return { provider: candidate.provider!, modelId: candidate.modelId!, ...(apiKeyId !== undefined ? { apiKeyId } : {}), thinkingLevel: fallback.thinkingLevel ?? candidate.thinkingLevel ?? pOrch?.subAgent?.thinkingLevel ?? sOrch?.subAgent?.thinkingLevel };
+  }
   return { ...fallback, thinkingLevel: fallback.thinkingLevel ?? pOrch?.subAgent?.thinkingLevel ?? sOrch?.subAgent?.thinkingLevel };
 }
 
@@ -60,7 +63,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
   if (!task?.trim()) return { ok: false, error: 'Sub-agent task must be non-empty.' };
 
   const childRole = (role?.trim() || 'subagent') as AgentRole;
-  const resolved = resolveSubAgentModel(settings, childRole, { provider: parentTarget.provider, modelId: parentTarget.modelId, thinkingLevel }, params.projectOverrides);
+  const resolved = resolveSubAgentModel(settings, childRole, { provider: parentTarget.provider, modelId: parentTarget.modelId, apiKeyId: parentTarget.apiKeyId, thinkingLevel }, params.projectOverrides);
   const childThinking: ThinkingLevel = thinkingLevel ?? resolved.thinkingLevel ?? params.projectOverrides?.orchestration?.subAgent?.thinkingLevel ?? settings?.orchestration?.subAgent?.thinkingLevel ?? settings?.modelThinkingDefaults?.[`${resolved.provider}::${resolved.modelId}`] ?? 'auto';
   const subId = params.subagentId?.trim() || `sub-${randomUUID().slice(0, 12)}`, subCkptId = checkpointId || `ckpt-${subId}`;
   const scrub = (s: string) => rt?.dlpFirewall?.scrub(s).sanitizedText ?? s;
@@ -83,7 +86,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
   let activeProvider = resolved.provider, activeModelId = resolved.modelId;
 
   try {
-    const { adapter, apiKeyId, isFreeTier, fallbackReason } = await resolveAdapter(resolved.provider);
+    const { adapter, apiKeyId, isFreeTier, fallbackReason } = await resolveAdapter(resolved.provider, resolved.apiKeyId);
     resolvedApiKeyId = apiKeyId; resolvedIsFreeTier = Boolean(isFreeTier);
     if (!adapter?.chatStream || fallbackReason) {
       const error = fallbackReason ?? `No adapter for ${resolved.provider}`;
@@ -132,7 +135,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
       };
       try { await streamStep(); } catch (err) {
         if (retried404 || signal.aborted || !isModel404(err) || (activeProvider === parentTarget.provider && activeModelId === parentTarget.modelId)) throw err;
-        const fb = await resolveAdapter(parentTarget.provider);
+        const fb = await resolveAdapter(parentTarget.provider, parentTarget.apiKeyId);
         if (!fb.adapter?.chatStream || fb.fallbackReason) throw err;
         retried404 = true; activeAdapter = fb.adapter; activeKeyId = fb.apiKeyId; resolvedApiKeyId = fb.apiKeyId; resolvedIsFreeTier = Boolean(fb.isFreeTier);
         activeProvider = parentTarget.provider; activeModelId = parentTarget.modelId;

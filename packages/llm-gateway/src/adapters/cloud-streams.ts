@@ -100,7 +100,7 @@ export async function* streamAnthropicChat(opts: {
     remainingTokens: parseNumericHeader(headers, 'anthropic-ratelimit-tokens-remaining'),
     resetAt: headers.get('anthropic-ratelimit-tokens-reset') ?? undefined,
   };
-  let generationId: string | undefined, inputTokens = 0, outputTokens = 0, cachedReadTokens = 0, cachedWriteTokens = 0, stopReason = '';
+  let generationId: string | undefined, inputTokens = 0, outputTokens = 0, cachedReadTokens = 0, cachedWriteTokens = 0, stopReason = '', emittedText = false, needsTextBreak = false;
   const toolBuffers = new Map<number, { id: string; name: string; json: string; initial?: Record<string, unknown> }>();
   const toTool = (b: { id: string; name: string; json: string; initial?: Record<string, unknown> }, reason?: string): StreamChunk => {
     if (!b.json) return { type: 'tool_call', toolCall: { id: b.id, name: b.name, arguments: b.initial ?? {} } };
@@ -119,12 +119,22 @@ export async function* streamAnthropicChat(opts: {
     } else if (evType === 'content_block_start' && ev.content_block?.type === 'tool_use' && ev.content_block.name) {
       const init = ev.content_block.input;
       toolBuffers.set(idx, { id: ev.content_block.id ?? `anthropic_call_${idx}`, name: ev.content_block.name, json: '', initial: init && Object.keys(init).length > 0 ? init : undefined });
+    } else if (evType === 'content_block_start' && ev.content_block?.type === 'server_tool_use') {
+      if (emittedText) needsTextBreak = true;
+      timer.markTtft(); yield { type: 'thought', text: `\n[Native ${ev.content_block.name || 'web_search'}]\n` };
+    } else if (evType === 'content_block_start' && ev.content_block?.type === 'web_search_tool_result') {
+      if (emittedText) needsTextBreak = true;
     } else if (evType === 'content_block_start' && ev.content_block?.type === 'redacted_thinking' && ev.content_block.data) {
       timer.markTtft(); yield { type: 'thought', redactedData: ev.content_block.data };
     } else if (evType === 'content_block_delta' && ev.delta) {
       if (ev.delta.type === 'thinking_delta' && ev.delta.thinking) { timer.markTtft(); yield { type: 'thought', text: ev.delta.thinking }; }
       else if (ev.delta.type === 'signature_delta' && ev.delta.signature) { timer.markTtft(); yield { type: 'thought', signature: ev.delta.signature }; }
-      else if (ev.delta.type === 'text_delta' && ev.delta.text) { timer.markTtft(); yield { type: 'text', text: ev.delta.text }; }
+      else if (ev.delta.type === 'text_delta' && ev.delta.text) {
+        timer.markTtft();
+        const prefix = needsTextBreak && !ev.delta.text.startsWith('\n') ? '\n\n' : '';
+        needsTextBreak = false; emittedText = true;
+        yield { type: 'text', text: prefix + ev.delta.text };
+      }
       else if (ev.delta.type === 'input_json_delta' && typeof ev.delta.partial_json === 'string') { const b = toolBuffers.get(idx); if (b) b.json += ev.delta.partial_json; }
     } else if (evType === 'content_block_stop') {
       const b = toolBuffers.get(idx);

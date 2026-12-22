@@ -54,7 +54,7 @@ export class ProjectGraphService {
   /** Enriches a React Flow graph payload with phase, group metadata, saved coordinates, and temporary flags. */
   enrichFlowGraph(graph: ReactFlowGraphPayload): ReactFlowGraphPayload & { groups: ConversationGroupRecord[] } { return enrichFlowGraph(graph, this.state, this.seedDemo); }
   /** Creates a new conversation node, persists its phase/group/ephemeral overlay, and optionally links a parent node. */
-  createConversationNode(dagRepo: DagRepository, projectId: string, input: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; thinkingLevel?: import('../../../../packages/shared-types/src/index.ts').ThinkingLevel; orchestrateEnabled?: boolean; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean; nodeType?: ConversationNodeRecord['nodeType'] }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript'>): { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string } {
+  createConversationNode(dagRepo: DagRepository, projectId: string, input: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: import('../../../../packages/shared-types/src/index.ts').ThinkingLevel; orchestrateEnabled?: boolean; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean; nodeType?: ConversationNodeRecord['nodeType'] }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript'>): { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string } {
     const title = input?.title?.trim() ?? '';
     if (!title) throw new Error('Conversation node title must be non-empty');
     if (input.parentNodeId) {
@@ -65,7 +65,7 @@ export class ProjectGraphService {
     const node: ConversationNodeRecord = {
       id: `node-conv-${Date.now().toString(36)}-${(++this.seq).toString(36)}`, projectId, parentNodeId: input.parentNodeId ?? null,
       nodeType: input.nodeType ?? (input.parentNodeId ? 'AGENT_BRANCH' : 'ROOT'), title, role: input.role ?? 'coder', activeProvider: input.provider ?? 'gemini',
-      activeModelId: input.modelId?.trim() || 'gemini-2.5-pro', activeThinkingLevel: input.thinkingLevel ?? 'auto', orchestrateEnabled: Boolean(input.orchestrateEnabled), memoryNodeIds: [], status: 'IDLE', createdAt: new Date().toISOString(),
+      activeModelId: input.modelId?.trim() || 'gemini-2.5-pro', activeApiKeyId: input.apiKeyId ?? null, activeThinkingLevel: input.thinkingLevel ?? 'auto', orchestrateEnabled: Boolean(input.orchestrateEnabled), memoryNodeIds: [], status: 'IDLE', createdAt: new Date().toISOString(),
     };
     dagRepo.createNode(node);
     const overlay: ConversationNodeOverlay = { phase: input.phase ?? 'DESIGN', groupId: input.groupId ?? null, isTemporary: Boolean(input.isTemporary) };

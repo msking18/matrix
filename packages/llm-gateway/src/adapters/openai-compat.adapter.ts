@@ -29,17 +29,17 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
   deepseek: {
     baseUrl: 'https://api.deepseek.com/v1', upstreamName: 'DeepSeek API', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: true,
-    nonChatRe: /embed|audio|tts|whisper|image/i, thinkingRe: /reasoner|r1/i, visionRe: /vl/i,
+    nonChatRe: /embed|audio|tts|whisper|image/i, thinkingRe: /reasoner|r1/i, visionRe: /vl|v4(?:\.\d+)?-flash|deepseek-flash/i,
   },
   xai: {
     baseUrl: 'https://api.x.ai/v1', upstreamName: 'xAI Grok API', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: true,
-    nonChatRe: /image|imagine|video|audio|tts|whisper|embed/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
+    nonChatRe: /image|imagine|video|audio|voice|transcribe|tts|whisper|embed/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
   },
   mistral: {
     baseUrl: 'https://api.mistral.ai/v1', upstreamName: 'Mistral API', defaultCtx: 128000,
-    includeStreamOptions: false, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: false,
-    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe/i, thinkingRe: /magistral/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3/i,
+    includeStreamOptions: false, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: false,
+    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe/i, thinkingRe: /magistral|mistral-5|glm-5/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3|mistral-[45]|glm-5/i,
   },
   together: {
     baseUrl: 'https://api.together.xyz/v1', upstreamName: 'Together AI', defaultCtx: 128000,
@@ -50,7 +50,7 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
   cerebras: {
     baseUrl: 'https://api.cerebras.ai/v1', upstreamName: 'Cerebras Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|embed|image/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning/i, visionRe: /vision/i,
+    nonChatRe: /whisper|tts|audio|embed|image/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning|inkling/i, visionRe: /vision/i,
   },
 };
 
@@ -110,8 +110,9 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
         displayName: raw.display_name ?? raw.name ?? raw.id,
         contextWindow: raw.context_window ?? raw.context_length ?? raw.max_context_length ?? (
           this.provider === 'xai' && /grok-4-fast/i.test(raw.id) ? 2000000
-            : this.provider === 'xai' && /grok-4|grok-code-fast/i.test(raw.id) ? 256000
-              : this.preset.defaultCtx
+            : this.provider === 'xai' && /grok-4\.[5-9]/i.test(raw.id) ? 500000
+              : this.provider === 'xai' && /grok-4|grok-code-fast/i.test(raw.id) ? 256000
+                : this.preset.defaultCtx
         ),
         ...(typeof raw.max_completion_tokens === 'number' ? { maxOutputTokens: raw.max_completion_tokens } : {}),
         supportsTools: true, supportsThinking: this.preset.thinkingRe.test(raw.id),

@@ -1,5 +1,7 @@
 /** @fileoverview Tab renderers (Files, Sub-Agents, Tools & Handoff) for the right Node Harness Inspector. */
 import { buildCognitiveHandoffCard } from './harness-handoff-card.js';
+import { stripMarkdownPreview } from './markdown-inline.js';
+import { groupCompletedByTurn, isSubstantiveSubAgent, sortSubAgentRuns } from './inspector-agents-filter.helper.js';
 export { renderInspectorFilesTab } from './harness-inspector-files.js';
 
 const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
@@ -29,8 +31,8 @@ const runBtn = async (ctx, btn, fn) => {
   finally { if (btn?.isConnected) btn.disabled = false; }
 };
 
-/** Renders the Sub-Agents tab from subagent:list and live SUBAGENT_PROGRESS updates (including terminal states). */
-export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, onRefresh, onSubAgentMutated, onSyncSubAgents }) {
+/** Renders the Sub-Agents tab sorted RUNNING-first & newest-first with substantive filtering and per-turn grouping. */
+export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, showAll = false, onToggleShowAll, onRefresh, onSubAgentMutated, onSyncSubAgents }) {
   host.replaceChildren(mk('div', 'muted mono', 'Loading sub-agents...', null, { fontSize: '11px' }));
   void (async () => {
     let list = [];
@@ -62,25 +64,58 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
       }
     }
 
-    const items = [...byId.values()];
-    onSyncSubAgents?.(items);
-    if (!items.length) { host.replaceChildren(mk('div', 'muted mono', 'No active or recent sub-agents.', null, { fontSize: '11px' })); return; }
+    const sortedAll = sortSubAgentRuns([...byId.values()]);
+    onSyncSubAgents?.(sortedAll);
+    if (!sortedAll.length) { host.replaceChildren(mk('div', 'muted mono', 'No active or recent sub-agents.', null, { fontSize: '11px' })); return; }
+
+    const substantive = sortedAll.filter(isSubstantiveSubAgent);
+    const routineCount = sortedAll.length - substantive.length;
+    const visible = showAll ? sortedAll : substantive;
+    const running = visible.filter((x) => x.status === 'RUNNING');
+    const done = visible.filter((x) => x.status !== 'RUNNING');
 
     const frag = document.createDocumentFragment();
-    for (const item of items) {
+    const filterBar = mk('div', 'inspector-filter-bar');
+    filterBar.append(mk('span', 'mx-meta-line', `${running.length} running · ${sortedAll.length} total`));
+    if (routineCount > 0) {
+      const fBtn = mk('button', 'btn btn-xs btn-ghost', showAll ? 'Active & Key' : `Show routine (${routineCount})`, { type: 'button' });
+      fBtn.addEventListener('click', () => onToggleShowAll?.(!showAll));
+      filterBar.append(fBtn);
+    }
+    if (done.length > 0) {
+      const clrBtn = mk('button', 'btn btn-xs btn-ghost', 'Clear done', { type: 'button' });
+      clrBtn.addEventListener('click', () => void runBtn(ctx, clrBtn, async () => {
+        const api = typeof window !== 'undefined' ? window.matrixApi : null;
+        for (const d of done) {
+          if (!d.subagentId) continue;
+          if (typeof api?.subagentDismiss === 'function') await api.subagentDismiss(d.subagentId);
+          else await ctx.invokeIpc('subagent:dismiss', { subagentId: d.subagentId });
+          const idx = Array.isArray(liveSubAgents) ? liveSubAgents.findIndex((x) => (x.subagentId || x.childNodeId || x.runId) === d.subagentId) : -1;
+          if (idx >= 0) liveSubAgents.splice(idx, 1);
+        }
+        onRefresh?.();
+      }));
+      filterBar.append(clrBtn);
+    }
+    frag.append(filterBar);
+
+    const buildCard = (item) => {
       const card = mk('div', 'inspector-sub-card');
       const top = mk('div', null, null, null, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' });
       const st = item.reverted ? 'REVERTED' : item.status;
       const stCls = st === 'COMPLETED' ? 'badge badge-openai' : (st === 'FAILED' || st === 'ABORTED') ? 'badge badge-danger' : st === 'REVERTED' ? 'badge' : 'badge badge-gold';
       top.append(mk('span', 'badge badge-gemini', item.role || 'subagent'), mk('span', stCls, st));
       card.append(top, mk('div', 'mono muted', `${item.provider || '-'} / ${item.modelId || '-'}`, null, { fontSize: '10.5px' }));
-      if (item.info) card.append(mk('div', null, item.info, null, { fontSize: '11px', color: (st === 'FAILED' || st === 'ABORTED') ? 'var(--mx-danger)' : 'var(--mx-ink-2)', wordBreak: 'break-word' }));
+      if (item.info) {
+        const isErr = st === 'FAILED' || st === 'ABORTED';
+        card.append(mk('div', isErr ? 'inspector-sub-info is-err' : 'inspector-sub-info', stripMarkdownPreview(item.info, 260)));
+      }
       const edCount = Array.isArray(item.editedFiles) ? item.editedFiles.length : 0;
       if (edCount > 0) card.append(mk('div', 'mono muted', `${edCount} edited file(s)`, null, { fontSize: '10.5px' }));
       if (item.subagentId) {
         const acts = mk('div', 'inspector-sub-actions');
         const addBtn = (lbl, cls, fn) => { const b = mk('button', `btn btn-xs ${cls}`.trim(), lbl, { type: 'button' }); b.addEventListener('click', () => fn(b)); acts.append(b); };
-        addBtn('Open ⤢', 'btn-ghost', () => void ctx?.openNodeHarness?.(item.subagentId));
+        addBtn('Open', 'btn-ghost', () => void ctx?.openNodeHarness?.(item.subagentId));
         const patchLive = (patch) => {
           if (Array.isArray(liveSubAgents)) {
             const li = liveSubAgents.findIndex((s) => (s.subagentId || s.childNodeId || s.runId) === item.subagentId);
@@ -92,7 +127,7 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
           addBtn('Cancel', 'btn-danger', (b) => void runBtn(ctx, b, async () => { await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: false }); patchLive({ status: 'ABORTED', message: 'Cancelled by user' }); ctx?.showToast?.('Sub-agent cancelled'); onRefresh?.(); }));
           addBtn('Cancel & Revert', 'btn-danger', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:cancel', { subagentId: item.subagentId, revert: true }); patchLive({ status: 'ABORTED', reverted: true, message: 'Cancelled & reverted' }); ctx?.showToast?.(`Cancelled & reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
         } else {
-          if (st === 'COMPLETED' && edCount > 0 && !item.reverted) addBtn('Revert ↩', '', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:revert', { subagentId: item.subagentId }); patchLive({ reverted: true }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
+          if (st === 'COMPLETED' && edCount > 0 && !item.reverted) addBtn('Revert', '', (b) => void runBtn(ctx, b, async () => { const r = await ctx.invokeIpc('subagent:revert', { subagentId: item.subagentId }); patchLive({ reverted: true }); ctx?.showToast?.(`Reverted ${r?.restoredFiles?.length ?? 0} file(s)`); onRefresh?.(); }));
           addBtn('Dismiss', 'btn-ghost', (b) => void runBtn(ctx, b, async () => {
             const api = typeof window !== 'undefined' ? window.matrixApi : null;
             if (typeof api?.subagentDismiss === 'function') await api.subagentDismiss(item.subagentId); else await ctx.invokeIpc('subagent:dismiss', { subagentId: item.subagentId });
@@ -103,8 +138,23 @@ export function renderInspectorSubAgentsTab(host, { node, ctx, liveSubAgents, on
         }
         card.append(acts);
       }
-      frag.append(card);
+      return card;
+    };
+
+    for (const item of running) frag.append(buildCard(item));
+    const groups = groupCompletedByTurn(done);
+    for (const g of groups) {
+      if (g.items.length === 1 && groups.length <= 2) frag.append(buildCard(g.items[0]));
+      else {
+        const det = mk('details', 'inspector-acc');
+        det.append(mk('summary', null, `${g.label} (${g.items.length})`));
+        const inner = mk('div', 'inspector-group-body');
+        for (const item of g.items) inner.append(buildCard(item));
+        det.append(inner);
+        frag.append(det);
+      }
     }
+    if (!visible.length) frag.append(mk('div', 'muted mono inspector-empty', 'No active or substantive sub-agents. Routine calls remain inline in chat.'));
     host.replaceChildren(frag);
   })();
 }
@@ -167,5 +217,15 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
     fa.body.append(winBtn);
   }
 
-  host.replaceChildren(hoWrap, sb.det, fa.det);
+  const sec = mkAcc('Security Posture & Approvals');
+  const s = ctx?.state?.settings || {};
+  const sandboxLabel = s.sandboxMode === 'TIER2_CONTAINER' ? 'Container sandbox' : 'Kernel sandbox';
+  const chips = mk('div', 'inspector-posture-chips');
+  for (const lbl of ['Loopback 127.0.0.1', 'Strict CSP', sandboxLabel, 'DLP firewall active']) chips.append(mk('span', 'badge', lbl));
+  sec.body.append(chips);
+  const approvals = Array.isArray(ctx?.state?.pendingApprovals) ? ctx.state.pendingApprovals : [];
+  if (!approvals.length) sec.body.append(mk('div', 'muted mono', 'No pending security approvals.'));
+  else for (const ap of approvals.slice(0, 10)) sec.body.append(mk('div', 'mono muted', `${ap.toolName || ap.capability || 'Approval'}: ${ap.targetPreview || ap.nodeId || ''}`));
+
+  host.replaceChildren(hoWrap, sec.det, sb.det, fa.det);
 }

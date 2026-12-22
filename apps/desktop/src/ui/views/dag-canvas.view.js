@@ -36,7 +36,7 @@ export async function mountDagCanvasView(container, ctx) {
   const svg = mkSvg('svg', { width: 760, height: 520 }); Object.assign(svg.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
   const emptyEl = mk('div', 'empty-state muted', null, { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', display: 'none', flexDirection: 'column', alignItems: 'center', gap: '10px', pointerEvents: 'auto', zIndex: '10' });
   emptyEl.append(mk('span', null, 'No conversation nodes match the active filters.'), mkBtn('btn btn-sm btn-primary', '+ New Design Node', async () => {
-    try { const res = await ctx.invokeIpc('conversation:createNode', { title: 'Design Root', phase: 'DESIGN', parentNodeId: null, provider: ctx?.state?.activeProvider || 'gemini', modelId: ctx?.state?.activeModelId }); if (res?.node?.id) { uiState.selectedId = res.node.id; uiState.selectedIds = new Set([res.node.id]); await ctx?.refreshWorkspaceHealth?.(); await refresh(); await ctx?.openNodeHarness?.(res.node.id); } } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
+    try { const res = await ctx.invokeIpc('conversation:createNode', { title: 'Design Root', phase: 'DESIGN', parentNodeId: null, provider: ctx?.state?.activeProvider || 'gemini', modelId: ctx?.state?.activeModelId, apiKeyId: ctx?.state?.activeApiKeyId ?? null }); if (res?.node?.id) { uiState.selectedId = res.node.id; uiState.selectedIds = new Set([res.node.id]); await ctx?.refreshWorkspaceHealth?.(); await refresh(); await ctx?.openNodeHarness?.(res.node.id); } } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   }, 'Create new design root node'));
 
   const minimap = mk('div', 'dag-minimap'), mmHead = mk('div', 'mono muted', null, { display: 'flex', justifyContent: 'space-between', fontSize: '8.5px', marginBottom: '4px' });
@@ -69,7 +69,7 @@ export async function mountDagCanvasView(container, ctx) {
       }
       const nextPhase = parentNode.data?.phase === 'DESIGN' ? 'PLAN' : 'EXECUTE';
       const title = `${parentNode.data?.label || parentNode.id} · Branch ${(lastGraph.nodes || []).length}`;
-      const res = await ctx.invokeIpc('conversation:createNode', { title, phase: nextPhase, groupId: parentNode.data?.groupId || null, parentNodeId: parentNode.id, provider: parentNode.data?.provider || ctx?.state?.activeProvider || 'gemini', modelId: parentNode.data?.modelId || ctx?.state?.activeModelId, isTemporary: Boolean(parentNode.data?.isTemporary) });
+      const res = await ctx.invokeIpc('conversation:createNode', { title, phase: nextPhase, groupId: parentNode.data?.groupId || null, parentNodeId: parentNode.id, provider: parentNode.data?.provider || ctx?.state?.activeProvider || 'gemini', modelId: parentNode.data?.modelId || ctx?.state?.activeModelId, apiKeyId: parentNode.data?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null, isTemporary: Boolean(parentNode.data?.isTemporary) });
       await ctx.invokeIpc('conversation:saveLayout', { positions: { [res.node.id]: computeChildSpawnPos(parentNode, lastGraph.nodes || []) } });
       uiState.selectedId = res.node.id; uiState.selectedIds = new Set([res.node.id]); ctx?.showToast?.(`Created "${title}"`);
       await ctx?.openNodeHarness?.(res.node.id);

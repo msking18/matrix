@@ -26,7 +26,8 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
   const targetPreview = String(payload?.targetPreview || '');
   const folderPath = payload?.folderPath ? String(payload.folderPath) : '';
   const permissionScope = payload?.permissionScope ? String(payload.permissionScope) : '';
-  const isBlanketFolder = Boolean(folderPath || permissionScope);
+  const isShellScope = permissionScope === 'shell';
+  const isBlanketFolder = !isShellScope && Boolean(folderPath || permissionScope);
   const isImpromptu = payload?.mode === 'impromptu';
   const isFileLease = payload?.conflictKind === 'file_lease';
   const isColdResume = payload?.conflictKind === 'cold_resume';
@@ -72,6 +73,8 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
             : cap === 'fileWrite'
               ? `Write file:\n${targetPreview || '(file)'}\nFolder: ${folderPath || '(default)'}`
               : `Allow ${toolName}:\n${targetPreview || folderPath || '(default)'}`
+      : isShellScope
+        ? `Run shell command:\n${targetPreview || '(command)'}\nWorkspace: ${folderPath || '(workspace folder)'}`
       : isBlanketFolder
         ? `Allow ${CAP_LABELS[cap] || cap} in folder:\n${folderPath || targetPreview || '(workspace folder)'}`
         : (targetPreview || '(no target preview)');
@@ -106,8 +109,8 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     forkBtn.addEventListener('click', () => { void settle(true, false, 'fork_worktree'); });
     actions.append(waitBtn, proceedBtn, forkBtn);
   } else {
-    const approveBtn = mk('button', 'btn btn-sm btn-primary', (isImpromptu || isBlanketFolder) ? 'Allow Once' : 'Approve Once', { type: 'button' });
-    const alwaysBtn = mk('button', 'btn btn-sm', isImpromptu ? 'Allow for this chat' : (isBlanketFolder ? 'Allow for Entire Folder' : 'Always Allow'), { type: 'button' });
+    const approveBtn = mk('button', 'btn btn-sm btn-primary', (isImpromptu || isBlanketFolder || isShellScope) ? 'Allow Once' : 'Approve Once', { type: 'button' });
+    const alwaysBtn = mk('button', 'btn btn-sm', isImpromptu ? 'Allow for this chat' : (isShellScope ? 'Allow Shell in Workspace' : (isBlanketFolder ? 'Allow Read & Write for Folder' : 'Always Allow')), { type: 'button' });
     const denyBtn = mk('button', 'btn btn-sm btn-danger', 'Deny', { type: 'button' });
     approveBtn.addEventListener('click', () => { void settle(true, false); });
     alwaysBtn.addEventListener('click', () => { void settle(true, true); });
@@ -134,12 +137,20 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
       actions.replaceChildren(mk('span', 'muted mono', msg, { style: 'font-size:11px' }));
       return;
     }
-    badge.textContent = ok ? (alwaysAllow ? (isImpromptu ? 'ALLOWED FOR THIS CHAT' : (isBlanketFolder ? 'FOLDER ALLOWED' : 'ALWAYS ALLOWED')) : 'ALLOWED ONCE') : 'DENIED';
+    badge.textContent = ok
+      ? (alwaysAllow
+        ? (isImpromptu ? 'ALLOWED FOR THIS CHAT' : (isShellScope ? 'SHELL ALLOWED' : (isBlanketFolder ? 'FOLDER ALLOWED' : 'ALWAYS ALLOWED')))
+        : 'ALLOWED ONCE')
+      : 'DENIED';
     const suffix = ok && isImpromptu && workingDir ? ` (${workingDir})` : '';
     const msg = !ok
       ? 'Execution blocked.'
       : alwaysAllow
-        ? (isImpromptu ? `Allowed for this chat (${CAP_LABELS[cap] || cap}).` : (isBlanketFolder ? 'Blanket Read & Write access granted for folder.' : 'Always allowed.'))
+        ? (isImpromptu
+          ? `Allowed for this chat (${CAP_LABELS[cap] || cap}).`
+          : (isShellScope
+            ? 'Shell command execution allowed for this workspace.'
+            : (isBlanketFolder ? 'Read & Write access granted for this folder.' : 'Always allowed.')))
         : 'Allowed once (this call only).';
     actions.replaceChildren(mk('span', 'muted mono', msg + suffix, { style: 'font-size:11px' }));
   };

@@ -23,6 +23,7 @@ export async function dispatchWorkerHelper(params: {
   workerLoops?: Map<string, Promise<void>>;
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  defaultApiKeyId?: string | null;
   checkSwarmBudget: (swarmId: string) => void;
   handleWorkerTerminal: (swarmId: string) => Promise<void>;
 }): Promise<void> {
@@ -85,6 +86,7 @@ export async function dispatchWorkerHelper(params: {
     taskPrompt: spawnInput?.taskPrompt,
     modelId: spawnInput?.modelId ?? params.defaultModelId ?? deps.defaultModelId ?? 'gemini-2.5-flash',
     provider: spawnInput?.provider ?? params.defaultProvider ?? deps.defaultProvider ?? 'gemini',
+    apiKeyId: spawnInput?.apiKeyId ?? params.defaultApiKeyId ?? deps.defaultApiKeyId ?? null,
     workspaceDir: deps.workspaceDir,
     worktreePath,
     workspaceId: deps.workspaceId,

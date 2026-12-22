@@ -25,9 +25,14 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** Tracks running and historical background shell commands and sub-agent tasks. */
 export class BackgroundTaskManager {
   private storeFilePath = '';
+  private globalStorePath = '';
   private readonly tasks = new Map<string, BackgroundTaskRecord>();
+  private readonly globalTasks = new Map<string, BackgroundTaskRecord>();
   private readonly children = new Map<string, { proc: ChildProcess; markKilled: (sync?: boolean) => void }>();
   private readonly listeners = new Set<(tasks: BackgroundTaskRecord[]) => void>();
+  private isGlobalTask(rec: Pick<BackgroundTaskRecord, 'nodeId'>): boolean { return Boolean(rec.nodeId?.startsWith('imp-')) || (!this.storeFilePath && Boolean(this.globalStorePath)); }
+  private allRecords(): BackgroundTaskRecord[] { const m = new Map(this.tasks); for (const [id, r] of this.globalTasks) if (!m.has(id)) m.set(id, r); return [...m.values()]; }
+  private getRecord(taskId: string): BackgroundTaskRecord | undefined { return this.tasks.get(taskId) ?? this.globalTasks.get(taskId); }
 
   /** Subscribes to background task list changes. */
   onChange(listener: (tasks: BackgroundTaskRecord[]) => void): () => void {
@@ -51,16 +56,30 @@ export class BackgroundTaskManager {
     if (loaded.length > 0) this.persist();
   }
 
-  private persist(): void { persistTaskRecords(this.storeFilePath, this.tasks.values()); }
+  /** Sets the global JSON persistence path for Quick Chat (`imp-*`) tasks and loads prior history. */
+  setGlobalStorePath(filePath: string): void {
+    this.globalStorePath = filePath?.trim() ? resolve(filePath) : '';
+    this.globalTasks.clear();
+    if (!this.globalStorePath) return;
+    const loaded = loadPersistedTasks(this.globalStorePath, new Set(this.children.keys()));
+    for (const rec of loaded) this.globalTasks.set(rec.id, rec);
+    if (loaded.length > 0) persistTaskRecords(this.globalStorePath, this.globalTasks.values());
+  }
 
-  private createShellRecord(taskId: string, opts: { command: string; cwd: string; nodeId?: string }): BackgroundTaskRecord {
+  private persist(): void {
+    if (this.storeFilePath) persistTaskRecords(this.storeFilePath, [...this.tasks.values()].filter((t) => !t.nodeId?.startsWith('imp-')));
+    if (this.globalStorePath) persistTaskRecords(this.globalStorePath, this.globalTasks.values());
+  }
+
+  private createShellRecord(taskId: string, opts: { command: string; cwd: string; nodeId?: string; isBackground?: boolean }): BackgroundTaskRecord {
     const rec: BackgroundTaskRecord = {
       id: taskId, kind: 'shell', command: opts.command, title: opts.command.trim().slice(0, 80) || 'shell',
       cwd: resolve(opts.cwd), status: 'running', startedAt: new Date().toISOString(), stdoutTail: '', stderrTail: '',
       ...(opts.nodeId ? { nodeId: opts.nodeId } : {}),
+      ...(opts.isBackground ? { isBackground: true } : {}),
     };
-    this.tasks.set(taskId, rec);
-    this.emitChange();
+    if (this.isGlobalTask(rec)) this.globalTasks.set(taskId, rec); else this.tasks.set(taskId, rec);
+    this.persist(); this.emitChange();
     return rec;
   }
 
@@ -174,7 +193,7 @@ export class BackgroundTaskManager {
       return { ok: false, blockedReason: tierGate.blockedReason, verdict: tierGate.verdict, actualTier: spec.actualTier, enforcementGaps: spec.enforcementGaps };
     }
     const taskId = `task-${randomUUID().slice(0, 12)}`;
-    const rec = this.createShellRecord(taskId, opts);
+    const rec = this.createShellRecord(taskId, { ...opts, isBackground: true });
     let killed = false, settled = false;
     const proc = spawn(spec.file, spec.args, { cwd: rec.cwd, shell: spec.shell, env: buildSanitizedTaskEnv(opts.env), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     proc.unref?.();
@@ -207,11 +226,11 @@ export class BackgroundTaskManager {
 
   /** Returns task metadata and bounded trailing `stdout`/`stderr` output for `taskId`. */
   getTaskOutput(taskId: string, tailChars = 4000): BackgroundTaskOutputResult | null {
-    const rec = this.tasks.get(taskId);
+    const rec = this.getRecord(taskId);
     if (!rec) return null;
     return {
-      id: rec.id, status: rec.status, command: rec.command, cwd: rec.cwd, exitCode: rec.exitCode ?? null,
-      startedAt: rec.startedAt, ...(rec.endedAt ? { completedAt: rec.endedAt } : {}),
+      id: rec.id, status: rec.status, command: rec.command, cwd: rec.cwd, pid: rec.pid ?? null, exitCode: rec.exitCode ?? null,
+      startedAt: rec.startedAt, ...(rec.endedAt ? { endedAt: rec.endedAt, completedAt: rec.endedAt } : {}),
       stdout: sliceTail(rec.stdoutTail ?? '', tailChars), stderr: sliceTail(rec.stderrTail ?? '', tailChars),
     };
   }
@@ -219,19 +238,20 @@ export class BackgroundTaskManager {
   /** Records an externally managed (e.g. sub-agent) task entry in history. */
   recordCompletedTask(entry: Omit<BackgroundTaskRecord, 'id'> & { id?: string }): BackgroundTaskRecord {
     const rec: BackgroundTaskRecord = { ...clone(entry), id: entry.id?.trim() || `task-${randomUUID().slice(0, 12)}` };
-    this.tasks.set(rec.id, rec); this.persist(); this.emitChange();
+    if (this.isGlobalTask(rec)) this.globalTasks.set(rec.id, rec); else this.tasks.set(rec.id, rec);
+    this.persist(); this.emitChange();
     return clone(rec);
   }
 
   /** Lists tracked tasks newest-first, optionally filtered by status, kind, or nodeId. */
   list(filter?: BackgroundTaskFilter): BackgroundTaskRecord[] {
-    return [...this.tasks.values()]
+    return this.allRecords()
       .filter((t) => (!filter?.status || t.status === filter.status) && (!filter?.kind || t.kind === filter.kind) && (!filter?.nodeId || t.nodeId === filter.nodeId))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).map(clone);
   }
 
   /** Fetches a single tracked task by ID. */
-  get(taskId: string): BackgroundTaskRecord | null { const t = this.tasks.get(taskId); return t ? clone(t) : null; }
+  get(taskId: string): BackgroundTaskRecord | null { const t = this.getRecord(taskId); return t ? clone(t) : null; }
 
   /** Terminates a running background task by ID. */
   kill(taskId: string): boolean { const active = this.children.get(taskId); if (!active) return false; active.markKilled(); return true; }
@@ -239,9 +259,11 @@ export class BackgroundTaskManager {
   /** Removes terminal tasks (all non-running, or those matching `status`). */
   clear(status?: BackgroundTaskStatus): number {
     let cleared = 0;
-    for (const [id, rec] of this.tasks) {
-      if (rec.status === 'running' || (status && rec.status !== status)) continue;
-      this.tasks.delete(id); cleared++;
+    for (const store of [this.tasks, this.globalTasks]) {
+      for (const [id, rec] of store) {
+        if (rec.status === 'running' || (status && rec.status !== status)) continue;
+        store.delete(id); cleared++;
+      }
     }
     if (cleared > 0) { this.persist(); this.emitChange(); }
     return cleared;
@@ -250,8 +272,8 @@ export class BackgroundTaskManager {
   /** Terminates all currently running background shell tasks for `nodeId`. */
   killForNode(nodeId: string): number {
     let count = 0;
-    for (const [id, task] of this.tasks) {
-      if (task.nodeId === nodeId && task.status === 'running' && this.kill(id)) count++;
+    for (const task of this.allRecords()) {
+      if (task.nodeId === nodeId && task.status === 'running' && this.kill(task.id)) count++;
     }
     return count;
   }

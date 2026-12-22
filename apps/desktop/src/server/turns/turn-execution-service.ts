@@ -105,12 +105,12 @@ export class TurnExecutionService {
       const s = this.deps.getSettings?.();
       const useBuiltinMem = (s?.memoryBackend ?? 'builtin') === 'builtin' && (s?.agMemoryAutoHydrate ?? true);
       const msg = isTemp
-        ? 'Temporary conversation node initialized (Memory Bypassed · No .ag-memory-mcp writes).'
+        ? 'Temporary chat ready — project memory is bypassed for this node.'
         : useBuiltinMem
-          ? 'Hydrated node context & .ag-memory-mcp architectural invariants.'
+          ? 'Ready — project memory & context will load automatically on your first message.'
           : s?.memoryBackend === 'mcp'
-            ? 'Node initialized (External Memory MCP mode).'
-            : 'Node initialized (Built-in memory hydration disabled).';
+            ? 'Ready — using External Memory MCP for this conversation.'
+            : 'Ready — automatic project memory loading is disabled.';
       if (node) this.transcripts.set(nodeId, [{ turnId: `hydrate-${Date.now().toString(36)}`, role: 'system', content: msg, provider: node.activeProvider, modelId: node.activeModelId, costUsd: 0, tokens: 0, timestamp: new Date().toISOString(), status: node.status }]);
     }
     return { nodeId, transcript: [...(this.transcripts.get(nodeId) ?? [])], checkpoints: [...(this.checkpoints.get(nodeId) ?? [])] };
@@ -133,7 +133,8 @@ export class TurnExecutionService {
     if (settings?.preTurnCheckpointsEnabled !== false) { try { this.checkpointer.createCheckpoint(this.workspaceDir, ckptId); } catch { /* Best-effort snapshot. */ } }
     this.checkpoints.set(node.id, [...(this.checkpoints.get(node.id) ?? []), ckptId]);
     const keys = this.deps.keysRepo.listKeys();
-    const resolvedKey = LOCAL_PROVIDERS.has(provider) ? undefined : (keys.find((k) => k.id === node.activeApiKeyId && k.status === 'ACTIVE') ?? keys.find((k) => k.provider === provider && k.status === 'ACTIVE'));
+    const visKeyId = !node.activeApiKeyId && typeof this.deps.keysRepo.listDiscoveredModels === 'function' ? this.deps.keysRepo.listDiscoveredModels({ provider }).find((m) => m.modelId === modelId && m.isVisible !== false && m.apiKeyId && keys.some((k) => k.id === m.apiKeyId && k.provider === provider && k.status === 'ACTIVE'))?.apiKeyId : undefined;
+    const resolvedKey = LOCAL_PROVIDERS.has(provider) ? undefined : (keys.find((k) => k.id === (node.activeApiKeyId || visKeyId) && k.status === 'ACTIVE') ?? keys.find((k) => k.provider === provider && k.status === 'ACTIVE'));
     const apiKeyId = resolvedKey?.id ?? null, t0 = Date.now();
     const ollamaUrl = settings?.localRuntimeUrls?.ollama ?? 'http://127.0.0.1:11434';
     const gen = await runModelTurn(provider, modelId, prompt, ollamaUrl, Boolean(resolvedKey));

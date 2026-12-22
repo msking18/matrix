@@ -70,7 +70,7 @@ export interface BuildSubAgentHooksParams {
   backgroundTaskManager?: BackgroundTaskManager;
   stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
-  resolveAdapter: (provider: ProviderId) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; fallbackReason?: string }>;
+  resolveAdapter: (provider: ProviderId, activeApiKeyId?: string | null) => Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; fallbackReason?: string }>;
   executeTool: (ctx: ToolExecContext, call: NormalizedToolCall) => Promise<{ output: string; diffText?: string; editedFile?: string }>;
 }
 

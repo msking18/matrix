@@ -13,7 +13,7 @@ const mk = (tag, cls, text, props) => {
 /** Manages per-workspace UI view/chat memory and pooled open/switch/close flows. */
 export function createWorkspaceNavController({
   state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth, syncActivity,
-  refreshTopTelemetry, refreshSidebarTasks, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+  refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
 }) {
   const viewMemory = new Map();
   let switchSeq = 0;
@@ -81,7 +81,6 @@ export function createWorkspaceNavController({
     if (Array.isArray(res.workspaces)) state.openWorkspaces = res.workspaces;
     applyWorkspaceContext(res.context || { workspaceId: res.workspaceId, workspaceDir: res.workspaceDir, workspaceName: res.workspaceName });
     void refreshTopTelemetry();
-    void refreshSidebarTasks?.();
     if (!res.context) void loadWorkspaceContext();
     await Promise.all([
       loadHealth(),

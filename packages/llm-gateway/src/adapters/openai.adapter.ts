@@ -16,7 +16,16 @@ import {
   toOpenAIChatMessages, toOpenAIToolDefinitions, type FetchLike, type SecretResolver,
 } from './adapter-utils.ts';
 import { streamOpenAICompatChat } from './cloud-streams.ts';
+import {
+  buildResponsesPayload,
+  parseResponsesResult,
+  shouldUseOpenAIResponses,
+  streamOpenAIResponses,
+  type OpenAIResponsesApiResponse,
+} from './openai-responses.helper.ts';
 import { applyOpenAIThinking } from './thinking-mapper.ts';
+
+export { buildResponsesPayload, shouldUseOpenAIResponses };
 
 /** Configuration options for `OpenAIAdapter`. */
 export interface OpenAIAdapterOptions {
@@ -122,20 +131,24 @@ export class OpenAIAdapter implements LLMProviderAdapter {
       }));
   }
 
-  /** Executes a single OpenAI `/chat/completions` turn. */
+  /** Executes a single OpenAI `/responses` (GPT-6+) or `/chat/completions` turn. */
   async chat(request: LLMChatRequest, apiKeyId: string | null): Promise<LLMChatResponse> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
-    const payload = buildChatPayload(request);
-
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
     const start = Date.now();
-    const { data, headers } = await fetchJson<OpenAIChatCompletionResponse>(
+    if (shouldUseOpenAIResponses(request)) {
+      const { data, headers: resHeaders } = await fetchJson<OpenAIResponsesApiResponse>(
+        this.fetchFn, `${this.baseUrl}/responses`,
+        { method: 'POST', headers, body: JSON.stringify(buildResponsesPayload(request)) },
+        this.provider,
+      );
+      return parseResponsesResult(data, resHeaders, request, Date.now() - start);
+    }
+    const payload = buildChatPayload(request);
+    const { data, headers: resHeaders } = await fetchJson<OpenAIChatCompletionResponse>(
       this.fetchFn,
       `${this.baseUrl}/chat/completions`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify(payload),
-      },
+      { method: 'POST', headers, body: JSON.stringify(payload) },
       this.provider,
     );
     const latencyMs = Date.now() - start;
@@ -166,25 +179,30 @@ export class OpenAIAdapter implements LLMProviderAdapter {
         latencyMs,
       }),
       rateLimits: {
-        remainingRequests: parseNumericHeader(headers, 'x-ratelimit-remaining-requests'),
-        remainingTokens: parseNumericHeader(headers, 'x-ratelimit-remaining-tokens'),
-        resetAt: headers.get('x-ratelimit-reset-tokens') ?? undefined,
+        remainingRequests: parseNumericHeader(resHeaders, 'x-ratelimit-remaining-requests'),
+        remainingTokens: parseNumericHeader(resHeaders, 'x-ratelimit-remaining-tokens'),
+        resetAt: resHeaders.get('x-ratelimit-reset-tokens') ?? undefined,
       },
     };
   }
 
-  /** Streams an OpenAI `/chat/completions` turn as normalized chunks. */
+  /** Streams an OpenAI `/responses` (GPT-6+) or `/chat/completions` turn as normalized chunks. */
   async *chatStream(
     request: LLMChatRequest,
     apiKeyId: string | null = null,
     signal?: AbortSignal,
   ): AsyncIterable<StreamChunk> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
+    if (shouldUseOpenAIResponses(request)) {
+      yield* streamOpenAIResponses({ baseUrl: this.baseUrl, headers, fetchFn: this.fetchFn, request, payload: buildResponsesPayload(request), signal });
+      return;
+    }
     yield* streamOpenAICompatChat({
       provider: this.provider,
       upstreamName: 'OpenAI API',
       baseUrl: this.baseUrl,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      headers,
       fetchFn: this.fetchFn,
       request,
       payload: buildChatPayload(request),

@@ -47,8 +47,8 @@ export interface StartBackgroundCommandResult {
 }
 
 export interface BackgroundTaskOutputResult {
-  id: string; status: BackgroundTaskStatus; command: string; cwd: string; exitCode: number | null;
-  startedAt: string; completedAt?: string; stdout: string; stderr: string;
+  id: string; status: BackgroundTaskStatus; command: string; cwd: string; pid?: number | null; exitCode: number | null;
+  startedAt: string; endedAt?: string; completedAt?: string; stdout: string; stderr: string;
 }
 
 export type ShellGateResult =

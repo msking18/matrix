@@ -38,7 +38,7 @@ export interface WorkspaceRegistryItem {
 
 /** Global impromptu conversation summary and metadata (`~/.matrix/global.db`). */
 export interface ImpromptuConversationView {
-  id: string; title: string; provider: ProviderId; modelId: string; totalCostUsd: number; totalTokens: number;
+  id: string; title: string; provider: ProviderId; modelId: string; activeApiKeyId?: string | null; totalCostUsd: number; totalTokens: number;
   totalInputTokens?: number; totalOutputTokens?: number; totalInputCostUsd?: number; totalOutputCostUsd?: number;
   archivedAt: string | null; workingDir?: string | null; defaultTempDir?: string; approvedCapabilities?: string[];
   promotedWorkspaceDir: string | null; promotedNodeId: string | null;

@@ -136,6 +136,7 @@ export function enqueueSubAgentContinuations(params: EnqueueSubAgentContinuation
         prompt: item.prompt,
         provider: evt.parentTarget.provider,
         modelId: evt.parentTarget.modelId,
+        ...(evt.parentTarget.apiKeyId !== undefined ? { apiKeyId: evt.parentTarget.apiKeyId } : {}),
         confidencePct: 100,
       });
       if (started.runId) {

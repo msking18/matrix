@@ -25,6 +25,7 @@ export interface BackgroundTaskRecord {
   stderrTail?: string;
   nodeId?: string;
   subagentId?: string;
+  isBackground?: boolean;
 }
 
 /** Optional filter criteria for `tasks:list`. */

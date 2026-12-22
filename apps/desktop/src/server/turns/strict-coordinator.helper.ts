@@ -17,6 +17,7 @@ export interface CoordinatorTurnConfig {
   activeThinkingLevel: ThinkingLevel;
   workerDefaultProvider: ProviderId;
   workerDefaultModelId: string;
+  workerDefaultApiKeyId?: string | null;
 }
 
 /** Decides whether the Orchestrator model should run the live turn (Strict Coordinator) or the Executor. */
@@ -25,21 +26,33 @@ export function resolveCoordinatorTurnConfig(p: {
   target: TargetBinding;
   settings: OrchestrationSettingsView | undefined;
   impromptuOrchestrateEnabled?: boolean;
+  impromptuActiveApiKeyId?: string | null;
   fallbackThinkingLevel: ThinkingLevel;
 }): CoordinatorTurnConfig {
   const { input, target } = p;
   const enabled = Boolean(input.orchestrate ?? (input.mode === 'project' ? target.node?.orchestrateEnabled : p.impromptuOrchestrateEnabled));
   const orch = p.settings?.orchestration?.orchestrator as { provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; apiKeyId?: string | null } | undefined;
   const orchThinking: ThinkingLevel = orch?.thinkingLevel || 'auto';
+  const executorApiKeyId = input.apiKeyId !== undefined
+    ? input.apiKeyId
+    : (input.mode === 'project' ? (target.node?.activeApiKeyId ?? null) : (p.impromptuActiveApiKeyId ?? null));
+  const keyDiffers = Boolean(orch?.apiKeyId && orch.apiKeyId !== executorApiKeyId);
   const sameModel = !orch?.provider || !orch?.modelId
-    || (orch.provider === target.provider && orch.modelId === target.modelId && orchThinking === p.fallbackThinkingLevel);
-  const worker = { workerDefaultProvider: target.provider, workerDefaultModelId: target.modelId };
+    || (orch.provider === target.provider && orch.modelId === target.modelId && orchThinking === p.fallbackThinkingLevel && !keyDiffers);
+  const worker = { workerDefaultProvider: target.provider, workerDefaultModelId: target.modelId, workerDefaultApiKeyId: executorApiKeyId };
   if (enabled && !sameModel && orch?.provider && orch?.modelId) {
-    return { isStrictCoordinator: true, activeProvider: orch.provider, activeModelId: orch.modelId, activeApiKeyId: orch.apiKeyId ?? null, activeThinkingLevel: orchThinking, ...worker };
+    return {
+      isStrictCoordinator: true,
+      activeProvider: orch.provider,
+      activeModelId: orch.modelId,
+      activeApiKeyId: orch.apiKeyId ?? (orch.provider === target.provider ? executorApiKeyId : null),
+      activeThinkingLevel: orchThinking,
+      ...worker,
+    };
   }
   return {
     isStrictCoordinator: false, activeProvider: target.provider, activeModelId: target.modelId,
-    activeApiKeyId: input.apiKeyId !== undefined ? input.apiKeyId : (target.node?.activeApiKeyId ?? null),
+    activeApiKeyId: executorApiKeyId,
     activeThinkingLevel: p.fallbackThinkingLevel, ...worker,
   };
 }

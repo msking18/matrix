@@ -1,4 +1,5 @@
 /** @fileoverview CSP-safe inline Markdown parser and plain-text preview stripper. */
+import { fileExtColorClass } from './code-highlighter.js';
 
 const mk = (tag, cls, text, props) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -12,7 +13,37 @@ const LINK_RE = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 const DOUBLE_CODE_RE = /``([^`\n]+(?:`[^`\n]+)*)``/g;
 const SINGLE_CODE_RE = /`([^`\n]+)`/g;
 const SAFE_URL_RE = /^https?:\/\//i;
+const FILE_URL_RE = /^file:\/\/\/?/i;
+const FILE_REF_RE = /^(?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|css|scss|html|json|md|py|rs|go|sql|yml|yaml|toml|sh|txt|svg|prisma|graphql)(?:#L(\d+)(?:-L?(\d+))?|:(\d+)(?:-(\d+))?)?$/i;
 const SENTINEL_SPLIT_RE = /\uE000CODE(\d+)\uE001/g;
+
+function parseFileTarget(raw) {
+  let clean = String(raw || '').trim();
+  if (FILE_URL_RE.test(clean)) {
+    clean = clean.replace(/^file:\/\/\/?/i, '');
+    try { clean = decodeURIComponent(clean); } catch { /* keep raw */ }
+  }
+  const m = clean.match(FILE_REF_RE);
+  if (!m) return null;
+  const startLine = Number(m[1] || m[3] || 0) || undefined;
+  const endLine = Number(m[2] || m[4] || 0) || startLine;
+  const filePath = clean.replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/i, '').replace(/\\/g, '/');
+  return { filePath, startLine, endLine };
+}
+
+function makeFilePill(label, target, mdOpts) {
+  const touch = mdOpts?.fileTouches?.getTouch?.(target.filePath) || null;
+  const btn = mk('button', `md-file-pill ${fileExtColorClass(target.filePath)}`, label, { type: 'button', title: target.filePath });
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const range = target.startLine
+      ? { startLine: target.startLine, endLine: target.endLine, ranges: touch?.ranges }
+      : (touch?.ranges?.length ? { startLine: touch.ranges[0].startLine, endLine: touch.ranges[0].endLine, ranges: touch.ranges } : undefined);
+    mdOpts?.onOpenFile?.(touch?.filePath || target.filePath, touch?.diffText || '', range);
+  });
+  return btn;
+}
 
 function extractInlineCode(raw) {
   const codes = [];
@@ -27,7 +58,7 @@ function extractInlineCode(raw) {
   return { masked, codes };
 }
 
-function appendLeafWithCode(target, text, codes) {
+function appendLeafWithCode(target, text, codes, mdOpts) {
   if (!text) return;
   SENTINEL_SPLIT_RE.lastIndex = 0;
   let last = 0;
@@ -35,24 +66,29 @@ function appendLeafWithCode(target, text, codes) {
   while ((m = SENTINEL_SPLIT_RE.exec(text)) !== null) {
     if (m.index > last) target.append(document.createTextNode(text.slice(last, m.index)));
     const code = codes[Number(m[1])];
-    if (code !== undefined) target.append(mk('code', 'md-inline-code', code));
+    if (code !== undefined) {
+      const fTarget = mdOpts?.onOpenFile ? parseFileTarget(code) : null;
+      const isKnownOrPath = Boolean(fTarget && (fTarget.filePath.includes('/') || mdOpts?.fileTouches?.getTouch?.(fTarget.filePath)));
+      if (isKnownOrPath) target.append(makeFilePill(code, fTarget, mdOpts));
+      else target.append(mk('code', 'md-inline-code', code));
+    }
     last = m.index + m[0].length;
   }
   if (last < text.length) target.append(document.createTextNode(text.slice(last)));
 }
 
-function appendFormatted(target, text, codes) {
+function appendFormatted(target, text, codes, mdOpts) {
   if (!text) return;
   const fmtRe = new RegExp(FMT_RE.source, 'g');
   let last = 0;
   let m;
   while ((m = fmtRe.exec(text)) !== null) {
-    if (m.index > last) appendLeafWithCode(target, text.slice(last, m.index), codes);
+    if (m.index > last) appendLeafWithCode(target, text.slice(last, m.index), codes, mdOpts);
     const tok = m[0];
     if (tok.startsWith('***') && tok.endsWith('***')) {
       const strong = mk('strong');
       const em = mk('em');
-      appendFormatted(em, tok.slice(3, -3), codes);
+      appendFormatted(em, tok.slice(3, -3), codes, mdOpts);
       strong.append(em);
       target.append(strong);
     } else {
@@ -61,44 +97,47 @@ function appendFormatted(target, text, codes) {
       if (tok.startsWith('**') || tok.startsWith('__')) { tag = 'strong'; inner = tok.slice(2, -2); }
       else if (tok.startsWith('~~')) { tag = 'del'; inner = tok.slice(2, -2); }
       const el = mk(tag);
-      appendFormatted(el, inner, codes);
+      appendFormatted(el, inner, codes, mdOpts);
       target.append(el);
     }
     last = m.index + tok.length;
   }
-  if (last < text.length) appendLeafWithCode(target, text.slice(last), codes);
+  if (last < text.length) appendLeafWithCode(target, text.slice(last), codes, mdOpts);
 }
 
-function appendLinksAndFormatted(target, text, codes) {
+function appendLinksAndFormatted(target, text, codes, mdOpts) {
   if (!text) return;
   LINK_RE.lastIndex = 0;
   let last = 0;
   let m;
   while ((m = LINK_RE.exec(text)) !== null) {
-    if (m.index > last) appendFormatted(target, text.slice(last, m.index), codes);
+    if (m.index > last) appendFormatted(target, text.slice(last, m.index), codes, mdOpts);
     const [, label, url] = m;
     if (SAFE_URL_RE.test(url)) {
       const a = mk('a', 'md-link', null, { href: url, target: '_blank', rel: 'noopener noreferrer' });
-      appendFormatted(a, label, codes);
+      appendFormatted(a, label, codes, mdOpts);
       target.append(a);
     } else {
-      appendLeafWithCode(target, m[0], codes);
+      const fTarget = mdOpts?.onOpenFile ? parseFileTarget(url) : null;
+      if (fTarget) target.append(makeFilePill(label, fTarget, mdOpts));
+      else appendLeafWithCode(target, m[0], codes, mdOpts);
     }
     last = m.index + m[0].length;
   }
-  if (last < text.length) appendFormatted(target, text.slice(last), codes);
+  if (last < text.length) appendFormatted(target, text.slice(last), codes, mdOpts);
 }
 
 /**
  * Parses inline Markdown into pure DOM nodes inside `targetEl` (zero `innerHTML`).
  * @param {HTMLElement} targetEl Destination element.
  * @param {string} rawText Raw inline markdown string.
+ * @param {{ onOpenFile?: Function; fileTouches?: { getTouch(path: string): any } }} [mdOpts] Optional file-pill options.
  */
-export function renderInlineMarkdown(targetEl, rawText) {
+export function renderInlineMarkdown(targetEl, rawText, mdOpts) {
   const raw = String(rawText ?? '');
   if (!raw) return;
   const { masked, codes } = extractInlineCode(raw);
-  appendLinksAndFormatted(targetEl, masked, codes);
+  appendLinksAndFormatted(targetEl, masked, codes, mdOpts);
 }
 
 /**

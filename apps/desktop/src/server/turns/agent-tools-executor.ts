@@ -87,14 +87,13 @@ export interface ToolExecContext {
   agentId?: string; agentName?: string; swarmId?: string | null; swarmParentNodeId?: string;
   consultPlanner?: never;
   coordinatorEditGuard?: { check(args: Record<string, unknown>): string | null; recordSuccess(): void };
-  workerDefaultModel?: { provider: ProviderId; modelId: string };
+  workerDefaultModel?: { provider: ProviderId; modelId: string; apiKeyId?: string | null };
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
 }
 
 const IMPROMPTU_PROJECT_ONLY = new Set([
   'revert_subagent',
   'spawn_swarm', 'check_swarm', 'cancel_swarm', 'send_agent_message', 'read_artifact', 'read_agent_output', 'resolve_swarm_conflict', 'wait_for_message',
-  'start_background_command', 'check_background_task', 'kill_background_task',
   'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end', 'read_parent_context',
 ]);
 const DEFAULT_DLP = new DlpSecretFirewall();
@@ -176,6 +175,10 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
     if (!ctx.subagentOps) throw new Error(`${call.name} unavailable in this context.`);
     const op = call.name === 'check_subagent' ? 'check' : call.name === 'cancel_subagent' ? 'cancel' : 'revert';
     return scrub({ output: JSON.stringify(await ctx.subagentOps[op](args)) });
+  }
+  if (call.name === 'check_background_task' || call.name === 'kill_background_task') {
+    const bgRes = await executeExtraProjectTool({ toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId ?? ctx.conversationId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell, approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, sandboxMode: ctx.sandboxMode, sandboxContainerImage: ctx.sandboxContainerImage, args });
+    if (bgRes) return scrub(bgRes);
   }
   if (!wsDir) throw new Error(`Workspace directory required for tool "${call.name}".`);
   const fsParams = { mode: ctx.mode, wsDir, checkpointId: ctx.checkpointId, args, folders, provRepo: ctx.provRepo, projectId: ctx.projectId, nodeId: ctx.nodeId, turnId: ctx.turnId, provider: ctx.provider, modelId: ctx.modelId, apiKeyId: ctx.apiKeyId, memoryNodeIds: ctx.memoryNodeIds };
@@ -274,7 +277,7 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
     return scrub({ output: capShellJsonOutput(JSON.stringify({ ...sbRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
   }
   const extraRes = await executeExtraProjectTool({
-    toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
+    toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId ?? ctx.conversationId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
     approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, sandboxMode: ctx.sandboxMode, sandboxContainerImage: ctx.sandboxContainerImage, args,
   });
   if (extraRes) return scrub(extraRes);

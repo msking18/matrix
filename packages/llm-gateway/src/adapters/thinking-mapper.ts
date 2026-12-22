@@ -89,9 +89,12 @@ export function applyOpenAIThinking(
     delete payload.temperature;
   }
   if (isEffortLevel(request.thinkingLevel)) {
-    payload.reasoning_effort = OPENAI_EXTENDED_EFFORT_RE.test(request.modelId)
+    const effort = OPENAI_EXTENDED_EFFORT_RE.test(request.modelId)
       ? request.thinkingLevel
-      : toThreeTierEffort(request.thinkingLevel);
+      : /^mistral-5/i.test(request.modelId) && request.thinkingLevel === 'max'
+        ? 'max'
+        : toThreeTierEffort(request.thinkingLevel);
+    payload.reasoning_effort = effort;
     delete payload.temperature;
     return;
   }
@@ -112,7 +115,7 @@ export function applyGeminiThinking(
   const level = request.thinkingLevel;
   const budget = resolveThinkingBudget(level, request.thinkingBudgetTokens);
   if (level === 'off' || budget === 0) {
-    if (/gemini-[34]/i.test(modelId)) {
+    if (/gemini-(?:[34]|helium)/i.test(modelId)) {
       genConfig.thinkingConfig = { thinkingLevel: 'low', includeThoughts: false };
       return;
     }
@@ -121,7 +124,7 @@ export function applyGeminiThinking(
     return;
   }
   if (isEffortLevel(level)) {
-    genConfig.thinkingConfig = /gemini-[34]/i.test(modelId)
+    genConfig.thinkingConfig = /gemini-(?:[34]|helium)/i.test(modelId)
       ? { thinkingLevel: toThreeTierEffort(level), includeThoughts: true }
       : { thinkingBudget: LEVEL_BUDGETS[level], includeThoughts: true };
     return;
@@ -130,7 +133,7 @@ export function applyGeminiThinking(
     genConfig.thinkingConfig = { thinkingBudget: budget, includeThoughts: true };
     return;
   }
-  if ((!level || level === 'auto') && /(?:gemini-(?:2\.5|3|4)|thinking|deep-research)/i.test(modelId) && !/-tts\b|embedding/i.test(modelId)) {
+  if ((!level || level === 'auto') && /(?:gemini-(?:2\.5|3|4|helium)|thinking|deep-research)/i.test(modelId) && !/-tts\b|embedding/i.test(modelId)) {
     genConfig.thinkingConfig = { includeThoughts: true };
   }
 }
@@ -147,9 +150,7 @@ export function applyOpenRouterThinking(
     return;
   }
   if (isEffortLevel(level)) {
-    const supportsXhigh = (/^anthropic\//i.test(request.modelId) && ANTHROPIC_XHIGH_RE.test(request.modelId))
-      || /^openai\/gpt-[6-9]/i.test(request.modelId);
-    payload.reasoning = { effort: supportsXhigh && (level === 'xhigh' || level === 'max') ? 'xhigh' : toThreeTierEffort(level) };
+    payload.reasoning = { effort: level };
     return;
   }
   if (typeof budget === 'number' && budget > 0) {

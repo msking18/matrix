@@ -115,7 +115,7 @@ export class SwarmWorkerRunner {
         const midDelta = step > 0 ? drainRunnerContextDeltas(this.pendingIpc, this.pendingHuman, this.pendingTask) : '';
         if (midDelta) messages.push({ role: 'user', content: `<turn_context>\n${midDelta}\n</turn_context>` });
 
-        const resolved = resolveAdapter ? await resolveAdapter(provider) : undefined;
+        const resolved = resolveAdapter ? await resolveAdapter(provider, params.apiKeyId) : undefined;
         const adapter = resolved?.adapter;
         let stepText = '';
         const toolCalls: NormalizedToolCall[] = [];

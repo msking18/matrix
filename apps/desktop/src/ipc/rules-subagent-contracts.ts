@@ -63,6 +63,7 @@ export interface SubAgentRunView {
   role: string;
   provider: ProviderId;
   modelId: string;
+  apiKeyId?: string | null;
   task: string;
   status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'ABORTED';
   checkpointId: string;
@@ -81,6 +82,10 @@ export interface SubAgentRunView {
   isolation?: 'shared' | 'worktree';
   worktreePath?: string;
   outputArtifactId?: string;
+  isBackground?: boolean;
+  fastPath?: boolean;
+  parentTurnId?: string;
+  batchId?: string;
 }
 
 /** Input payload to cancel a running sub-agent and optionally revert its edits. */

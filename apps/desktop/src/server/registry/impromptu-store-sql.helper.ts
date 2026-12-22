@@ -14,6 +14,7 @@ export type SqlVal = string | number | null;
 export const IMPROMPTU_DDL = `
 CREATE TABLE IF NOT EXISTS impromptu_conversations (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL, model_id TEXT NOT NULL,
+  active_api_key_id TEXT,
   total_cost_usd REAL NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0,
   total_input_tokens INTEGER NOT NULL DEFAULT 0, total_output_tokens INTEGER NOT NULL DEFAULT 0,
   total_input_cost_usd REAL NOT NULL DEFAULT 0, total_output_cost_usd REAL NOT NULL DEFAULT 0,
@@ -51,6 +52,7 @@ const IMPROMPTU_COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['impromptu_conversations', 'approved_caps_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['impromptu_conversations', 'thinking_level', "TEXT NOT NULL DEFAULT 'auto'"],
   ['impromptu_conversations', 'orchestrate_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ['impromptu_conversations', 'active_api_key_id', 'TEXT'],
   ['impromptu_conversations', 'orchestration_json', 'TEXT'],
 ];
 
@@ -72,6 +74,7 @@ export const parseJson = <T>(raw: unknown, fb: string): T => JSON.parse((raw as 
 
 export const mapConv = (r: SqlRow): ImpromptuConversationView => ({
   id: String(r.id), title: String(r.title), provider: r.provider as ProviderId, modelId: String(r.model_id),
+  activeApiKeyId: (r.active_api_key_id as string | null) ?? null,
   totalCostUsd: Number(r.total_cost_usd ?? 0), totalTokens: Number(r.total_tokens ?? 0),
   totalInputTokens: Number(r.total_input_tokens ?? 0), totalOutputTokens: Number(r.total_output_tokens ?? 0),
   totalInputCostUsd: Number(r.total_input_cost_usd ?? 0), totalOutputCostUsd: Number(r.total_output_cost_usd ?? 0),

@@ -36,6 +36,7 @@ export interface SpawnWorkerInput {
   taskPrompt?: string;
   modelId?: string;
   provider?: ProviderId;
+  apiKeyId?: string | null;
   isLocalModel?: boolean;
 }
 
@@ -52,6 +53,7 @@ export interface SpawnSwarmInput {
   contractLockFiles?: string[];
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  defaultApiKeyId?: string | null;
   getDefaultSwarmBudgetTokens?: () => number | null;
   workers: SpawnWorkerInput[];
   hardwareSnapshot?: HardwareSnapshot;
@@ -79,6 +81,7 @@ export interface SwarmOrchestratorDeps {
   workspaceId?: string;
   defaultProvider?: ProviderId;
   defaultModelId?: string;
+  defaultApiKeyId?: string | null;
   getDefaultSwarmBudgetTokens?: () => number | null;
   swarmRepo: SwarmRepository;
   tasksRepo?: WorkspaceTasksRepository | null;
@@ -91,7 +94,7 @@ export interface SwarmOrchestratorDeps {
   eventBus: DaemonEventBus;
   admissionGuard?: SwarmAdmissionGuard;
   tools?: NormalizedToolDefinition[];
-  resolveAdapter?: (provider: ProviderId) => Promise<{
+  resolveAdapter?: (provider: ProviderId, activeApiKeyId?: string | null) => Promise<{
     adapter?: LLMProviderAdapter;
     apiKeyId: string | null;
     isFreeTier?: boolean;
@@ -118,6 +121,7 @@ export interface SwarmWorkerRunParams {
   tools?: NormalizedToolDefinition[];
   modelId?: string;
   provider?: ProviderId;
+  apiKeyId?: string | null;
   resolveAdapter?: SwarmOrchestratorDeps['resolveAdapter'];
   executeTool?: SwarmToolExecutor;
   signal?: AbortSignal;

@@ -50,6 +50,7 @@ export function createImpromptuCard(ctx, impData, onRefresh) {
       title: topicIn.value.trim() || undefined,
       provider: ctx?.state?.activeProvider || 'gemini',
       modelId: ctx?.state?.activeModelId || 'gemini-2.5-pro',
+      apiKeyId: ctx?.state?.activeApiKeyId ?? null,
     });
     topicIn.value = '';
     await ctx?.refreshQuickChats?.();

@@ -1,6 +1,7 @@
-/** @fileoverview In-app modal viewer for full workspace files and unified diffs. */
+/** @fileoverview In-app modal viewer for workspace files, touched line sections, and unified diffs. */
 import { mountModal } from './workspace-modals.js';
 import { buildDiffPre } from './harness-step-row.js';
+import { fileExtColorClass, highlightCodeLine } from './code-highlighter.js';
 
 const mk = (tag, cls, text, props) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -9,13 +10,64 @@ const mk = (tag, cls, text, props) => {
   return n;
 };
 
-function renderLinesPane(pane, content) {
+function normalizeRanges(opts) {
+  const out = [];
+  if (Array.isArray(opts.ranges)) {
+    for (const r of opts.ranges) {
+      const s = Math.max(1, Number(r?.startLine) || 1);
+      const e = Math.max(s, Number(r?.endLine) || s);
+      out.push({ startLine: s, endLine: e, kind: r?.kind === 'edit' ? 'edit' : 'read' });
+    }
+  } else if (opts.startLine) {
+    const s = Math.max(1, Number(opts.startLine) || 1);
+    const e = Math.max(s, Number(opts.endLine) || s);
+    out.push({ startLine: s, endLine: e, kind: opts.kind === 'edit' ? 'edit' : 'read' });
+  }
+  out.sort((a, b) => a.startLine - b.startLine);
+  return out;
+}
+
+function renderLinesPane(pane, content, lang, ranges) {
   const lines = String(content ?? '').replace(/\r\n/g, '\n').split('\n');
   const frag = document.createDocumentFragment();
+  let firstHl = null;
   for (let i = 0; i < lines.length; i += 1) {
-    const row = mk('div', 'fv-line');
-    row.append(mk('span', 'fv-ln', String(i + 1)), mk('span', 'fv-code', lines[i] || ' '));
+    const ln = i + 1;
+    const hit = ranges?.find((r) => ln >= r.startLine && ln <= r.endLine);
+    const row = mk('div', hit ? `fv-line is-highlighted is-${hit.kind}` : 'fv-line');
+    if (hit && !firstHl) firstHl = row;
+    const code = mk('span', 'fv-code');
+    code.append(highlightCodeLine(lines[i], lang));
+    row.append(mk('span', 'fv-ln', String(ln)), code);
     frag.append(row);
+  }
+  pane.replaceChildren(frag);
+  if (firstHl && typeof firstHl.scrollIntoView === 'function') queueMicrotask(() => firstHl.scrollIntoView({ block: 'center' }));
+}
+
+function renderSectionsPane(pane, content, lang, ranges) {
+  const lines = String(content ?? '').replace(/\r\n/g, '\n').split('\n');
+  const frag = document.createDocumentFragment();
+  const ctxLines = 3;
+  let prevEnd = 0;
+  for (const r of ranges) {
+    const from = Math.max(prevEnd + 1, r.startLine - ctxLines);
+    const to = Math.min(lines.length, r.endLine + ctxLines);
+    if (from > prevEnd + 1) {
+      frag.append(mk('div', 'fv-omitted mono', `... ${from - prevEnd - 1} line(s) omitted ...`));
+    }
+    for (let ln = from; ln <= to; ln += 1) {
+      const inRange = ln >= r.startLine && ln <= r.endLine;
+      const row = mk('div', inRange ? `fv-line is-highlighted is-${r.kind}` : 'fv-line');
+      const code = mk('span', 'fv-code');
+      code.append(highlightCodeLine(lines[ln - 1] ?? '', lang));
+      row.append(mk('span', 'fv-ln', String(ln)), code);
+      frag.append(row);
+    }
+    prevEnd = Math.max(prevEnd, to);
+  }
+  if (prevEnd < lines.length) {
+    frag.append(mk('div', 'fv-omitted mono', `... ${lines.length - prevEnd} line(s) omitted below ...`));
   }
   pane.replaceChildren(frag);
 }
@@ -24,44 +76,50 @@ function renderLinesPane(pane, content) {
 export function openFileViewerModal(ctx, opts = {}) {
   const filePath = String(opts.filePath || '').trim();
   const diffText = String(opts.diffText || '');
+  const ranges = normalizeRanges(opts);
+  const lang = filePath.includes('.') ? filePath.split('.').pop() : undefined;
   if (!filePath) return;
 
   mountModal(`File: ${filePath}`, false, (body, close) => {
     const dlg = body.closest('.mx-dialog, .modal-dialog');
-    if (dlg) {
-      dlg.style.width = 'min(1040px, 94vw)';
-      dlg.style.maxWidth = '94vw';
-    }
+    if (dlg) dlg.classList.add('fv-modal-wide');
 
-    let activeTab = diffText && opts.initialTab === 'diff' ? 'diff' : 'file';
+    let activeTab = diffText && opts.initialTab === 'diff'
+      ? 'diff'
+      : (ranges.length ? 'sections' : 'file');
     let fileContent = '';
     let loadErr = '';
     let loaded = false;
 
     const toolbar = mk('div', 'fv-toolbar');
-    const leftMeta = mk('div', null, null);
-    Object.assign(leftMeta.style, { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: '0' });
-    const pathBadge = mk('span', 'badge badge-gold mono', filePath);
+    const leftMeta = mk('div', 'fv-toolbar-group');
+    const pathBadge = mk('span', `md-file-pill ${fileExtColorClass(filePath)}`, filePath);
     const metaBadge = mk('span', 'badge mono', 'Loading...');
     leftMeta.append(pathBadge, metaBadge);
 
-    const rightBtns = mk('div', null, null);
-    Object.assign(rightBtns.style, { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' });
-
-    let fileTabBtn = null;
-    let diffTabBtn = null;
+    const rightBtns = mk('div', 'fv-toolbar-group');
+    let sectionsTabBtn = null, fileTabBtn = null, diffTabBtn = null;
     const syncTabBtns = () => {
+      sectionsTabBtn?.classList.toggle('is-active', activeTab === 'sections');
       fileTabBtn?.classList.toggle('is-active', activeTab === 'file');
       diffTabBtn?.classList.toggle('is-active', activeTab === 'diff');
     };
 
-    if (diffText) {
+    if (diffText || ranges.length) {
       const bar = mk('div', 'subtab-bar');
+      if (ranges.length) {
+        sectionsTabBtn = mk('button', 'subtab-btn', 'Touched Sections', { type: 'button' });
+        sectionsTabBtn.addEventListener('click', () => { activeTab = 'sections'; syncTabBtns(); paint(); });
+        bar.append(sectionsTabBtn);
+      }
       fileTabBtn = mk('button', 'subtab-btn', 'Full File', { type: 'button' });
-      diffTabBtn = mk('button', 'subtab-btn', 'Diff', { type: 'button' });
       fileTabBtn.addEventListener('click', () => { activeTab = 'file'; syncTabBtns(); paint(); });
-      diffTabBtn.addEventListener('click', () => { activeTab = 'diff'; syncTabBtns(); paint(); });
-      bar.append(fileTabBtn, diffTabBtn);
+      bar.append(fileTabBtn);
+      if (diffText) {
+        diffTabBtn = mk('button', 'subtab-btn', 'Diff', { type: 'button' });
+        diffTabBtn.addEventListener('click', () => { activeTab = 'diff'; syncTabBtns(); paint(); });
+        bar.append(diffTabBtn);
+      }
       rightBtns.append(bar);
       syncTabBtns();
     }
@@ -76,12 +134,8 @@ export function openFileViewerModal(ctx, opts = {}) {
     const copyBtn = mk('button', 'btn btn-xs btn-ghost', 'Copy', { type: 'button' });
     copyBtn.addEventListener('click', async () => {
       const textToCopy = activeTab === 'diff' && diffText ? diffText : fileContent;
-      try {
-        await navigator.clipboard?.writeText(textToCopy);
-        ctx?.showToast?.('Copied to clipboard');
-      } catch {
-        ctx?.showToast?.('Clipboard unavailable', 'error');
-      }
+      try { await navigator.clipboard?.writeText(textToCopy); ctx?.showToast?.('Copied to clipboard'); }
+      catch { ctx?.showToast?.('Clipboard unavailable', 'error'); }
     });
     rightBtns.append(wrapBtn, copyBtn);
     toolbar.append(leftMeta, rightBtns);
@@ -89,25 +143,26 @@ export function openFileViewerModal(ctx, opts = {}) {
     const pane = mk('div', 'fv-code-pane is-wrapped');
     pane.append(mk('div', 'muted mono', 'Loading file...'));
 
+    const isDeletedFile = () => Boolean(opts.isDeleted) || /file not found|enoent|no such file/i.test(loadErr || '');
     const paint = () => {
       if (activeTab === 'diff' && diffText) {
-        if (loadErr) {
-          const banner = mk('div', 'badge badge-danger', `File unreadable (${loadErr}) — showing diff`);
-          banner.style.margin = '8px';
-          pane.replaceChildren(banner, buildDiffPre(diffText));
-        } else {
-          pane.replaceChildren(buildDiffPre(diffText));
-        }
+        const banner = loadErr
+          ? (isDeletedFile()
+            ? mk('div', 'badge fv-err-banner', 'File was deleted — showing last recorded diff')
+            : mk('div', 'badge badge-danger fv-err-banner', `File unreadable (${loadErr}) - showing diff`))
+          : null;
+        pane.replaceChildren(...(banner ? [banner, buildDiffPre(diffText)] : [buildDiffPre(diffText)]));
         return;
       }
       if (!loaded) { pane.replaceChildren(mk('div', 'muted mono', 'Loading file...')); return; }
       if (loadErr) {
-        const errBox = mk('div', 'badge badge-danger', loadErr);
-        errBox.style.margin = '10px';
-        pane.replaceChildren(errBox);
+        pane.replaceChildren(isDeletedFile()
+          ? mk('div', 'muted mono fv-err-banner', 'File was deleted and no longer exists on disk.')
+          : mk('div', 'badge badge-danger fv-err-banner', loadErr));
         return;
       }
-      renderLinesPane(pane, fileContent);
+      if (activeTab === 'sections' && ranges.length) renderSectionsPane(pane, fileContent, lang, ranges);
+      else renderLinesPane(pane, fileContent, lang, ranges);
     };
 
     const actions = mk('div', 'modal-actions');
@@ -121,14 +176,12 @@ export function openFileViewerModal(ctx, opts = {}) {
         const res = await ctx.invokeIpc('workspace:readFile', { filePath, ...(opts.conversationId ? { conversationId: opts.conversationId } : {}) });
         loaded = true;
         fileContent = String(res?.content ?? '');
-        const lines = Number(res?.lineCount ?? 0);
-        const bytes = Number(res?.sizeBytes ?? 0);
-        const truncTag = res?.truncated ? ' · truncated' : '';
-        metaBadge.textContent = `${lines} lines · ${bytes} B${truncTag}`;
+        const lines = Number(res?.lineCount ?? 0), bytes = Number(res?.sizeBytes ?? 0);
+        metaBadge.textContent = `${lines} lines · ${bytes} B${res?.truncated ? ' · truncated' : ''}`;
       } catch (err) {
         loaded = true;
         loadErr = err instanceof Error ? err.message : String(err);
-        metaBadge.textContent = 'Unavailable';
+        metaBadge.textContent = isDeletedFile() ? 'Deleted' : 'Unavailable';
         if (diffText) { activeTab = 'diff'; syncTabBtns(); }
       }
       if (pane.isConnected) paint();

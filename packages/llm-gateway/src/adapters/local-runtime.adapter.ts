@@ -100,8 +100,17 @@ export class UnifiedLocalAdapter implements LLMProviderAdapter {
       .map((m) => ({ runtime: this.provider, modelId: m.modelId, totalSizeMb: m.estimatedVramMb ?? 0, vramSizeMb: m.estimatedVramMb ?? 0, gpuResidencyRatio: 1 }));
   }
 
-  /** Requests immediate VRAM eviction for an Ollama model using `keep_alive: 0`. */
+  /** Requests immediate VRAM eviction for Ollama (`keep_alive: 0`) or llama.cpp (`/models/unload?wait=1`). */
   async unloadModel(modelId: string): Promise<void> {
+    if (this.provider === 'llama-cpp') {
+      await fetchJson<Record<string, unknown>>(
+        this.fetchFn,
+        `${this.baseUrl}/models/unload?wait=1`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modelId }) },
+        this.provider,
+      );
+      return;
+    }
     if (this.provider !== 'ollama') return;
     await fetchJson<Record<string, unknown>>(
       this.fetchFn,

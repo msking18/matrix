@@ -112,8 +112,8 @@ export const MCP_META_TOOLS: NormalizedToolDefinition[] = [
   }, ['serverId', 'name']),
 ];
 
-/** Shared project-only background task, memory, and sub-agent tool definitions. */
-export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
+/** Shared background command tool definitions (available in both project and approval-gated impromptu modes). */
+export const BACKGROUND_COMMAND_TOOLS: NormalizedToolDefinition[] = [
   def('start_background_command', 'Start a long-running shell command in the background and return its taskId.', {
     command: { type: 'string', description: 'Shell command string to run in the background.' },
   }, ['command']),
@@ -124,6 +124,11 @@ export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
   def('kill_background_task', 'Terminate a running background task by taskId.', {
     taskId: { type: 'string', description: 'Running background task ID to kill.' },
   }, ['taskId']),
+];
+
+/** Shared project-only background task, memory, and sub-agent tool definitions. */
+export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
+  ...BACKGROUND_COMMAND_TOOLS,
   def('save_project_memory', 'Save or update a project memory node in .ag-memory-mcp SQLite storage.', {
     title: { type: 'string', description: 'Short descriptive title for the memory node.' },
     summary: { type: 'string', description: 'Concise architectural decision, pattern, or session summary.' },

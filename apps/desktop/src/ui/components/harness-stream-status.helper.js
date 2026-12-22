@@ -21,7 +21,15 @@ function addRoleModelTag(modelEl, role, provider, modelId) {
 const showToolStack = (el) => { el.hidden = false; el.style.display = 'flex'; };
 
 /** Applies a `status` SSE event to the active assistant turn block and forwards UI step events. */
-export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl, approvalsById, subStepsById }, evtOpts = {}) {
+export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, stepGroups, modelEl, approvalsById, subStepsById }, evtOpts = {}) {
+  if (p.state === 'PHASE_UPDATE' && p.title) {
+    stepGroups?.setPhase?.(p.title);
+    return;
+  }
+  if (p.state === 'STEP_NARRATION' && p.text) {
+    stepGroups?.addNarration?.(p.text);
+    return;
+  }
   if (p.state === 'TOOL_APPROVAL_REQUIRED') {
     const id = String(p.approvalId || '');
     if (id && !approvalsById.has(id)) {
@@ -51,7 +59,8 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, modelEl,
         onRevertSubAgent: trailOpts.onRevertSubAgent, onOpenFile: trailOpts.onOpenFile,
       });
       if (key) { subStepsById.set(key, row); trailOpts?.allSubStepsById?.set?.(key, row); }
-      toolStack.append(row.el);
+      if (stepGroups) stepGroups.addSubAgent(row.el);
+      else toolStack.append(row.el);
     }
     trailOpts.onStepEvent?.({ kind: 'subagent', payload: merged });
   } else if (p.state === 'BROWSER_ACTION' || p.state === 'BROWSER_FRAME') {

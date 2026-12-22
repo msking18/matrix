@@ -146,13 +146,17 @@ export class SubAgentManager {
 
   async spawn(params: SubAgentSpawnParams): Promise<Record<string, unknown>> {
     const subagentId = `sub-${randomUUID().slice(0, 12)}`, checkpointId = `ckpt-${subagentId}`, createdAt = new Date().toISOString(), role = params.role?.trim() || 'subagent';
-    const resolved = resolveSubAgentModel(params.settings, role, { provider: params.parentTarget.provider, modelId: params.parentTarget.modelId, thinkingLevel: params.thinkingLevel }, params.projectOverrides);
+    const resolved = resolveSubAgentModel(params.settings, role, { provider: params.parentTarget.provider, modelId: params.parentTarget.modelId, apiKeyId: params.parentTarget.apiKeyId, thinkingLevel: params.thinkingLevel }, params.projectOverrides);
     const batchId = params.batchId?.trim() || `batch-${subagentId}`, isBackground = Boolean(params.background), parentNodeId = params.parentTarget.nodeId ?? 'root';
     const run: SubAgentRunView = {
-      subagentId, parentNodeId, role, provider: resolved.provider, modelId: resolved.modelId,
+      subagentId, parentNodeId, role, provider: resolved.provider, modelId: resolved.modelId, apiKeyId: resolved.apiKeyId ?? params.parentTarget.apiKeyId ?? null,
       task: params.task.trim(), status: 'RUNNING', checkpointId, editedFiles: [], totalTokens: 0, costUsd: 0,
       summary: '', reasoningText: '', reverted: false, steps: [], messages: [{ role: 'user', content: params.task.trim(), createdAt }], createdAt,
       isolation: params.isolation ?? 'shared',
+      isBackground,
+      fastPath: Boolean(params.fastPath),
+      ...(params.parentTurnId ? { parentTurnId: params.parentTurnId } : {}),
+      batchId,
     };
     let worktree: SwarmWorkerWorktree | undefined, effectiveRt = params.rt, rootDir = params.rt?.workspaceDir || this.workspaceDir;
     if (params.isolation === 'worktree') {
@@ -243,7 +247,7 @@ export class SubAgentManager {
     const priorMessages: ChatMessage[] = completed.messages.map((m) => ({ role: m.role, content: m.content }));
     completed.status = 'RUNNING'; completed.completedAt = undefined;
     completed.messages.push({ role: 'user', content: trimmed, createdAt: now }); completed.steps.push({ seq: completed.steps.length + 1, kind: 'user', text: trimmed, createdAt: now });
-    const handle = this.launchRun(completed, { ...continueDeps, task: trimmed, role: completed.role, priorMessages, depth: 0, parentTarget: { mode: 'project', projectId: continueDeps.projectId, nodeId: completed.parentNodeId, provider: completed.provider, modelId: completed.modelId } }, { parentSignal: continueDeps.parentSignal, batchId: `cont-${subagentId}`, isBackground: false });
+    const handle = this.launchRun(completed, { ...continueDeps, task: trimmed, role: completed.role, priorMessages, depth: 0, parentTarget: { mode: 'project', projectId: continueDeps.projectId, nodeId: completed.parentNodeId, provider: completed.provider, modelId: completed.modelId, apiKeyId: completed.apiKeyId ?? null } }, { parentSignal: continueDeps.parentSignal, batchId: `cont-${subagentId}`, isBackground: false });
     await handle.donePromise; return { ok: true, subagentId, mode: 'continued', run: this.get(subagentId) ?? clone(completed) };
   }
   abortAll(): void { for (const h of this.activeRuns.values()) h.controller.abort(Object.assign(new Error('All sub-agents aborted'), { name: 'AbortError' })); }

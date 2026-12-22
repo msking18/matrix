@@ -50,7 +50,10 @@ export function mergeConversationFile(map, filePath, { diffText = '', toolName =
   if (!fp || fp === '..' || fp.startsWith('../') || fp.startsWith('..\\')) return;
   const prev = map.get(fp);
   const nextAct = action || classifyFileToolAction(toolName, 'EDITED');
-  const keepPrev = prev && (ACTION_RANK[prev.action] || 0) > (ACTION_RANK[nextAct] || 0);
+  const keepPrev = prev
+    && nextAct !== 'DELETED'
+    && !(prev.action === 'DELETED' && (nextAct === 'CREATED' || nextAct === 'EDITED'))
+    && (prev.action === 'DELETED' || (ACTION_RANK[prev.action] || 0) > (ACTION_RANK[nextAct] || 0));
   map.set(fp, {
     action: keepPrev ? prev.action : nextAct,
     toolName: keepPrev ? prev.toolName : (toolName || prev?.toolName || ''),
@@ -110,7 +113,7 @@ function renderGroupedRows(entries, ctx) {
       btn.append(mk('span', 'mono', base, null, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }));
       if (meta?.action) btn.append(mk('span', ACTION_BADGE[meta.action] || 'badge', meta.action));
       btn.addEventListener('click', () => openFileViewerModal(ctx, {
-        filePath, diffText: meta?.diffText || '', initialTab: meta?.diffText ? 'diff' : 'file',
+        filePath, diffText: meta?.diffText || '', initialTab: meta?.diffText ? 'diff' : 'file', isDeleted: meta?.action === 'DELETED',
       }));
       frag.append(btn);
     }

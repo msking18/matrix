@@ -1,4 +1,5 @@
 /** @fileoverview Collapsible single-line step rows and diff DOM builder for the Node Harness trail. */
+import { highlightCodeLine } from './code-highlighter.js';
 
 const PILLS = {
   read_file: 'READ', write_file: 'WRITE', edit_file: 'EDIT', multi_edit: 'MULTI-EDIT',
@@ -19,11 +20,33 @@ const mk = (tag, cls, text, props) => {
   return n;
 };
 
+/** Parses `@@ -a,b +c,d @@` hunk headers from a unified diff into line ranges. */
+export function extractDiffRanges(diffText) {
+  const ranges = [];
+  const re = /^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@/gm;
+  let m;
+  while ((m = re.exec(String(diffText || ''))) !== null) {
+    const startLine = Number(m[1]) || 1;
+    const count = m[2] === undefined ? 1 : Math.max(1, Number(m[2]) || 1);
+    ranges.push({ startLine, endLine: startLine + count - 1, kind: 'edit' });
+  }
+  return ranges;
+}
+
 /** Builds a syntax-colored diff `<pre>` using pure DOM nodes. */
 export function buildDiffPre(diffText) {
   const pre = mk('pre', 'diff-pre');
   for (const ln of String(diffText || '').replace(/\r\n/g, '\n').split('\n')) {
-    pre.append(mk('span', ln.startsWith('+') ? 'diff-add' : ln.startsWith('-') ? 'diff-del' : 'diff-ctx', ln || ' '));
+    const cls = ln.startsWith('+') ? 'diff-add' : ln.startsWith('-') ? 'diff-del' : 'diff-ctx';
+    const row = mk('span', cls);
+    if ((ln.startsWith('+') && !ln.startsWith('+++')) || (ln.startsWith('-') && !ln.startsWith('---'))) {
+      row.append(document.createTextNode(ln[0]), highlightCodeLine(ln.slice(1)));
+    } else if (ln.startsWith('@@') || ln.startsWith('+++') || ln.startsWith('---')) {
+      row.textContent = ln;
+    } else {
+      row.append(ln ? highlightCodeLine(ln) : document.createTextNode(' '));
+    }
+    pre.append(row);
   }
   return pre;
 }
@@ -41,15 +64,20 @@ export function buildReadBlockPreview(output, filePath, args, onOpenFile) {
   const wrap = mk('div', 'read-block-wrap');
   const pre = mk('pre', 'read-block-pre mono');
   if (start > 1) pre.append(mk('span', 'read-omitted', `… ${start - 1} line(s) omitted above …`));
-  for (const ln of codeLines) pre.append(mk('span', 'read-line', ln || ' '));
+  const extLang = filePath ? String(filePath).split('.').pop() : undefined;
+  for (const ln of codeLines) {
+    const row = mk('span', 'read-line');
+    row.append(highlightCodeLine(ln || '', extLang));
+    pre.append(row);
+  }
   if (total > end) pre.append(mk('span', 'read-omitted', `… ${total - end} line(s) omitted below …`));
   wrap.append(pre);
   if (filePath && onOpenFile) {
-    const openBtn = mk('button', 'btn btn-xs btn-ghost', 'Open Full File ⤢', { type: 'button', style: 'margin-top:4px' });
-    openBtn.addEventListener('click', () => { onOpenFile(filePath, ''); });
+    const openBtn = mk('button', 'btn btn-xs btn-ghost read-open-btn', 'Open Full File', { type: 'button' });
+    openBtn.addEventListener('click', () => { onOpenFile(filePath, '', { startLine: start, endLine: end, kind: 'read' }); });
     wrap.append(openBtn);
   }
-  return { wrap, rangeLabel: hdrMatch ? `L${start}–${end}` : '' };
+  return { wrap, rangeLabel: hdrMatch ? `L${start}-${end}` : '', startLine: start, endLine: end };
 }
 
 /** Extracts display pill, filePath (for file tools), and 1-line summary from tool arguments. */
@@ -79,25 +107,38 @@ function parseShellOutput(output) {
   return ('stdout' in obj || 'stderr' in obj || 'exitCode' in obj || 'command' in obj || 'timedOut' in obj) ? obj : null;
 }
 
-function buildShellOutputBlock(sh, args, ok) {
-  const wrap = mk('div', 'shell-output-block', null, { style: 'margin-top:6px;display:flex;flex-direction:column;gap:4px;' });
-  const hdr = mk('div', 'topbar-left', null, { style: 'gap:6px;flex-wrap:wrap;font-size:11px;' });
+function buildShellOutputBlock(sh, args, ok, onOpenTerminal) {
+  const wrap = mk('div', 'shell-output-block');
+  const hdr = mk('div', 'shell-output-hdr');
   const code = sh.exitCode ?? (ok ? 0 : 1);
-  hdr.append(mk('code', 'mono', `$ ${sh.command || args?.command || ''}`, { style: 'color:var(--mx-ink-1);word-break:break-all;' }));
-  if (sh.cwd) hdr.append(mk('span', 'muted mono', `(${sh.cwd})`, { style: 'font-size:10px;' }));
+  hdr.append(mk('code', 'mono shell-cmd-text', `$ ${sh.command || args?.command || ''}`));
+  if (sh.cwd) hdr.append(mk('span', 'muted mono shell-cwd-text', `(${sh.cwd})`));
   hdr.append(mk('span', code === 0 && !sh.timedOut ? 'badge badge-openai mono' : 'badge badge-danger mono', sh.timedOut ? `TIMEOUT (${code})` : `EXIT ${code}`));
+  if (typeof onOpenTerminal === 'function') {
+    const popBtn = mk('button', 'btn btn-xs btn-ghost', 'Open in Terminal', { type: 'button' });
+    popBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onOpenTerminal(sh, args); });
+    hdr.append(popBtn);
+  }
   wrap.append(hdr);
-  if (sh.stdout) wrap.append(mk('pre', 'wb-terminal-out', String(sh.stdout), { style: 'max-height:240px;overflow:auto;white-space:pre-wrap;margin:0;' }));
-  if (sh.stderr) wrap.append(mk('pre', 'wb-terminal-out', String(sh.stderr), { style: 'max-height:180px;overflow:auto;white-space:pre-wrap;margin:0;color:var(--mx-danger);border-color:var(--mx-danger);' }));
-  if (!sh.stdout && !sh.stderr) wrap.append(mk('div', 'muted mono', '(no output)', { style: 'font-size:11px;' }));
+  const trimTail = (txt, maxLines = 25) => {
+    const lns = String(txt || '').split('\n');
+    return lns.length > maxLines ? `... ${lns.length - maxLines} earlier line(s) ...\n${lns.slice(-maxLines).join('\n')}` : lns.join('\n');
+  };
+  if (!ok && sh.stderr) wrap.append(mk('pre', 'wb-terminal-out shell-out-err', trimTail(sh.stderr)));
+  if (sh.stdout) wrap.append(mk('pre', 'wb-terminal-out shell-out-pre', trimTail(sh.stdout)));
+  if (ok && sh.stderr) wrap.append(mk('pre', 'wb-terminal-out shell-out-err', trimTail(sh.stderr)));
+  if (!sh.stdout && !sh.stderr) wrap.append(mk('div', 'muted mono shell-empty-out', '(no output)'));
   return wrap;
 }
 
 /** Creates a collapsed-by-default `<details class="step-row">` for a tool invocation. */
-export function createStepRow({ toolName, args, source, onOpenFile }) {
+export function createStepRow({ toolName, args, source, onOpenFile, onOpenTerminal }) {
   const info = extractStepInfo(toolName, args);
   let curFilePath = info.filePath;
   let curDiffText = '';
+  let curRange = toolName === 'read_file' && (args?.startLine || args?.endLine)
+    ? { startLine: Number(args.startLine) || 1, endLine: Number(args.endLine) || Number(args.startLine) || 1, kind: 'read' }
+    : null;
 
   const el = mk('details', 'step-row');
   const head = mk('summary', 'step-row-head');
@@ -120,7 +161,7 @@ export function createStepRow({ toolName, args, source, onOpenFile }) {
     const btn = mk('button', 'step-file-link mono', curFilePath, { type: 'button', title: 'Click to view file' });
     btn.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation();
-      onOpenFile?.(curFilePath, curDiffText);
+      onOpenFile?.(curFilePath, curDiffText, curRange);
     });
     targetEl.replaceWith(btn);
     targetEl = btn;
@@ -132,10 +173,12 @@ export function createStepRow({ toolName, args, source, onOpenFile }) {
     setFile(path, diffText) { if (diffText !== undefined) curDiffText = String(diffText || ''); if (path) upgradeFile(path); },
     appendDiff(filePath, diffText) {
       curDiffText = String(diffText || '');
+      const ranges = extractDiffRanges(curDiffText);
+      if (ranges.length) curRange = { ...ranges[0], ranges };
       if (filePath) upgradeFile(filePath);
       const wrap = mk('div', null, null);
-      const openBtn = mk('button', 'btn btn-xs btn-ghost', 'Open Full File / Diff ⤢', { type: 'button', style: 'margin-top:4px' });
-      openBtn.addEventListener('click', () => { onOpenFile?.(curFilePath, curDiffText); });
+      const openBtn = mk('button', 'btn btn-xs btn-ghost read-open-btn', 'Open Full File / Diff', { type: 'button' });
+      openBtn.addEventListener('click', () => { onOpenFile?.(curFilePath, curDiffText, curRange); });
       wrap.append(buildDiffPre(curDiffText), openBtn);
       body.append(wrap);
     },
@@ -146,16 +189,26 @@ export function createStepRow({ toolName, args, source, onOpenFile }) {
       if (editedFile) upgradeFile(editedFile);
       if (output) {
         const sh = toolName === 'run_shell' ? parseShellOutput(output) : null;
-        if (sh) { body.append(buildShellOutputBlock(sh, args, ok)); el.open = true; }
-        else if (toolName === 'read_file' && ok) {
-          const { wrap, rangeLabel } = buildReadBlockPreview(output, curFilePath, args, onOpenFile);
+        if (sh) {
+          const lineCount = [sh.stdout, sh.stderr].filter(Boolean).join('\n').split('\n').filter(Boolean).length;
+          const code = sh.exitCode ?? (ok ? 0 : 1);
+          badge.textContent = sh.timedOut ? 'TIMEOUT' : `EXIT ${code}`;
+          if (lineCount > 0 && targetEl.tagName !== 'BUTTON') {
+            targetEl.textContent = `${info.summary || sh.command || 'shell'} · ${lineCount} line${lineCount === 1 ? '' : 's'}`;
+          }
+          body.append(buildShellOutputBlock(sh, args, ok, onOpenTerminal));
+        } else if (toolName === 'read_file' && ok) {
+          const { wrap, rangeLabel, startLine, endLine } = buildReadBlockPreview(output, curFilePath, args, onOpenFile);
+          curRange = { startLine, endLine, kind: 'read' };
           if (rangeLabel && targetEl.tagName === 'BUTTON' && !targetEl.textContent.includes(rangeLabel)) {
             targetEl.textContent = `${curFilePath} (${rangeLabel})`;
           }
           body.append(wrap);
+        } else {
+          const out = mk('pre', 'md-pre step-out-pre', String(output));
+          body.append(out);
         }
-        else { const out = mk('pre', 'md-pre', String(output)); out.style.marginTop = '4px'; body.append(out); }
-      } else if (toolName === 'run_shell') el.open = true;
+      }
     },
     stop(aborted) {
       if (!handle.running) return;

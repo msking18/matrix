@@ -52,14 +52,17 @@ export function buildGeminiPayload(request: LLMChatRequest): Record<string, unkn
   const payload: Record<string, unknown> = { contents };
   if (systemParts.length > 0) payload.systemInstruction = { parts: systemParts };
   const geminiTools: Array<Record<string, unknown>> = [];
-  if (request.tools?.length) {
-    geminiTools.push({ functionDeclarations: request.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parametersSchema })) });
+  const fnTools = request.nativeWebSearch
+    ? (request.tools ?? []).filter((t) => t.name !== 'web_search')
+    : (request.tools ?? []);
+  if (fnTools.length) {
+    geminiTools.push({ functionDeclarations: fnTools.map((t) => ({ name: t.name, description: t.description, parameters: t.parametersSchema })) });
   }
   if (request.nativeWebSearch) {
     geminiTools.push({ googleSearch: {} });
   }
   if (geminiTools.length > 0) payload.tools = geminiTools;
-  if (request.tools?.length && request.nativeWebSearch) {
+  if (fnTools.length && request.nativeWebSearch) {
     payload.toolConfig = { includeServerSideToolInvocations: true };
   }
   const genConfig: Record<string, unknown> = {};

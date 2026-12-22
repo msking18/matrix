@@ -5,6 +5,7 @@
  */
 import type { PersistedTurnView } from '../../../ipc/harness-contracts.ts';
 import type { FailedApproachRecord } from '../guidance/loop-detector.ts';
+import { stripPhaseMarkers } from '../phase-marker-parser.helper.ts';
 import {
   mergeLedgerUpdate,
   type ChatContextLedger,
@@ -55,19 +56,29 @@ function sealSegment(turns: readonly PersistedTurnView[], nowIso: string): Ledge
   const summaryParts: string[] = [];
 
   for (const t of turns) {
-    const body = (t.content || '').trim();
-    if (!body) continue;
-    if (t.role === 'user') summaryParts.push(`U: ${truncate(body, 110)}`);
-    else if (t.role === 'assistant') {
-      summaryParts.push(`A: ${truncate(body, 140)}`);
-      for (const s of body.split(/[\n.!?]+/).map((x) => x.trim())) {
-        if (s.length >= 18 && s.length <= 160 && DECISION_RE.test(s) && decisions.length < 4) {
-          decisions.push(truncate(s, 120));
+    const body = stripPhaseMarkers(t.content || '').trim();
+    if (body) {
+      if (t.role === 'user') summaryParts.push(`U: ${truncate(body, 110)}`);
+      else if (t.role === 'assistant') {
+        summaryParts.push(`A: ${truncate(body, 140)}`);
+        for (const s of body.split(/[\n.!?]+/).map((x) => x.trim())) {
+          if (s.length >= 18 && s.length <= 160 && DECISION_RE.test(s) && decisions.length < 4) {
+            decisions.push(truncate(s, 120));
+          }
         }
       }
+      const matches = body.match(FILE_PATH_RE);
+      if (matches) for (const m of matches.slice(0, 6)) artifacts.add(m.replace(/\\/g, '/'));
     }
-    const matches = body.match(FILE_PATH_RE);
-    if (matches) for (const m of matches.slice(0, 6)) artifacts.add(m.replace(/\\/g, '/'));
+    for (const ev of t.events ?? []) {
+      const p = ev.payload as Record<string, unknown> | undefined;
+      if (!p) continue;
+      if (ev.eventType === 'tool_diff' && typeof p.filePath === 'string' && p.filePath.trim()) {
+        artifacts.add(p.filePath.replace(/\\/g, '/'));
+      } else if (ev.eventType === 'tool_result' && typeof p.editedFile === 'string' && p.editedFile.trim()) {
+        artifacts.add(p.editedFile.replace(/\\/g, '/'));
+      }
+    }
   }
 
   return {

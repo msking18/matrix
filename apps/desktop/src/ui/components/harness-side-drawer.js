@@ -3,6 +3,8 @@ import { h } from './dom.js';
 import { icon } from './icon.js';
 import { extractTranscriptFiles, mergeConversationFile } from './harness-inspector-files.js';
 import { renderInspectorFilesTab, renderInspectorSubAgentsTab, renderInspectorToolsTab } from './harness-inspector-tabs.js';
+import { renderInspectorProcessesTab } from './inspector-processes-tab.js';
+import { openTerminalPopupModal } from './terminal-popup-modal.js';
 import { applySwarmEventToMap, getSwarmBadgeState, renderInspectorSwarmSection, subscribeSwarmEvents } from './inspector-swarm-panel.js';
 import { countActiveTasks, renderInspectorTasksTab } from './inspector-tasks-tab.js';
 
@@ -58,6 +60,8 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   let filesScope = 'chat';
   let tasksScope = isProj ? 'node' : 'node';
   let tasksFilter = 'all';
+  let showAllProcesses = false;
+  let showAllAgents = false;
   const modifiedFiles = new Map();
   const liveSubAgents = [];
   const liveSwarms = new Map();
@@ -81,12 +85,13 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   };
   const [filesBtn] = mkTab('files', 'Files');
   const [tasksBtn, tasksBadge] = mkTab('tasks', 'Tasks', 'tasks');
+  const [procBtn, procBadge] = mkTab('processes', 'Processes', 'processes');
   const [swarmBtn, swarmBadge] = mkTab('swarm', 'Swarm', 'swarm');
   const [agentsBtn, agentsBadge] = mkTab('agents', 'Agents', 'agents');
   const [toolsBtn] = mkTab('tools', 'Tools');
   const tabDefs = isProj
-    ? [[filesBtn, 'files'], [tasksBtn, 'tasks'], [swarmBtn, 'swarm'], [agentsBtn, 'agents'], [toolsBtn, 'tools']]
-    : [[filesBtn, 'files'], [tasksBtn, 'tasks'], [agentsBtn, 'agents'], [toolsBtn, 'tools']];
+    ? [[filesBtn, 'files'], [tasksBtn, 'tasks'], [procBtn, 'processes'], [swarmBtn, 'swarm'], [agentsBtn, 'agents'], [toolsBtn, 'tools']]
+    : [[filesBtn, 'files'], [tasksBtn, 'tasks'], [procBtn, 'processes'], [agentsBtn, 'agents'], [toolsBtn, 'tools']];
   const tabBar = h('div', { className: 'inspector-tabs' }, tabDefs.map(([b]) => b));
   const body = h('div', { className: 'inspector-body' });
 
@@ -95,6 +100,15 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   };
 
   const setTasksCount = (n) => { const c = Math.max(0, Number(n) || 0); tasksBadge.textContent = String(c); tasksBadge.hidden = c <= 0; tasksBadge.style.display = c > 0 ? 'inline-flex' : 'none'; };
+  let procPollTimer = 0;
+  const setProcessesCount = (n) => {
+    const c = Math.max(0, Number(n) || 0);
+    procBadge.textContent = String(c); procBadge.hidden = c <= 0; procBadge.style.display = c > 0 ? 'inline-flex' : 'none';
+    if (procPollTimer) { clearTimeout(procPollTimer); procPollTimer = 0; }
+    if (c > 0 && activeTab === 'processes' && drawer.isConnected !== false) {
+      procPollTimer = setTimeout(() => { procPollTimer = 0; if (activeTab === 'processes' && drawer.isConnected !== false) refresh(); }, 2000);
+    }
+  };
   const syncAgentsBadge = () => { agentsBadge.textContent = String(liveSubAgents.length); agentsBadge.hidden = liveSubAgents.length <= 0; agentsBadge.style.display = liveSubAgents.length > 0 ? 'inline-flex' : 'none'; };
   const syncSwarmBadge = () => {
     const { total, cls } = getSwarmBadgeState(liveSwarms);
@@ -125,8 +139,9 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     syncTabs(); syncAgentsBadge(); syncSwarmBadge();
     if (activeTab === 'files') renderInspectorFilesTab(body, { ctx, modifiedFiles, scope: filesScope, onScopeChange: (next) => { filesScope = next; refresh(); } });
     else if (activeTab === 'tasks') renderTasksTab();
+    else if (activeTab === 'processes') renderInspectorProcessesTab(body, { ctx, nodeId: isProj ? node?.id : conv?.id, showAll: showAllProcesses, onToggleShowAll: (v) => { showAllProcesses = v; refresh(); }, onOpenTerminal: (taskId) => openTerminalPopupModal(ctx, { taskId, onMutated: refresh }), onSyncCount: setProcessesCount });
     else if (activeTab === 'swarm' && isProj) renderInspectorSwarmSection(body, { node, ctx, onRefresh: refresh, onSwarmsLoaded: syncSwarmList });
-    else if (activeTab === 'agents') renderInspectorSubAgentsTab(body, { node: isProj ? node : { id: conv?.id }, ctx, liveSubAgents, onRefresh: refresh, onSubAgentMutated, onSyncSubAgents });
+    else if (activeTab === 'agents') renderInspectorSubAgentsTab(body, { node: isProj ? node : { id: conv?.id }, ctx, liveSubAgents, showAll: showAllAgents, onToggleShowAll: (v) => { showAllAgents = v; refresh(); }, onRefresh: refresh, onSubAgentMutated, onSyncSubAgents });
     else renderInspectorToolsTab(body, { node: node || { id: conv?.id, data: {} }, handoffMd, ctx, onReload });
   };
 
@@ -193,10 +208,25 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     ? subscribeSwarmEvents({ workspaceId: ctx?.state?.workspaceId, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), onEvent: recordSwarmEvent })
     : () => {};
 
+  const refreshProcesses = async () => {
+    if (activeTab === 'processes') { refresh(); return; }
+    try {
+      const api = typeof window !== 'undefined' ? window.matrixApi : null;
+      const targetId = isProj ? node?.id : conv?.id;
+      const filter = targetId ? { nodeId: targetId } : undefined;
+      const res = typeof api?.tasksList === 'function' ? await api.tasksList(filter) : await ctx?.invokeIpc?.('tasks:list', filter);
+      const tasks = Array.isArray(res) ? res : (Array.isArray(res?.tasks) ? res.tasks : []);
+      setProcessesCount(tasks.filter((t) => String(t?.status || '').toLowerCase() === 'running').length);
+    } catch { /* ignore background badge refresh errors */ }
+  };
+
   drawer.append(resizer, head, tabBar, body);
   if (!deferInitialRefresh) refresh();
-  if (ctx?.invokeIpc && (isProj ? node?.id : conv?.id)) { void refreshTasks(); void refreshSwarms(); }
+  if (ctx?.invokeIpc && (isProj ? node?.id : conv?.id)) { void refreshTasks(); void refreshSwarms(); void refreshProcesses(); }
   onVisibilityChange?.(defaultOpen);
 
-  return { el: drawer, toggle, setOpen, isOpen, refresh, refreshTasks, setTasksCount, seedConversationFiles, recordModifiedFile, recordSubAgentEvent, recordSwarmEvent, dispose: () => { unsubSwarms(); if (typeof window !== 'undefined') window.removeEventListener('resize', onWindowResize); if (filesRefreshTimer) clearTimeout(filesRefreshTimer); } };
+  const onTaskEvt = () => { if (drawer.isConnected !== false) void refreshProcesses(); };
+  if (typeof window !== 'undefined') window.addEventListener('matrix:task-updated', onTaskEvt);
+
+  return { el: drawer, toggle, setOpen, isOpen, refresh, refreshTasks, setTasksCount, seedConversationFiles, recordModifiedFile, recordSubAgentEvent, recordSwarmEvent, dispose: () => { unsubSwarms(); if (typeof window !== 'undefined') { window.removeEventListener('resize', onWindowResize); window.removeEventListener('matrix:task-updated', onTaskEvt); } if (filesRefreshTimer) clearTimeout(filesRefreshTimer); if (procPollTimer) clearTimeout(procPollTimer); } };
 }

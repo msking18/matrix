@@ -40,6 +40,14 @@
   --mx-grp-5: #6A9BA6;
   --mx-grp-6: #B38181;
 
+  /* High-contrast syntax highlighting tokens */
+  --mx-syn-kw:   #E0A8FF;
+  --mx-syn-str:  #B8F296;
+  --mx-syn-num:  #FFD07A;
+  --mx-syn-cmt:  #A8B0BE;
+  --mx-syn-type: #8CE2FF;
+  --mx-syn-fn:   #99C2FF;
+
   --mx-scrim: rgb(0 0 0 / 0.72);
   --mx-shadow-float: 0 8px 24px rgb(0 0 0 / 0.7), 0 0 0 1px var(--mx-line-strong);
   --mx-r-data: 2px;

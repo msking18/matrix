@@ -1,5 +1,6 @@
 /** @fileoverview Shared CSP-safe pure-DOM Markdown renderer and plain-text preview stripper. */
 import { renderInlineMarkdown, stripMarkdownPreview } from './markdown-inline.js';
+import { highlightCodeLine } from './code-highlighter.js';
 
 export { stripMarkdownPreview };
 
@@ -54,14 +55,14 @@ function splitGluedHeadings(line) {
   return parts.filter((p) => p.length > 0);
 }
 
-function buildTable(headerLine, bodyLines) {
+function buildTable(headerLine, bodyLines, mdOpts) {
   const wrap = mk('div', 'md-table-wrap'), table = mk('table', 'md-table'), thead = mk('thead'), headRow = mk('tr');
-  for (const cell of splitCells(headerLine)) { const th = mk('th'); renderInlineMarkdown(th, cell); headRow.append(th); }
+  for (const cell of splitCells(headerLine)) { const th = mk('th'); renderInlineMarkdown(th, cell, mdOpts); headRow.append(th); }
   thead.append(headRow);
   const tbody = mk('tbody');
   for (const rowLine of bodyLines) {
     const tr = mk('tr');
-    for (const cell of splitCells(rowLine)) { const td = mk('td'); renderInlineMarkdown(td, cell); tr.append(td); }
+    for (const cell of splitCells(rowLine)) { const td = mk('td'); renderInlineMarkdown(td, cell, mdOpts); tr.append(td); }
     tbody.append(tr);
   }
   table.append(thead, tbody); wrap.append(table); return wrap;
@@ -75,17 +76,19 @@ function buildCodeBlock(lang, lines) {
     setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = 'Copy'; }, 1400);
   });
   head.append(mk('span', null, lang || 'text'), copyBtn);
-  const pre = mk('pre', 'md-pre'); pre.append(mk('code', null, codeText)); wrap.append(head, pre); return wrap;
+  const pre = mk('pre', 'md-pre'), code = mk('code');
+  lines.forEach((ln, idx) => { if (idx > 0) code.append(document.createTextNode('\n')); code.append(highlightCodeLine(ln, lang)); });
+  pre.append(code); wrap.append(head, pre); return wrap;
 }
 
-function renderBlocksInto(container, lines) {
+function renderBlocksInto(container, lines, mdOpts) {
   let inCode = false, fenceChar = '', fenceLen = 0, codeLang = 'text', codeLines = [], para = [], listBlank = false;
   const listStack = [];
 
   const flushPara = () => {
     if (!para.length) return;
     const p = mk('p', 'md-p');
-    para.forEach((ln, idx) => { if (idx > 0) p.append(mk('br')); renderInlineMarkdown(p, ln); });
+    para.forEach((ln, idx) => { if (idx > 0) p.append(mk('br')); renderInlineMarkdown(p, ln, mdOpts); });
     container.append(p);
     para = [];
   };
@@ -106,10 +109,10 @@ function renderBlocksInto(container, lines) {
     if (task) {
       const cb = mk('input', 'md-task-cb', null, { type: 'checkbox', disabled: true, checked: task[1].toLowerCase() === 'x' });
       const span = mk('span', 'md-task-text');
-      renderInlineMarkdown(span, task[2]);
+      renderInlineMarkdown(span, task[2], mdOpts);
       li.append(cb, span);
     } else {
-      renderInlineMarkdown(li, text);
+      renderInlineMarkdown(li, text, mdOpts);
     }
     top.el.append(li);
     top.lastLi = li;
@@ -178,7 +181,7 @@ function renderBlocksInto(container, lines) {
  * @param {string} text Raw markdown string.
  * @returns {HTMLDivElement} Rendered `.md-view` container.
  */
-export function renderSafeMarkdown(text) {
+export function renderSafeMarkdown(text, mdOpts) {
   const view = mk('div', 'md-view');
   const rawLines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
   const expanded = [];
@@ -198,6 +201,6 @@ export function renderSafeMarkdown(text) {
       }
     }
   }
-  renderBlocksInto(view, expanded);
+  renderBlocksInto(view, expanded, mdOpts);
   return view;
 }

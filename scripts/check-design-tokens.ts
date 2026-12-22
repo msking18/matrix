@@ -30,7 +30,7 @@ const LEGACY_ALLOW_PREFIXES: string[] = []; // All views migrated; the gate is n
 
 const EXEMPT_MIGRATED = new Set([
   'components/icon.js', 'components/dom.js', 'components/provider.js', 'components/state-registry.js',
-  'components/shell-dock.js', 'components/command-palette.js', 'components/window-controls.js',
+  'components/command-palette.js', 'components/window-controls.js',
   'components/project-bar.js', 'components/sidebar-background-tasks.js', 'components/shell-bootstrap.js',
   'components/mx-primitives.js', 'components/mx-overlays.js', 'components/mx-decision-card.js',
   'components/dag-color-picker.js', 'components/dag-canvas-toolbar.js', 'components/dag-node-card.js',

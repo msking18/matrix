@@ -17,7 +17,7 @@ export class SwarmOrchestrator {
   private readonly guard: SwarmAdmissionGuard;
   private readonly runners = new Map<string, SwarmWorkerRunner>();
   private readonly workerInputs = new Map<string, SpawnWorkerInput>();
-  private readonly sessionDefaults = new Map<string, { provider?: ProviderId; modelId?: string }>();
+  private readonly sessionDefaults = new Map<string, { provider?: ProviderId; modelId?: string; apiKeyId?: string | null }>();
   private readonly mailboxUnsubs = new Map<string, () => void>();
   private readonly workerWorktrees = new Map<string, SwarmWorkerWorktree>();
   private readonly preservedWorktrees = new Map<string, SwarmWorkerWorktree[]>();
@@ -50,7 +50,7 @@ export class SwarmOrchestrator {
       budgetUsd: input.budgetUsd, budgetTokens, maxConcurrentWorkers: input.maxConcurrentWorkers ?? 4,
       contractLockJson: input.contractLockFiles ? JSON.stringify(input.contractLockFiles) : null,
     });
-    if (input.defaultProvider || input.defaultModelId) this.sessionDefaults.set(session.id, { provider: input.defaultProvider, modelId: input.defaultModelId });
+    if (input.defaultProvider || input.defaultModelId || input.defaultApiKeyId) this.sessionDefaults.set(session.id, { provider: input.defaultProvider, modelId: input.defaultModelId, apiKeyId: input.defaultApiKeyId });
     for (const w of input.workers) {
       const created = this.deps.swarmRepo.createWorker({
         id: w.id, swarmId: session.id, name: w.name, role: w.role, status: 'QUEUED',
@@ -83,7 +83,7 @@ export class SwarmOrchestrator {
         await dispatchWorkerHelper({
           session, worker, spawnInput, deps: this.deps, guard: this.guard,
           runners: this.runners, mailboxUnsubs: this.mailboxUnsubs, workerWorktrees: this.workerWorktrees,
-          workerLoops: this.workerLoops, defaultProvider: defaults?.provider, defaultModelId: defaults?.modelId,
+          workerLoops: this.workerLoops, defaultProvider: defaults?.provider, defaultModelId: defaults?.modelId, defaultApiKeyId: defaults?.apiKeyId,
           checkSwarmBudget: (id) => this.checkSwarmBudget(id), handleWorkerTerminal: (id) => this.handleWorkerTerminal(id),
         });
       } finally { this.dispatchingWorkers.delete(worker.id); }
@@ -146,7 +146,7 @@ export class SwarmOrchestrator {
 
   async resolveConflict(swarmId: string, input: ResolveConflictInput): Promise<SwarmSnapshot> {
     const defaults = this.sessionDefaults.get(swarmId);
-    return resolveSwarmConflict({ swarmId, input, deps: this.deps, workerWorktrees: this.workerWorktrees, preservedWorktrees: this.preservedWorktrees, defaultProvider: defaults?.provider, defaultModelId: defaults?.modelId });
+    return resolveSwarmConflict({ swarmId, input, deps: this.deps, workerWorktrees: this.workerWorktrees, preservedWorktrees: this.preservedWorktrees, defaultProvider: defaults?.provider, defaultModelId: defaults?.modelId, defaultApiKeyId: defaults?.apiKeyId });
   }
 
   getSwarm(swarmId: string): SwarmSnapshot | null {

@@ -76,6 +76,17 @@ export class WorkspaceRuntime {
     this.seedDemo = options.seedDemo ?? (process.env.MATRIX_SEED_DEMO === '1');
     if (options.globalDbPath && options.globalDbPath !== ':memory:' && !options.globalDbPath.startsWith('file:')) {
       this.subagentManager.setGlobalStorePath(join(dirname(options.globalDbPath), 'subagent-runs.json'));
+      this.backgroundTaskManager.setGlobalStorePath(join(dirname(options.globalDbPath), 'background-tasks.json'));
+    }
+    if (options.eventBus) {
+      this.backgroundTaskManager.onChange((tasks) => {
+        options.eventBus?.publish({
+          topic: 'task.updated',
+          source: 'background-task-manager',
+          ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+          payload: { kind: 'background_process', count: tasks.length, running: tasks.filter((t) => t.status === 'running').length },
+        });
+      });
     }
     if (options.workspaceDir === null) this.initUnbound();
     else this.open(resolve(options.workspaceDir ?? process.cwd()), options.dbPath);

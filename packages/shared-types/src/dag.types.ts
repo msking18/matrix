@@ -90,6 +90,7 @@ export interface ConversationNodeRecord {
 export interface ChatOrchestrationRoleCfg {
   provider: ProviderId;
   modelId: string;
+  apiKeyId?: string;
   thinkingLevel?: ThinkingLevel;
 }
 

@@ -88,7 +88,7 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'project:openOrCreate': { req: OpenOrCreateProjectInput; res: WorkspaceContextPayload };
   'settings:update': { req: Partial<MatrixSettings>; res: MatrixSettings };
   'conversation:createNode': {
-    req: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean };
+    req: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean };
     res: { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string };
   };
   'conversation:updateNode': {
@@ -131,8 +131,8 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'workspace:setArchived': { req: { workspaceDir: string; archived: boolean }; res: { workspaceDir: string; archivedAt: string | null } };
   'workspace:listRegistry': { req: { includeArchived?: boolean } | undefined; res: { active: WorkspaceRegistryItem[]; archived: WorkspaceRegistryItem[] } };
   'impromptu:list': { req: { includeArchived?: boolean } | undefined; res: { active: ImpromptuConversationView[]; archived: ImpromptuConversationView[] } };
-  'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string } | undefined; res: { conversation: ImpromptuConversationView } };
-  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: ImpromptuConversationView } };
+  'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null } | undefined; res: { conversation: ImpromptuConversationView } };
+  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: ImpromptuConversationView } };
   'impromptu:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
   'impromptu:getTranscript': { req: { conversationId: string }; res: { conversation: ImpromptuConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
   'impromptu:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };

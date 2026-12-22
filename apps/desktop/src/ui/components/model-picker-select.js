@@ -24,32 +24,41 @@ export function buildUnifiedModelPicker(ctx) {
   const populate = (rawList) => {
     const list = (Array.isArray(rawList) ? rawList : []).filter((m) => m?.provider && m?.modelId && !m.hidden);
     const byProv = new Map();
+    const provKeys = new Map();
     for (const m of list) {
       if (!byProv.has(m.provider)) byProv.set(m.provider, []);
       byProv.get(m.provider).push(m);
+      if (m.apiKeyId) {
+        if (!provKeys.has(m.provider)) provKeys.set(m.provider, new Set());
+        provKeys.get(m.provider).add(m.apiKeyId);
+      }
     }
-    const curKey = ctx?.state?.activeProvider && ctx?.state?.activeModelId ? `${ctx.state.activeProvider}::${ctx.state.activeModelId}` : '';
+    const curExact = ctx?.state?.activeProvider && ctx?.state?.activeModelId ? `${ctx.state.activeProvider}::${ctx.state.activeApiKeyId || ''}::${ctx.state.activeModelId}` : '';
+    const curPair = ctx?.state?.activeProvider && ctx?.state?.activeModelId ? `${ctx.state.activeProvider}::${ctx.state.activeModelId}` : '';
     modelSel.replaceChildren();
-    let matchedCur = false;
+    let matchedKey = '';
     for (const [prov, items] of byProv.entries()) {
       const grp = mk('optgroup', null, null, null, { label: prov.toUpperCase() });
+      const multiKey = (provKeys.get(prov)?.size || 0) > 1;
       for (const m of items) {
-        const key = `${m.provider}::${m.modelId}`;
-        if (key === curKey) matchedCur = true;
-        grp.append(mk('option', null, m.displayName || m.modelId, null, { value: key }));
+        const key = `${m.provider}::${m.apiKeyId || ''}::${m.modelId}`;
+        if (key === curExact) matchedKey = key;
+        else if (!matchedKey && `${m.provider}::${m.modelId}` === curPair) matchedKey = key;
+        const label = (m.displayName || m.modelId) + (multiKey && m.keyLabel ? ` (${m.keyLabel})` : '');
+        grp.append(mk('option', null, label, null, { value: key }));
       }
       modelSel.append(grp);
     }
     if (!byProv.size) {
       const grp = mk('optgroup', null, null, null, { label: defProv.toUpperCase() });
       const fallbackId = ctx?.state?.activeModelId || DEFAULT_MODELS[defProv] || 'gemini-2.5-pro';
-      grp.append(mk('option', null, fallbackId, null, { value: `${defProv}::${fallbackId}` }));
+      grp.append(mk('option', null, fallbackId, null, { value: `${defProv}::${ctx?.state?.activeApiKeyId || ''}::${fallbackId}` }));
       modelSel.append(grp);
     }
     const custGrp = mk('optgroup', null, null, null, { label: 'CUSTOM' });
     custGrp.append(mk('option', null, 'Custom model ID...', null, { value: '__custom__' }));
     modelSel.append(custGrp);
-    if (matchedCur) modelSel.value = curKey;
+    if (matchedKey) modelSel.value = matchedKey;
     customRow.style.display = modelSel.value === '__custom__' ? '' : 'none';
   };
 
@@ -68,9 +77,9 @@ export function buildUnifiedModelPicker(ctx) {
   }
   wrap.append(field('Model', modelSel), customRow);
   const getSelection = () => {
-    if (modelSel.value === '__custom__') return { provider: provSel.value, modelId: customIn.value.trim() || DEFAULT_MODELS[provSel.value] || 'gemini-2.5-pro' };
-    const [provider, ...rest] = String(modelSel.value || '').split('::');
-    return { provider: provider || defProv, modelId: rest.join('::') || DEFAULT_MODELS[defProv] || 'gemini-2.5-pro' };
+    if (modelSel.value === '__custom__') return { provider: provSel.value, modelId: customIn.value.trim() || DEFAULT_MODELS[provSel.value] || 'gemini-2.5-pro', apiKeyId: null };
+    const [provider, apiKeyId, ...rest] = String(modelSel.value || '').split('::');
+    return { provider: provider || defProv, modelId: rest.join('::') || DEFAULT_MODELS[defProv] || 'gemini-2.5-pro', apiKeyId: apiKeyId || null };
   };
   return { el: wrap, getSelection };
 }

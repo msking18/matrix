@@ -11,7 +11,7 @@ import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
 import { mountAutomationsStudioView } from './views/automations-studio.view.js';
 import { openCommandPalette } from './components/command-palette.js';
 import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
-import { mountSidebarBackgroundTasks, renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
+import { renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
 import { openAddProjectModal } from './components/workspace-modals.js';
 import { mountWindowControls } from './components/window-controls.js';
 import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } from './components/auth-client.js';
@@ -20,7 +20,7 @@ import { loadLastModelSelection } from './components/harness-draft-store.js';
 import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
-import { mountShellDock } from './components/shell-dock.js';
+import { openTerminalPopupModal } from './components/terminal-popup-modal.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
@@ -49,8 +49,8 @@ export function createAppController() {
   let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null, dockCtrl = null, manualPanelOverride = null;
   const els = Object.fromEntries([
     'main-view', 'project-bar', 'hardware-pill', 'spend-ticker', 'workspace-badge', 'vcs-badge', 'sidebar-conversations',
-    'sidebar-quick-chats', 'sidebar-tasks-list', 'clear-tasks-btn', 'new-quick-chat-btn', 'automations-rail-btn', 'refresh-telemetry-btn', 'workspace-switcher-btn', 'workspace-settings-btn', 'new-conversation-btn',
-    'settings-btn', 'keys-rail-btn', 'dock-toggle-btn', 'sidebar-rail', 'sidebar-collapse-btn', 'conversations-panel', 'bottom-dock', 'cmdk-btn', 'crumb-workspace', 'crumb-node', 'crumb-phase',
+    'sidebar-quick-chats', 'new-quick-chat-btn', 'automations-rail-btn', 'refresh-telemetry-btn', 'workspace-switcher-btn', 'workspace-settings-btn', 'new-conversation-btn',
+    'settings-btn', 'keys-rail-btn', 'dock-toggle-btn', 'sidebar-rail', 'sidebar-collapse-btn', 'conversations-panel', 'cmdk-btn', 'crumb-workspace', 'crumb-node', 'crumb-phase',
     'sidebar-runtime-label', 'os-latency', 'os-engine-status', 'os-engine-dot', 'sb-engine-btn', 'sb-hw-btn', 'sb-spend-btn',
   ].map((id) => [id, document.getElementById(id)]));
   const railButtons = Array.from(document.querySelectorAll('#sidebar-rail [data-view]'));
@@ -145,10 +145,10 @@ export function createAppController() {
   const switchWorkspace = (dirOrId, opts = {}) => safe(() => workspaceNav.switchWorkspace(dirOrId, opts), 'Failed to switch workspace');
   const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('impromptu:list', { includeArchived: false }); state.impromptuConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
   const openSettingsDrawer = () => switchView('settings');
-  const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
+  const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
   const createNewConversation = () => safe(async () => {
     if (!state.workspaceDir) { showToast('Open a project workspace first', 'error'); return; }
-    const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId, thinkingLevel: state.thinkingLevel });
+    const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel });
     await loadHealth(); if (res?.node?.id) await openNodeHarness(res.node.id);
   }, 'Failed to create conversation');
   const toggleConvPanel = () => { const p = els['conversations-panel']; if (!p) return; manualPanelOverride = p.hidden; syncConvPanelVisibility(state.activeView); };
@@ -157,18 +157,16 @@ export function createAppController() {
     invokeIpc: scopedIpc, authedFetch, state, jumpToDagNode, refreshTopTelemetry, syncTelemetryInterval, showToast, switchView, switchWorkspace, setSelectedNodeInfo,
     applyWorkspaceContext, loadWorkspaceContext, refreshWorkspaceHealth: () => Promise.all([loadHealth(), syncPooledActivity(ctx, projectBar)]),
     openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation, createQuickChat, openVaultTab,
-    toggleDock: () => dockCtrl?.toggle?.(), toggleConvPanel,
+    toggleDock: () => openTerminalPopupModal(ctx), toggleConvPanel,
     openAutomationsModal: (nodeId) => openAutomationsDialog(ctx, nodeId ?? state.selectedNodeId, () => (state.activeView === 'dag' ? switchView('dag') : undefined)), refreshQuickChats,
   };
 
   mountWindowControls();
-  dockCtrl = mountShellDock(els['bottom-dock'], { ctx });
   chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
-  const sidebarTasks = mountSidebarBackgroundTasks({ listEl: els['sidebar-tasks-list'], clearBtn: els['clear-tasks-btn'], invokeIpc: scopedIpc, showToast, openNodeHarness });
   workspaceNav = createWorkspaceNavController({
     state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
     syncActivity: () => syncPooledActivity(ctx, projectBar),
-    refreshTopTelemetry, refreshSidebarTasks: () => sidebarTasks?.refresh?.(), switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+    refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
   });
   projectBar = mountProjectBar(els['project-bar'], {
     state, onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir), onOpenNew: () => openAddProjectModal(ctx),
@@ -186,14 +184,14 @@ export function createAppController() {
     ['refresh-telemetry-btn', refreshTopTelemetry], ['workspace-switcher-btn', () => openCommandPalette(ctx, { initialPrefix: '#' })],
     ['workspace-settings-btn', () => { state.settingsScope = 'project'; state.settingsTab = 'workspace-policy'; return switchView('settings'); }], ['new-conversation-btn', createNewConversation],
     ['new-quick-chat-btn', createQuickChat], ['cmdk-btn', () => openCommandPalette(ctx)],
-    ['dock-toggle-btn', () => dockCtrl?.toggle?.()], ['sidebar-collapse-btn', toggleConvPanel],
+    ['dock-toggle-btn', () => openTerminalPopupModal(ctx)], ['sidebar-collapse-btn', toggleConvPanel],
     ['sb-engine-btn', () => openVaultTab('vault')], ['sb-hw-btn', () => switchView('finops')], ['sb-spend-btn', () => switchView('finops')],
   ]) els[id]?.addEventListener('click', () => { void fn(); });
 
   window.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'k') { ev.preventDefault(); void openCommandPalette(ctx); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'b') { ev.preventDefault(); toggleConvPanel(); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === '`') { ev.preventDefault(); dockCtrl?.toggle?.(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === '`') { ev.preventDefault(); openTerminalPopupModal(ctx); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === ',') { ev.preventDefault(); void switchView('settings'); return; }
     if (!ev.ctrlKey || ev.altKey || ev.shiftKey) return;
     if (ev.key === '0') { ev.preventDefault(); void switchView('launchpad'); return; }

@@ -156,7 +156,7 @@ const LOCAL_PROBES: Record<LocalRuntimeId, string> = { ollama: 'http://127.0.0.1
 /** Resolves a cloud or local LLM provider adapter for `AgentTurnRunner`. */
 export async function resolveRunnerAdapter(params: {
   provider: ProviderId; keysRepo: ApiKeysRepository; enclave: VaultEnclave;
-  localRuntimeUrls?: Record<string, string>; ollamaBaseUrl?: string; fetchFn?: FetchLike; activeApiKeyId?: string | null;
+  localRuntimeUrls?: Record<string, string>; ollamaBaseUrl?: string; fetchFn?: FetchLike; activeApiKeyId?: string | null; modelId?: string;
 }): Promise<{ adapter?: LLMProviderAdapter; apiKeyId: string | null; isFreeTier?: boolean; fallbackReason?: string }> {
   const fetchFn = params.fetchFn ?? fetch, urls = params.localRuntimeUrls;
   if (LOCAL_PROVIDERS.has(params.provider)) {
@@ -170,7 +170,13 @@ export async function resolveRunnerAdapter(params: {
   }
   const keys = params.keysRepo.listKeys().filter((k) => k.provider === params.provider && k.status === 'ACTIVE');
   if (keys.length === 0) return { apiKeyId: null, fallbackReason: `no active ${params.provider} API key` };
-  const ordered = params.activeApiKeyId ? [...keys.filter((k) => k.id === params.activeApiKeyId), ...keys.filter((k) => k.id !== params.activeApiKeyId)] : keys;
+  let preferredKeyId = params.activeApiKeyId ?? null;
+  if (!preferredKeyId && params.modelId && typeof params.keysRepo.listDiscoveredModels === 'function') {
+    const vis = params.keysRepo.listDiscoveredModels({ provider: params.provider })
+      .find((m) => m.modelId === params.modelId && m.isVisible !== false && m.apiKeyId && keys.some((k) => k.id === m.apiKeyId));
+    if (vis?.apiKeyId) preferredKeyId = vis.apiKeyId;
+  }
+  const ordered = preferredKeyId ? [...keys.filter((k) => k.id === preferredKeyId), ...keys.filter((k) => k.id !== preferredKeyId)] : keys;
   let keyRec = ordered[0], isDemo = true;
   for (const k of ordered) if (!(await params.enclave.withEphemeralSecret(k.encryptedKey, (b) => b.toString('utf8').startsWith('matrix-demo-')))) { keyRec = k; isDemo = false; break; }
   if (isDemo) return { apiKeyId: keyRec.id, fallbackReason: `demo vault key ${keyRec.keyHint}` };
