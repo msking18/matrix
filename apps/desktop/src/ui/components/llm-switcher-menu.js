@@ -168,6 +168,11 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onHotSwap, onForkA
     for (const r of bodyList.querySelectorAll('.llm-provider-row')) r.classList.remove('is-hovered');
   };
 
+  const centerInScrollBox = (box, el) => {
+    if (!box || !el || typeof box.getBoundingClientRect !== 'function') return;
+    const br = box.getBoundingClientRect(), er = el.getBoundingClientRect();
+    if (br.height && er.height) box.scrollTop = Math.max(0, (er.top - br.top) + box.scrollTop - Math.floor((br.height - er.height) / 2));
+  };
   const showFlyout = (prov, provModels, rowEl) => {
     cancelClose();
     hoveredProv = prov;
@@ -206,6 +211,8 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onHotSwap, onForkA
     const viewportTop = Math.max(bounds.top, Math.min(rowRect.top - 4, bounds.bottom - flyHeight));
     flyout.style.top = `${viewportTop - popRect.top - (pop.clientTop || 0)}px`;
     if (popRect.right + (flyout.offsetWidth || 340) > bounds.right) flyout.classList.add('flip-left');
+    const activeEl = flyout.querySelector?.('.llm-flyout-item.is-active');
+    if (activeEl) centerInScrollBox(flyout, activeEl); else flyout.scrollTop = 0;
   };
 
   const paint = () => {
@@ -219,7 +226,7 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onHotSwap, onForkA
     const curKeyLabel = curKeyMatch?.keyLabel || (roleTarget === 'active' ? ctx?.state?.activeKeyLabel : '') || '';
     roleHint.textContent = `${desc}: ${curTarget.provider || '—'}${curKeyLabel ? ` (${curKeyLabel})` : ''} / ${curTarget.modelId || 'same as executor'}`;
     const isRole = roleTarget === 'orchestrator' || roleTarget === 'subAgent';
-    for (const [id, b] of roleBtns) b.classList?.toggle?.('is-active', id === roleTarget);
+    for (const [id, b] of roleBtns) { const on = id === roleTarget; b.classList?.toggle?.('is-active', on); b.setAttribute?.('aria-pressed', String(on)); }
 
     const q = query.trim().toLowerCase();
     bodyList.replaceChildren();
@@ -271,6 +278,8 @@ export function createSwitcherMenu(pop, ctx, { onSelectModel, onHotSwap, onForkA
       );
       bodyList.append(row);
     }
+    const actProv = bodyList.querySelector?.('.llm-provider-row.is-active');
+    if (actProv) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => centerInScrollBox(bodyList, actProv)); else centerInScrollBox(bodyList, actProv); }
   };
 
   flyout.addEventListener('mouseenter', cancelClose);

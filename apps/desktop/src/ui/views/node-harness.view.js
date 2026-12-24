@@ -15,7 +15,7 @@ import { openFileViewerModal } from '../components/file-viewer-modal.js';
 import { openTerminalPopupModal } from '../components/terminal-popup-modal.js';
 import { formatApiError } from '../components/error-formatter.js';
 import { createHarnessTaskBar } from '../components/harness-task-bar.js';
-import { handleHarnessSlashCommand, persistThreadPrefs, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
+import { bindHarnessWindowEvents, extractLastPromptTokensFromTx, handleHarnessSlashCommand, persistThreadPrefs, resolveEffectiveHarnessModel, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
 import { inferFallbackContextWindow, inferPricingCliffTokens, renderPendingTurnCard, tryInvokeAutomationSlash } from './node-harness-bindings.helper.js';
 
 const mk = (tag, cls) => Object.assign(document.createElement(tag), cls ? { className: cls } : {});
@@ -33,15 +33,17 @@ export async function mountNodeHarnessView(container, ctx) {
     if (disposed) return;
     const d = ev?.detail || {}, ht = ctx?.state?.harnessTarget;
     const sameTarget = !ht || (ht.mode === mode && (mode === 'project' ? ht.nodeId === node?.id : ht.conversationId === conv?.id));
-    if (sameTarget && d.provider && d.modelId) { curProvider = d.provider; curModelId = d.modelId; header?.syncModel?.(curProvider, curModelId); }
+    if (sameTarget && d.provider && d.modelId) { curProvider = d.provider; curModelId = d.modelId; syncHeaderModel(); }
     const th = resolveModelThinking(ctx, d.provider || curProvider, d.modelId || curModelId);
     composer?.syncThinking?.(d.supportsThinking ?? th.supportsThinking, d.thinkingLevel ?? th.thinkingLevel, d.provider || curProvider, d.modelId || curModelId);
     ctx?.state?.syncHarnessContext?.();
   };
-  window.addEventListener('matrix:model-changed', onModelChanged);
+  const onOrchestrateChanged = (ev) => { if (disposed || subagentRun) return; curOrchestrate = Boolean(ev?.detail?.orchestrateEnabled); syncHeaderModel(); syncComposerContext(); };
+  const onOrchestrationChanged = () => { if (disposed || subagentRun) return; syncHeaderModel(); syncComposerContext(); };
+  const unbindWinEvents = bindHarnessWindowEvents({ onModelChanged, onOrchestrateChanged, onOrchestrationChanged });
   if (ctx?.state) ctx.state.activeHarnessCleanup = () => {
     disposed = true; stopStream(); nodeEventsEs?.close(); nodeEventsEs = null; unsubTasks?.(); unsubTasks = null;
-    trailNav?.dispose?.(); subBridge?.dispose?.(); taskBar?.dispose?.(); composer?.dispose?.(); drawer?.dispose?.(); window.removeEventListener('matrix:model-changed', onModelChanged);
+    trailNav?.dispose?.(); subBridge?.dispose?.(); taskBar?.dispose?.(); composer?.dispose?.(); drawer?.dispose?.(); unbindWinEvents();
     if (ctx?.state) {
       ctx.state.syncHarnessModel = null;
       ctx.state.syncHarnessContext = null;
@@ -52,13 +54,18 @@ export async function mountNodeHarnessView(container, ctx) {
 
   let node = null, groups = [], conv = null, handoffMd = '', transcript = [], subagentRun = null, initialRunId;
   try { ({ node, groups, conv, handoffMd, transcript, subagentRun, activeRunId: initialRunId } = await loadHarnessTarget(ctx, mode, target)); }
-  catch (err) { if (disposed) return; ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
-  if (disposed) return;
+  catch (err) { unbindWinEvents(); if (disposed) return; ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
+  if (disposed) { unbindWinEvents(); return; }
   const isReadOnly = Boolean(mode === 'project' && node?.data?.readOnly);
 
   let curProvider = (mode === 'project' ? node.data?.provider : conv.provider) || ctx?.state?.activeProvider || 'gemini';
   let curModelId = (mode === 'project' ? node.data?.modelId : conv.modelId) || ctx?.state?.activeModelId || 'gemini-2.5-pro';
   let curApiKeyId = mode === 'project' ? (node.data?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null) : (conv?.activeApiKeyId ?? ctx?.state?.activeApiKeyId ?? null);
+  let curOrchestrate = Boolean(!subagentRun && (mode === 'project' ? node.data?.orchestrateEnabled : conv?.orchestrateEnabled));
+  const chatOrch = mode === 'project' ? node?.data?.orchestrationOverride : conv?.orchestrationOverride;
+  if (ctx?.state) ctx.state.orchestration = { ...(ctx.state.settings?.orchestration || {}), ...(chatOrch || {}) };
+  const effectiveModel = () => (subagentRun ? { provider: curProvider, modelId: curModelId, isOrchestrator: false } : resolveEffectiveHarnessModel({ ctx, mode, node, conv, baseProvider: curProvider, baseModelId: curModelId, orchestrateEnabled: curOrchestrate }));
+  const syncHeaderModel = () => { const eff = effectiveModel(); header?.syncModel?.(eff.provider, eff.modelId, eff.isOrchestrator); };
   const txTotals = sumTx(transcript);
   let curCost = mode === 'project' ? Math.max(Number(node.data?.costUsd || 0), txTotals.cost) : Number(conv.totalCostUsd ?? txTotals.cost);
   let curTokens = mode === 'project' ? Math.max(Number(node.data?.tokens || 0), txTotals.tokens) : Number(conv.totalTokens ?? txTotals.tokens);
@@ -68,19 +75,6 @@ export async function mountNodeHarnessView(container, ctx) {
   const shell = mk('section', 'harness-shell'), main = mk('div', 'harness-main'), trailEl = mk('div', 'harness-trail');
   let drawer = null, browserPane = null, lastActualPromptTokens = 0;
 
-  const extractLastPromptTokensFromTx = (entries) => {
-    let found = 0;
-    for (const e of entries || []) {
-      for (const ev of e?.events || []) {
-        if (ev?.eventType === 'status' && ev?.payload?.state === 'CONTEXT_USAGE' && Number(ev.payload.promptTokens) > 0) {
-          found = Number(ev.payload.promptTokens);
-        } else if (ev?.eventType === 'turn_completed' && Number(ev?.payload?.lastStepPromptTokens) > 0) {
-          found = Number(ev.payload.lastStepPromptTokens);
-        }
-      }
-    }
-    return found;
-  };
   lastActualPromptTokens = extractLastPromptTokensFromTx(transcript);
 
   const estimateSystemToolTokens = () => {
@@ -93,10 +87,11 @@ export async function mountNodeHarnessView(container, ctx) {
   };
 
   const syncComposerContext = () => {
+    const eff = effectiveModel();
     const modelList = ctx?.state?.availableModels || ctx?.state?.discoveredModels || ctx?.state?.models || [];
-    const disc = modelList.find((m) => m.provider === curProvider && m.modelId === curModelId)
-      || modelList.find((m) => m.modelId === curModelId);
-    const contextWindow = Number(disc?.contextWindow) > 0 ? Number(disc.contextWindow) : inferFallbackContextWindow(curModelId);
+    const disc = modelList.find((m) => m.provider === eff.provider && m.modelId === eff.modelId)
+      || modelList.find((m) => m.modelId === eff.modelId);
+    const contextWindow = Number(disc?.contextWindow) > 0 ? Number(disc.contextWindow) : inferFallbackContextWindow(eff.modelId);
     const list = Array.isArray(transcript) ? transcript : [];
     let startIdx = 0;
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -113,8 +108,8 @@ export async function mountNodeHarnessView(container, ctx) {
       return sum;
     }, 0);
     composer?.syncContextStats?.({
-      provider: curProvider,
-      modelId: curModelId,
+      provider: eff.provider,
+      modelId: eff.modelId,
       contextWindow,
       maxOutputTokens: ctx?.state?.settings?.maxOutputTokens,
       contextWindowCapMode: ctx?.state?.settings?.contextWindowCapMode || 'auto',
@@ -124,7 +119,7 @@ export async function mountNodeHarnessView(container, ctx) {
       systemToolTokens: estimateSystemToolTokens(),
       actualPromptTokens: lastActualPromptTokens,
       historyChars,
-      pricingCliffTokens: inferPricingCliffTokens(curModelId),
+      pricingCliffTokens: inferPricingCliffTokens(eff.modelId),
     });
   };
   const reloadTx = async (exactTotals = false) => {
@@ -185,9 +180,10 @@ export async function mountNodeHarnessView(container, ctx) {
   const handleDelete = () => (mode === 'impromptu' ? promptDeleteImpromptu(ctx, conv, () => ctx?.switchView?.('launchpad')) : promptDeleteNode(ctx, node, () => ctx?.switchView?.('dag')));
   const handleSlashCommand = ({ command, args }) => handleHarnessSlashCommand({ command, args, mode, node, curProvider, curModelId, ctx, handleArchive, reloadTx });
 
+  const initEff = effectiveModel();
   const header = buildHarnessHeader({
     mode, title: mode === 'project' ? (node.data?.label || node.id) : conv.title, subagentRun,
-    provider: curProvider, modelId: curModelId, costUsd: curCost, totalTokens: curTokens, ...statsExtra(), node, groups, conv, ctx,
+    provider: initEff.provider, modelId: initEff.modelId, isOrchestrator: initEff.isOrchestrator, costUsd: curCost, totalTokens: curTokens, ...statsExtra(), node, groups, conv, ctx,
     onBack: () => (subagentRun ? (subagentRun.parentNodeId ? ctx?.openNodeHarness?.(subagentRun.parentNodeId) : ctx?.switchView?.('dag')) : mode === 'project' && ctx?.jumpToDagNode ? ctx.jumpToDagNode(node.id) : ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad')),
     onRename: async (nextTitle) => { if (mode === 'project') { node.data = { ...(node.data || {}), label: nextTitle }; ctx?.setSelectedNodeInfo?.({ id: node.id, label: nextTitle, phase: node.data?.phase, provider: curProvider, modelId: curModelId }); } else { conv.title = nextTitle; await ctx?.refreshQuickChats?.(); } },
     onNodePatch: (patch) => { node.data = { ...(node.data || {}), ...patch }; ctx?.setSelectedNodeInfo?.({ id: node.id, label: node.data?.label || node.id, phase: node.data?.phase, provider: curProvider, modelId: curModelId }); },
@@ -252,7 +248,8 @@ export async function mountNodeHarnessView(container, ctx) {
       const uEntry = userEntry(input, curProvider, curModelId, res.userTurnId, res.userTurnIndex);
       if (Array.isArray(transcript)) transcript.push(uEntry);
       composer.resetInputs(); trail.appendUserTurn(uEntry); syncComposerContext(); for (const fp of input.filePaths || []) drawer?.recordModifiedFile?.(fp, '', '', 'ATTACHED');
-      attachLiveStream(res.runId, trail.beginStreamingTurn(res.turnId, curProvider, curModelId));
+      const eff = effectiveModel();
+      attachLiveStream(res.runId, trail.beginStreamingTurn(res.turnId, eff.provider, eff.modelId));
     } catch (err) { stopStream(); ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   };
   const handleAbort = async () => { if (!activeRunId) return; try { const r = await (await (ctx.authedFetch || fetch)('/api/turns/' + encodeURIComponent(activeRunId) + '/abort', { method: 'POST' })).json().catch(() => null); if (!r?.aborted) stopStream(); } catch (err) { stopStream(); ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); } };
@@ -271,16 +268,15 @@ export async function mountNodeHarnessView(container, ctx) {
   if (ctx?.state) {
     ctx.state.onPaneAttach = snapBottom;
     const initThink = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking);
-    const chatOrch = mode === 'project' ? node?.data?.orchestrationOverride : conv?.orchestrationOverride;
-    ctx.state.orchestration = { ...(ctx.state.settings?.orchestration || {}), ...(chatOrch || {}) };
     ctx.state.persistChatOrchestration = (roleTarget, nextCfg) => {
       const cur = (mode === 'project' ? node?.data?.orchestrationOverride : conv?.orchestrationOverride) || {};
       const merged = { ...cur, [roleTarget]: nextCfg };
       persistThreadPrefs(ctx, mode, node, conv, { orchestrationOverride: merged });
       if (ctx?.state) ctx.state.orchestration = { ...(ctx.state.settings?.orchestration || {}), ...merged };
+      syncHeaderModel(); syncComposerContext();
     };
     ctx.state.syncHarnessContext = syncComposerContext;
-    ctx.state.syncHarnessModel = (provider, modelId, _displayName, apiKeyId) => { curProvider = provider || curProvider; curModelId = modelId || curModelId; if (apiKeyId !== undefined) curApiKeyId = apiKeyId; header.syncModel(curProvider, curModelId); const th = resolveModelThinking(ctx, curProvider, curModelId); composer?.syncThinking?.(th.supportsThinking, ctx.state.thinkingLevel || th.thinkingLevel, curProvider, curModelId); syncComposerContext(); };
+    ctx.state.syncHarnessModel = (provider, modelId, _displayName, apiKeyId) => { curProvider = provider || curProvider; curModelId = modelId || curModelId; if (apiKeyId !== undefined) curApiKeyId = apiKeyId; syncHeaderModel(); const th = resolveModelThinking(ctx, curProvider, curModelId); composer?.syncThinking?.(th.supportsThinking, ctx.state.thinkingLevel || th.thinkingLevel, curProvider, curModelId); syncComposerContext(); };
     ctx.state.onPaneActivate = () => { const th = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking); ctx.state.syncLlmSwitcher?.(curProvider, curModelId, undefined, th, curApiKeyId); syncComposerContext(); trailNav?.sync?.(); };
     ctx.state.syncLlmSwitcher?.(curProvider, curModelId, undefined, initThink, curApiKeyId);
   }

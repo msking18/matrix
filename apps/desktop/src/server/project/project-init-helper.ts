@@ -2,7 +2,7 @@
  * @fileoverview Helper for opening local projects, initializing new project workspaces,
  * and cloning remote Git repositories with offline fallback (`apps/desktop`).
  */
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
@@ -50,7 +50,7 @@ export async function openOrCreateProjectWorkspace(
     const targetDir = !input.usePathAsRoot && input.name?.trim() ? resolve(input.path, input.name.trim()) : resolve(input.path);
     mkdirSync(targetDir, { recursive: true });
     if (input.initGit !== false) {
-      try { execSync('git init', { cwd: targetDir, timeout: 3000, stdio: 'ignore' }); } catch { /* ignore */ }
+      try { execFileSync('git', ['init'], { cwd: targetDir, timeout: 3000, stdio: 'ignore', windowsHide: true }); } catch { /* ignore */ }
     }
     ensureMatrixGitExcluded(targetDir);
     const ctx = await workspaceService.switchWorkspace(targetDir);
@@ -62,7 +62,7 @@ export async function openOrCreateProjectWorkspace(
   if (!remoteUrl) throw new Error('Remote repository URL must be non-empty');
   const targetDir = resolve(input.path);
   mkdirSync(resolve(targetDir, '..'), { recursive: true });
-  try { execSync(`git clone "${remoteUrl}" "${targetDir}"`, { timeout: 6000, stdio: 'ignore' }); } catch { /* offline fallback */ }
+  try { execFileSync('git', ['clone', remoteUrl, targetDir], { timeout: 6000, stdio: 'ignore', windowsHide: true }); } catch { /* offline fallback */ }
   if (!existsSync(targetDir)) {
     mkdirSync(join(targetDir, '.matrix'), { recursive: true });
     writeFileSync(

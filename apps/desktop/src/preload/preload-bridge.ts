@@ -45,6 +45,7 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'workspace:getSettings', 'workspace:updateSettings', 'workspace:resetSettings', 'orchestrator:resolveToolApproval',
   'dashboard:getFinOpsSummary', 'dashboard:getHardwareTelemetry', 'hardware:unloadLocalModel', 'finops:updateModelPricing', 'checkpoints:cleanup',
   'provenance:reconcileWorkspace',
+  'notifications:list', 'notifications:markRead', 'notifications:markAllRead', 'notifications:dismiss', 'notifications:clear',
 ]);
 
 /** Typed preload bridge exposed to the sandboxed Renderer via `contextBridge`. */

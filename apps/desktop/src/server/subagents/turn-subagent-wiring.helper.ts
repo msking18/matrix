@@ -15,6 +15,7 @@ import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import type { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
 import type { SubAgentManager } from './subagent-manager.ts';
 import { type OrchestrationSettingsView, runSubAgentDelegation, type SubAgentDelegationParams } from './subagent-runner.ts';
+import { clampDelegationBudget, type UserBudgetCeiling } from '../turns/budget-telemetry.helper.ts';
 
 /** Workspace slice required by {@link buildSubAgentToolHooks}. */
 export interface SubAgentWiringWorkspace {
@@ -67,6 +68,8 @@ export interface BuildSubAgentHooksParams {
   mailbox?: SwarmIpcMailbox;
   worktreeCoordinator?: SwarmWorktreeCoordinator;
   isolation?: 'shared' | 'worktree';
+  eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
+  getBudgetCeiling?: () => UserBudgetCeiling;
   backgroundTaskManager?: BackgroundTaskManager;
   stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
   emitProgress: (message: string, meta?: Record<string, unknown>) => void;
@@ -92,23 +95,36 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
   } : (fsWorkingDir ? { workspaceDir: fsWorkingDir, memoryWorkspaceDir: memoryWorkspaceDir ?? fsWorkingDir, scanner, skillsManager, mcpRegistry } : null);
 
   const mgr = ws?.subagentManager ?? params.subagentManager;
-  const spawnSubagent = (a: Record<string, unknown>) => {
+  const spawnSubagent = async (a: Record<string, unknown>) => {
     const isImpromptu = parentTarget.mode === 'impromptu';
     const isolation = isImpromptu ? 'shared' : (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
     const background = Boolean(a.background);
     const fastPath = !background && isolation !== 'worktree';
+    let budgetUsd = typeof a.budgetUsd === 'number' ? a.budgetUsd : undefined;
+    let budgetTokens = typeof a.budgetTokens === 'number' ? a.budgetTokens : undefined;
+    let maxSteps = typeof a.maxSteps === 'number' ? a.maxSteps : undefined;
+    if (params.getBudgetCeiling) {
+      const clamped = clampDelegationBudget({ budgetUsd, budgetTokens, maxSteps }, params.getBudgetCeiling());
+      if (clamped.exhausted) return { ok: false, error: 'User budget ceiling is exhausted; cannot spawn sub-agent.' };
+      budgetUsd = clamped.applied.budgetUsd ?? undefined;
+      budgetTokens = clamped.applied.budgetTokens ?? undefined;
+      maxSteps = clamped.applied.maxSteps;
+    }
     const base = {
       task: String(a.task ?? ''),
       role: typeof a.role === 'string' ? a.role : undefined,
       targetFiles: Array.isArray(a.targetFiles) ? a.targetFiles.map(String) : undefined,
       thinkingLevel: typeof a.thinkingLevel === 'string' ? (a.thinkingLevel as ThinkingLevel) : undefined,
       workspaceSettings, authorizeTool, isolation, fastPath, ...(fastPath && params.turnId ? { parentTurnId: params.turnId } : {}),
+      ...(budgetUsd !== undefined ? { budgetUsd } : {}),
+      ...(budgetTokens !== undefined ? { budgetTokens } : {}),
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
       depth: 0, parentTarget, rt, settings, emitProgress, resolveAdapter, executeTool,
     };
     if (mgr) {
       return mgr.spawn({
         ...base, background, batchId: typeof a.batchId === 'string' ? a.batchId : batchId,
-        parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator,
+        parentSignal: sig, isolation, artifactStore, mailbox, worktreeCoordinator, eventBus: params.eventBus,
         ...(isolation === 'worktree' && stopScopedProcesses ? { stopScopedProcesses } : {}),
       });
     }

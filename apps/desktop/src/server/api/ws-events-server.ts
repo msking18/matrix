@@ -40,14 +40,14 @@ export function handleV1EventsSse(
   const writeEvent = (evt: MatrixEvent): void => {
     if (closed || res.writableEnded || res.destroyed) return;
     if (!canReceiveEvent(principal, evt, filterWs)) return;
-    res.write(`event: ${evt.topic}\nid: ${evt.id}\ndata: ${JSON.stringify(evt)}\n\n`);
+    try { res.write(`event: ${evt.topic}\nid: ${evt.id}\ndata: ${JSON.stringify(evt)}\n\n`); } catch { cleanup(); }
   };
 
   req.socket?.setTimeout?.(0);
   req.socket?.setNoDelay?.(true);
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   (res as ServerResponse & { flushHeaders?: () => void }).flushHeaders?.();
-  res.write(': connected\n\n');
+  try { res.write(': connected\n\n'); } catch { cleanup(); return; }
 
   const lastId = typeof req.headers['last-event-id'] === 'string' ? req.headers['last-event-id'].trim() : '';
   if (lastId) {
@@ -58,8 +58,13 @@ export function handleV1EventsSse(
 
   unsub = eventBus.subscribe(topics, writeEvent);
   req.once('close', cleanup);
+  req.once('error', cleanup);
   res.once('close', cleanup);
-  timer = setInterval(() => { if (!closed && !res.writableEnded && !res.destroyed) res.write(': heartbeat\n\n'); }, heartbeatMs);
+  res.once('error', cleanup);
+  timer = setInterval(() => {
+    if (closed || res.writableEnded || res.destroyed) return;
+    try { res.write(': heartbeat\n\n'); } catch { cleanup(); }
+  }, heartbeatMs);
   timer.unref?.();
 }
 
@@ -73,7 +78,11 @@ export function handleV1EventsUpgrade(
     apiTokens: ApiTokensStore; eventBus: DaemonEventBus; activeSockets: Set<Duplex>;
   },
 ): void {
-  const url = new URL(req.url ?? '/', ctx.baseUrl);
+  let url: URL;
+  try { url = new URL(req.url ?? '/', ctx.baseUrl); } catch {
+    try { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); } catch { socket.destroy(); }
+    return;
+  }
   if (url.pathname !== '/api/v1/events') {
     socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
     return;
@@ -104,10 +113,10 @@ export function handleV1EventsUpgrade(
   ctx.activeSockets.add(socket);
 
   const unsub = ctx.eventBus.subscribe('*', (evt) => {
-    if (closed || socket.destroyed) return;
+    if (closed || socket.destroyed || socket.writableEnded) return;
     if (!matchesEventTopics(evt.topic, topics)) return;
     if (!canReceiveEvent(principal, evt, filterWs)) return;
-    socket.write(encodeWsText(JSON.stringify(evt)));
+    try { socket.write(encodeWsText(JSON.stringify(evt))); } catch { cleanup(); socket.destroy(); }
   });
 
   const cleanup = (): void => {
@@ -117,6 +126,11 @@ export function handleV1EventsUpgrade(
     ctx.activeSockets.delete(socket);
   };
 
+  const safeWrite = (data: Buffer | string): boolean => {
+    if (closed || socket.destroyed || socket.writableEnded) return false;
+    try { socket.write(data); return true; } catch { cleanup(); socket.destroy(); return false; }
+  };
+
   socket.on('data', (chunk: Buffer) => {
     try {
       buffer = buffer.byteLength > 0 ? Buffer.concat([buffer, chunk]) : chunk;
@@ -124,18 +138,18 @@ export function handleV1EventsUpgrade(
       buffer = remaining;
       for (const frame of frames) {
         if (frame.opcode === WS_OP_CLOSE) {
-          socket.end(encodeWsFrame(WS_OP_CLOSE));
+          try { socket.end(encodeWsFrame(WS_OP_CLOSE)); } catch { socket.destroy(); }
           cleanup();
           return;
         }
         if (frame.opcode === WS_OP_PING) {
-          socket.write(encodeWsFrame(WS_OP_PONG, frame.payload));
+          safeWrite(encodeWsFrame(WS_OP_PONG, frame.payload));
           continue;
         }
         if (frame.opcode === WS_OP_TEXT) {
           try {
             const msg = JSON.parse(frame.payload.toString('utf8')) as { type?: string; topics?: string[] | '*'; workspaceId?: string };
-            if (msg.type === 'ping') socket.write(encodeWsText(JSON.stringify({ type: 'pong' })));
+            if (msg.type === 'ping') safeWrite(encodeWsText(JSON.stringify({ type: 'pong' })));
             else if (msg.type === 'subscribe') {
               if (msg.topics === '*' || Array.isArray(msg.topics)) topics = msg.topics;
               if (msg.workspaceId !== undefined) filterWs = msg.workspaceId?.trim() || undefined;

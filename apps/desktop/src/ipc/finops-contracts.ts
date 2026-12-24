@@ -27,10 +27,51 @@ export interface FinOpsProviderBreakdownRow extends FinOpsUsageMetrics {
   monthlyTokens: number;
 }
 
-/** Model-level FinOps breakdown row. */
+/** Model-level FinOps breakdown row with cache efficiency and latency insights (MX-131). */
 export interface FinOpsModelBreakdownRow extends FinOpsUsageMetrics {
   provider: ProviderId;
   modelId: string;
+  cachedWriteTokens?: number;
+  cacheHitRatio?: number;
+  estimatedCacheSavingsUsd?: number;
+  avgLatencyMs?: number;
+  p95LatencyMs?: number;
+  costPer1kTokensUsd?: number;
+  deadEndSpendUsd?: number;
+}
+
+/** Aggregated prompt-cache efficiency metrics across the scoped FinOps window. */
+export interface FinOpsCacheSummary {
+  totalInputTokens: number;
+  totalCachedReadTokens: number;
+  totalCachedWriteTokens: number;
+  uncachedInputTokens: number;
+  cacheHitRatio: number;
+  estimatedSavingsUsd: number;
+}
+
+/** Time-bucketed stacked token breakdown across input, cache, output, and reasoning tokens. */
+export interface FinOpsTokenStackBucket {
+  label: string;
+  inputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+}
+
+/** Multi-series per-model trend aligned to the active timeframe buckets. */
+export interface FinOpsModelTrendSeries {
+  labels: string[];
+  models: Array<{
+    modelId: string;
+    provider: ProviderId;
+    spendByBucket: number[];
+    tokensByBucket: number[];
+    cacheHitByBucket: Array<number | null>;
+    totalSpendUsd: number;
+  }>;
 }
 
 /** Project-level FinOps breakdown row. */

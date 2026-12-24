@@ -23,6 +23,10 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
   def('inspect_attachment', 'Inspect text or metadata of an attached file or image.', {
     name: { type: 'string', description: 'Attached file name (or partial match) to inspect.' },
   }, ['name']),
+  def('inspect_image', 'Visually inspect a local image/screenshot file or the latest captured browser preview frame.', {
+    filePath: { type: 'string', description: 'Optional path to a PNG/JPEG/WebP/GIF image file to inspect.' },
+    source: { type: 'string', enum: ['file', 'browser_preview'], description: 'Use "browser_preview" to inspect the latest browser screenshot without a filePath.' },
+  }),
   def('load_skill', 'Load a matching SKILL.md manifest.', {
     name: { type: 'string', description: 'Skill name (or partial match) to load.' },
   }, ['name']),
@@ -57,6 +61,9 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
     useHeadless: { type: 'boolean', description: 'Use headless Chrome/Edge DOM rendering when available (default true).' },
     maxChars: { type: 'number', description: 'Maximum extracted text characters (1000-20000, default 12000).' },
   }, ['url']),
+  def('get_usage_and_budget', 'Inspect live token usage, cost, context utilization, remaining user budget ceilings, and active sub-agent/swarm spend.', {
+    includeDelegations: { type: 'boolean', description: 'Include active sub-agent and swarm budget/spend breakdowns (default true).' },
+  }),
 ];
 
 const withTargetDir = (props: Record<string, unknown>): Record<string, unknown> => ({ ...props, ...TARGET_DIR_PROP });

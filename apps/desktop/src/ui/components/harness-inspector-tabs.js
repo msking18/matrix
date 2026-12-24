@@ -2,6 +2,7 @@
 import { buildCognitiveHandoffCard } from './harness-handoff-card.js';
 import { stripMarkdownPreview } from './markdown-inline.js';
 import { groupCompletedByTurn, isSubstantiveSubAgent, sortSubAgentRuns } from './inspector-agents-filter.helper.js';
+import { openTerminalPopupModal } from './terminal-popup-modal.js';
 export { renderInspectorFilesTab } from './harness-inspector-files.js';
 
 const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'lm-studio', 'llama-cpp', 'vllm'];
@@ -171,15 +172,24 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
   const byCb = mk('input', null, null, { type: 'checkbox' });
   const byLbl = mk('label', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--mx-ink-2)', cursor: 'pointer' });
   byLbl.append(byCb, mk('span', null, 'Bypass Sandbox'));
-  const sbBadges = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' });
-  const sbOut = mk('pre', 'wb-terminal-out', 'Ready.', null, { maxHeight: '110px' });
-  const paintSb = (r) => { sbBadges.replaceChildren(mk('span', AST_BADGE[r.decision] || 'badge', r.decision || 'RESULT'), mk('span', 'mono muted', r.sandboxTier || '', null, { fontSize: '10px' })); sbOut.textContent = r.output || r.reason || ''; };
+  let lastShellRes = null;
+  const openLastOutput = () => { if (lastShellRes) openTerminalPopupModal(ctx, { inlineShell: lastShellRes }); };
+  const sbBadges = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' });
+  const viewOutBtn = mk('button', 'btn btn-xs btn-ghost', 'View Output', { type: 'button', hidden: true });
+  viewOutBtn.addEventListener('click', openLastOutput);
+  const paintSb = (r, command = cmdIn.value, autoOpen = false) => {
+    lastShellRes = { command, cwd: ctx?.state?.workspaceDir || '', stdout: r.output || r.reason || '', stderr: r.stderr || '', exitCode: r.exitCode ?? (r.decision === 'BLOCK' || r.decision === 'DENY' || r.ok === false ? 1 : 0) };
+    viewOutBtn.hidden = false;
+    sbBadges.replaceChildren(mk('span', AST_BADGE[r.decision] || 'badge', r.decision || 'RESULT'), mk('span', 'mono muted', r.sandboxTier || '', null, { fontSize: '10px' }), viewOutBtn);
+    if (autoOpen) openLastOutput();
+  };
   const execBtn = mk('button', 'btn btn-xs btn-primary', 'Run', { type: 'button' });
-  execBtn.addEventListener('click', () => { void runBtn(ctx, execBtn, async () => paintSb(await ctx.invokeIpc('sandbox:execCommand', { command: cmdIn.value, bypassSandbox: byCb.checked }))); });
+  execBtn.addEventListener('click', () => { const cmd = cmdIn.value; void runBtn(ctx, execBtn, async () => paintSb(await ctx.invokeIpc('sandbox:execCommand', { command: cmd, bypassSandbox: byCb.checked }), cmd, true)); });
+  cmdIn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); execBtn.click(); } });
   const rbBtn = mk('button', 'btn btn-xs btn-danger', 'Rollback Last Checkpoint', { type: 'button' });
-  rbBtn.addEventListener('click', () => { void runBtn(ctx, rbBtn, async () => { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); paintSb({ decision: 'AUTO_APPROVE', sandboxTier: 'checkpoint', output: `Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s).` }); ctx?.showToast?.(`Rolled back ${r.checkpointId}`); ctx?.refreshTopTelemetry?.(); await onReload?.(); }); });
+  rbBtn.addEventListener('click', () => { void runBtn(ctx, rbBtn, async () => { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); paintSb({ decision: 'AUTO_APPROVE', sandboxTier: 'checkpoint', output: `Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s).` }, 'Rollback Last Checkpoint', false); ctx?.showToast?.(`Rolled back ${r.checkpointId}`); ctx?.refreshTopTelemetry?.(); await onReload?.(); }); });
   const sbRow = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' }); sbRow.append(execBtn, rbBtn);
-  sb.body.append(cmdIn, byLbl, sbRow, sbBadges, sbOut);
+  sb.body.append(cmdIn, byLbl, sbRow, sbBadges);
 
   const fa = mkAcc('Fork Arena');
   const av = Array.isArray(ctx?.state?.availableModels) && ctx.state.availableModels.length >= 2
@@ -217,15 +227,5 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
     fa.body.append(winBtn);
   }
 
-  const sec = mkAcc('Security Posture & Approvals');
-  const s = ctx?.state?.settings || {};
-  const sandboxLabel = s.sandboxMode === 'TIER2_CONTAINER' ? 'Container sandbox' : 'Kernel sandbox';
-  const chips = mk('div', 'inspector-posture-chips');
-  for (const lbl of ['Loopback 127.0.0.1', 'Strict CSP', sandboxLabel, 'DLP firewall active']) chips.append(mk('span', 'badge', lbl));
-  sec.body.append(chips);
-  const approvals = Array.isArray(ctx?.state?.pendingApprovals) ? ctx.state.pendingApprovals : [];
-  if (!approvals.length) sec.body.append(mk('div', 'muted mono', 'No pending security approvals.'));
-  else for (const ap of approvals.slice(0, 10)) sec.body.append(mk('div', 'mono muted', `${ap.toolName || ap.capability || 'Approval'}: ${ap.targetPreview || ap.nodeId || ''}`));
-
-  host.replaceChildren(hoWrap, sec.det, sb.det, fa.det);
+  host.replaceChildren(hoWrap, sb.det, fa.det);
 }

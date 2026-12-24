@@ -74,6 +74,7 @@ export interface SubAgentRunView {
   reasoningText: string;
   error?: string;
   reverted: boolean;
+  dismissed?: boolean;
   restoredFiles?: string[];
   steps: SubAgentStepLog[];
   messages: SubAgentMessageView[];
@@ -86,6 +87,9 @@ export interface SubAgentRunView {
   fastPath?: boolean;
   parentTurnId?: string;
   batchId?: string;
+  budgetUsd?: number | null;
+  budgetTokens?: number | null;
+  maxSteps?: number;
 }
 
 /** Input payload to cancel a running sub-agent and optionally revert its edits. */

@@ -77,7 +77,7 @@ export function buildProviderUsageCard(providerBreakdown) {
 /** Builds the Usage & Spend by Model breakdown table card. */
 export function buildModelUsageCard(modelBreakdown, _providerBadgeMap, onEditRate) {
   const list = Array.isArray(modelBreakdown) ? modelBreakdown : [];
-  const headers = ['Model', 'Provider', 'Turns', 'Input (Cost)', 'Output (Cost)', 'Total Tokens', 'Total Spend', ...(onEditRate ? ['Rate'] : [])];
+  const headers = ['Model', 'Provider', 'Turns', 'Input (Cost)', 'Output (Cost)', 'Cache Hit', 'Avg Latency', 'Total Tokens', 'Total Spend', ...(onEditRate ? ['Rate'] : [])];
   return buildTableCard(
     'Usage & Spend by Model',
     `${list.length} models`,
@@ -85,12 +85,16 @@ export function buildModelUsageCard(modelBreakdown, _providerBadgeMap, onEditRat
     headers,
     list.map((r) => {
       const leg = isLegacyRow(r);
+      const hitStr = r.cacheHitRatio != null ? `${(Number(r.cacheHitRatio) * 100).toFixed(1)}%` : '—';
+      const latStr = Number(r.avgLatencyMs || 0) > 0 ? `${Math.round(r.avgLatencyMs)}ms` : '—';
       const cols = [
         r.modelId || '-',
         provBadge(r.provider),
         Number(r.turns || 0).toLocaleString(),
         fmtInOutCell(inTotal(r), r.cachedReadTokens, 'cached', r.inputCostUsd, leg),
         fmtInOutCell(outTotal(r), r.reasoningTokens, 'rsn', r.outputCostUsd, leg),
+        hitStr,
+        latStr,
         Number(r.totalTokens || 0).toLocaleString(),
         fmtUsd(r.totalSpendUsd),
       ];

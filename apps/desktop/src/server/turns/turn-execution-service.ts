@@ -177,7 +177,7 @@ export class TurnExecutionService {
     }
     const cleanEnv = Object.fromEntries(Object.entries(createCleanProcessEnv(process.env)).filter(([k]) => !/^(force_color|clicolor_force)$/i.test(k)));
     cleanEnv.NO_COLOR = '1'; cleanEnv.FORCE_COLOR = '0';
-    const res = spawnSync(spec.file, spec.args, { cwd, shell: spec.shell, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8' });
+    const res = spawnSync(spec.file, spec.args, { cwd, shell: spec.shell, env: cleanEnv, timeout: 15000, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true });
     const dlp = this.deps.dlpFirewall ?? FALLBACK_DLP;
     const rawOut = [res.stdout, res.stderr, res.error?.message].filter((s): s is string => Boolean(s && s.trim())).join('\n').trim();
     const output = dlp.scrub(rawOut || `(exited with code ${res.status ?? 0})`).sanitizedText;

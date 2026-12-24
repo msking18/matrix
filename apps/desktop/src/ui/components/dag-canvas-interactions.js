@@ -112,6 +112,16 @@ export function attachCanvasInteractions(opts) {
     viewport.setPointerCapture?.(ev.pointerId);
   });
 
+  let redrawRaf = 0, transformRaf = 0;
+  const scheduleRedrawLive = () => {
+    if (typeof requestAnimationFrame !== 'function') { callbacks.redrawLive(); return; }
+    if (!redrawRaf) redrawRaf = requestAnimationFrame(() => { redrawRaf = 0; callbacks.redrawLive(); });
+  };
+  const scheduleApplyTransform = () => {
+    if (typeof requestAnimationFrame !== 'function') { callbacks.applyTransform(); return; }
+    if (!transformRaf) transformRaf = requestAnimationFrame(() => { transformRaf = 0; callbacks.applyTransform(); });
+  };
+
   viewport.addEventListener('pointermove', (ev) => {
     if (!act || ev.pointerId !== act.id) return;
     if (act.kind === 'wire') {
@@ -130,7 +140,7 @@ export function attachCanvasInteractions(opts) {
         uiState.groupDrag = evalGroupDrag(act.items[0].node, act.holsters, act.items, posMap).feedback;
       }
       uiState.autoFit = false;
-      callbacks.redrawLive();
+      scheduleRedrawLive();
     } else if (act.kind === 'marquee') {
       const r = viewport.getBoundingClientRect();
       act.x1 = ev.clientX - r.left; act.y1 = ev.clientY - r.top;
@@ -139,7 +149,7 @@ export function attachCanvasInteractions(opts) {
       if (!act.moved && Math.hypot(ev.clientX - act.x, ev.clientY - act.y) > 4) act.moved = true;
       view.panX = act.px + (ev.clientX - act.x); view.panY = act.py + (ev.clientY - act.y);
       uiState.autoFit = false;
-      callbacks.applyTransform();
+      scheduleApplyTransform();
     }
   });
 

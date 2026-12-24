@@ -3,9 +3,11 @@ import { h } from './dom.js';
 import { providerToken } from './provider.js';
 import { mxButton, mxEmptyState, mxProviderChip, mxStatus } from './mx-primitives.js';
 import { renderSafeMarkdown } from './markdown-renderer.js';
+import { createIncrementalMarkdownRenderer } from './harness-markdown-stream.helper.js';
 import { createStepRow } from './harness-step-row.js';
 import { createStepGroupManager } from './harness-step-group.js';
 import { buildTurnSummaryBar, createTurnFileTracker, fmtTurnStats as fmtStats, mkCopyBtn as mkCopyBtnBase } from './harness-turn-summary-bar.js';
+import { collapseTurnWorklog, createTurnWorkTimer } from './harness-turn-worklog.helper.js';
 import { applyStreamStatusEvent } from './harness-stream-status.helper.js';
 import { formatApiError } from './error-formatter.js';
 import { createStreamFrameScheduler, createThoughtPacer } from './stream-frame-scheduler.js';
@@ -35,13 +37,14 @@ function createAssistantTurn(opts, trailOpts) {
     ? `${opts.modelId || '-'} → ${opts.resolvedModelId}`
     : (opts.modelId || opts.provider || '-');
   const modelEl = h('span', { className: 'mx-inline-actions' }, mxProviderChip({ provider: opts.provider, modelId: opts.modelId }, { modelLabel }));
-  const statsEl = h('span', { className: 'mx-meta-line mx-tabular' }, fmtStats(opts.costUsd, opts.tokens, opts));
+  const statsEl = h('span', { className: 'mx-meta-line mx-tabular harness-turn-stats' }, fmtStats(opts.costUsd, opts.tokens, opts));
   const timeEl = createTurnTimeEl(opts.completedAt || opts.createdAt);
+  const workTimer = createTurnWorkTimer({ createdAt: opts.createdAt, completedAt: opts.completedAt, isStreaming: opts.status === 'STREAMING' });
 
   let textBuf = '';
   const meta = h('div', { className: 'harness-turn-meta' },
     h('div', { className: 'mx-tool-meta' }, h('span', { className: 'mx-tag' }, 'ASSISTANT'), modelEl, statusHost, ckptEl),
-    h('div', { className: 'mx-tool-actions' }, timeEl, statsEl, mkCopyBtn(() => textBuf, 'Copy response')),
+    h('div', { className: 'mx-tool-actions harness-turn-telemetry' }, h('div', { className: 'harness-telemetry-pills' }, workTimer.el, statsEl, timeEl), mkCopyBtn(() => textBuf, 'Copy response')),
   );
 
   const thoughtCount = h('span', { className: 'mx-meta-line' }, 'Reasoning');
@@ -60,6 +63,9 @@ function createAssistantTurn(opts, trailOpts) {
   const pacer = createThoughtPacer(), stepsByCall = new Map(), subStepsById = new Map(), approvalsById = new Map(), allSteps = [], pendingFiles = new Map(), fileTouches = createTurnFileTracker();
   const mdOpts = () => ({ onOpenFile: trailOpts.onOpenFile, fileTouches });
   let lastPendingFile = null;
+  const incMd = createIncrementalMarkdownRenderer(mdHost, (txt) => renderSafeMarkdown(txt, mdOpts()));
+  const renderIncrementalMarkdown = incMd.render;
+  const resetMdCache = incMd.reset;
 
   const isVerboseThinking = () => (opts.thinkingVerbosity ?? trailOpts.getThinkingVerbosity?.() ?? 'concise') === 'verbose';
   const stepGroups = createStepGroupManager(toolStack, { renderMarkdown: (txt) => renderSafeMarkdown(txt, mdOpts()), isVerbose: isVerboseThinking });
@@ -105,7 +111,7 @@ function createAssistantTurn(opts, trailOpts) {
         thoughtDoneLabel = secs ? `Thought ${secs}s · ${thoughtChars} chars` : `${thoughtChars} chars`;
         thoughtCount.textContent = thoughtDoneLabel;
       }
-      mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span'));
+      renderIncrementalMarkdown(textBuf);
       changed = true;
     }
     if (pacer.hasPending()) scheduler.schedule();
@@ -116,8 +122,7 @@ function createAssistantTurn(opts, trailOpts) {
     }
     if (changed) trailOpts.onStreamFrame?.();
   };
-  // Markdown is re-parsed in full each frame, so back off as the reply grows (32ms -> 250ms cap) to keep typing responsive.
-  scheduler = createStreamFrameScheduler(() => flushPending(false), () => Math.min(250, 32 + Math.floor(textBuf.length / 40)));
+  scheduler = createStreamFrameScheduler(() => flushPending(false), () => Math.min(120, 32 + Math.floor((textBuf.length - incMd.getCommittedLength()) / 80)));
 
   const appendThought = (chunk, immediate = false) => {
     if (!chunk) return;
@@ -125,7 +130,7 @@ function createAssistantTurn(opts, trailOpts) {
     pacer.enqueue(chunk);
     if (immediate) flushPending(true); else scheduler.schedule();
   };
-  const setMarkdown = (txt) => { textBuf = String(txt || ''); mdDirty = false; mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span')); };
+  const setMarkdown = (txt) => { textBuf = String(txt || ''); mdDirty = false; resetMdCache(); mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span')); };
 
   const finalize = (fin = {}) => {
     done = true;
@@ -139,6 +144,7 @@ function createAssistantTurn(opts, trailOpts) {
     }
     if (fin.costUsd !== undefined || fin.totalTokens !== undefined) statsEl.textContent = fmtStats(fin.costUsd, fin.totalTokens, fin);
     const ts = fin.completedAt || opts.completedAt || opts.createdAt || (fin.isReplay ? '' : new Date().toISOString()); if (ts) updateTurnTimeEl(timeEl, ts);
+    const durationMs = workTimer.finish(fin.completedAt || opts.completedAt, Boolean(fin.isReplay));
     if (fin.reasoningText && thoughtChars === 0 && !pacer.hasPending()) appendThought(fin.reasoningText, true);
     if (!pacer.hasPending()) {
       if (thoughtChars === 0 || !isVerboseThinking()) thoughtAcc.hidden = true;
@@ -169,6 +175,7 @@ function createAssistantTurn(opts, trailOpts) {
     if (aborted) for (const s of subStepsById.values()) s.stop?.(true);
     const bar = buildTurnSummaryBar({ editedFiles: fileTouches.getEditedFiles(), onOpenFile: trailOpts.onOpenFile });
     if (bar) { summarySlot.replaceChildren(bar); summarySlot.hidden = false; }
+    collapseTurnWorklog({ turn, thoughtAcc, toolStack, mdHost, stepCount: allSteps.length, groupCount: stepGroups.count, durationMs, hasSummary: Boolean(textBuf.trim() || fin.content) });
   };
 
   const applyEvent = (evt, evtOpts) => {
@@ -187,7 +194,7 @@ function createAssistantTurn(opts, trailOpts) {
       }
     }
     else if (t === 'tool_start') {
-      if (!evtOpts?.isReplay && textBuf.trim()) { stepGroups.addNarration(textBuf); textBuf = ''; mdDirty = false; mdHost.replaceChildren(); }
+      if (!evtOpts?.isReplay && textBuf.trim()) { stepGroups.addNarration(textBuf); textBuf = ''; mdDirty = false; resetMdCache(); mdHost.replaceChildren(); }
       getStep(p.callId, tName, p.arguments, p.source);
       const argFp = extractFileArgPath(tName, p.arguments ?? p.args);
       if (argFp) { const rec = { filePath: argFp, toolName: tName, args: p.arguments ?? p.args }; if (p.callId) pendingFiles.set(p.callId, rec); lastPendingFile = rec; }
@@ -207,6 +214,11 @@ function createAssistantTurn(opts, trailOpts) {
         trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName });
       }
     } else if (t === 'status') {
+      if (p.state === 'STEP_NARRATION' && p.text && !evtOpts?.isReplay) { textBuf = ''; mdDirty = false; resetMdCache(); mdHost.replaceChildren(); }
+      if (p.state === 'CONTEXT_USAGE' && (p.costUsd !== undefined || p.totalTokens !== undefined)) {
+        const nextStats = fmtStats(p.costUsd, p.totalTokens, p);
+        if (statsEl.textContent !== nextStats) statsEl.textContent = nextStats;
+      }
       applyStreamStatusEvent(p, { opts, trailOpts, toolStack, stepGroups, modelEl, approvalsById, subStepsById }, evtOpts);
     } else if (t === 'turn_completed' || t === 'turn_aborted' || t === 'turn_error') {
       if (!evtOpts?.isReplay) trailOpts.onStepEvent?.({ kind: 'browser_idle' });

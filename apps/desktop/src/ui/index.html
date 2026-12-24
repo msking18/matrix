@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="/styles/chat-inspector-cards.css" />
     <link rel="stylesheet" href="/styles/settings.css" />
     <link rel="stylesheet" href="/styles/keys-tools.css" />
+    <link rel="stylesheet" href="/styles/notifications.css" />
     <link rel="stylesheet" href="/styles/usage.css" />
     <link rel="stylesheet" href="/styles/provenance.css" />
     <link rel="stylesheet" href="/styles/swarm.css" />
@@ -147,6 +148,10 @@
               <span id="crumb-phase" class="mx-vcs-tag mx-mono">IDLE</span>
             </div>
             <div class="mx-mh-right">
+              <button id="notification-bell-btn" type="button" class="mx-notif-btn" title="Notifications" aria-label="Notifications">
+                <svg class="mx-icon" data-size="16" aria-hidden="true"><use href="/assets/icons.svg#mx-bell" /></svg>
+                <span class="mx-notif-badge" hidden></span>
+              </button>
               <button id="cmdk-btn" type="button" class="mx-cmdk-trigger" title="Search or jump to (Ctrl+K)">
                 <svg class="mx-icon" data-size="16" aria-hidden="true"><use href="/assets/icons.svg#mx-search" /></svg>
                 <span>Search or jump to</span>

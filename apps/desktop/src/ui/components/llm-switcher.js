@@ -64,7 +64,7 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
     const cur = findModel(models, ctx?.state);
     const orch = ctx?.state?.orchestration || ctx?.state?.settings?.orchestration;
     const orchCfg = orch?.orchestrator;
-    const showOrch = Boolean(ctx?.state?.orchestrateEnabled && orchCfg?.provider && orchCfg?.modelId && (orchCfg.provider !== cur.provider || orchCfg.modelId !== cur.modelId));
+    const showOrch = Boolean(ctx?.state?.orchestrateEnabled && orchCfg?.provider && orchCfg?.modelId);
     const shown = showOrch
       ? (models.find((m) => m.provider === orchCfg.provider && m.modelId === orchCfg.modelId && (!orchCfg.apiKeyId || m.apiKeyId === orchCfg.apiKeyId))
         || { provider: orchCfg.provider, modelId: orchCfg.modelId, supportsThinking: true, defaultThinkingLevel: 'auto', keyLabel: '' })
@@ -84,16 +84,19 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
   const close = () => pop.classList.add('is-hidden');
   const updateRoleOrch = async (roleTarget, patch, toastMsg) => {
     const next = { ...(ctx?.state?.orchestration?.[roleTarget] || ctx?.state?.settings?.orchestration?.[roleTarget] || {}), ...patch };
+    const emitOrch = () => {
+      if (typeof window !== 'undefined') window.dispatchEvent?.(new CustomEvent('matrix:orchestration-changed', { detail: { roleTarget, next } }));
+    };
     if (typeof ctx?.state?.persistChatOrchestration === 'function') {
       ctx.state.persistChatOrchestration(roleTarget, next);
-      syncLabel(); menu.paint(); ctx?.showToast?.(`${toastMsg} (saved for this chat)`);
+      syncLabel(); menu.paint(); emitOrch(); ctx?.showToast?.(`${toastMsg} (saved for this chat)`);
       return;
     }
     const ch = ctx?.state?.workspaceDir ? 'settings:updateProjectOverrides' : 'settings:updateGlobal';
     try {
       const snap = await ctx.invokeIpc(ch, { orchestration: { [roleTarget]: next } });
       if (ctx?.state) { ctx.state.settings = snap?.effective || ctx.state.settings; ctx.state.orchestration = snap?.effective?.orchestration || { ...(ctx.state.orchestration || {}), [roleTarget]: next }; }
-      syncLabel(); menu.paint(); ctx?.showToast?.(toastMsg);
+      syncLabel(); menu.paint(); emitOrch(); ctx?.showToast?.(toastMsg);
     } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
   };
   const onSelectModel = async (m, roleTarget = 'active', explicitThinkingLevel) => {
@@ -175,11 +178,26 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
     emitModelChanged(cur, thinkSel.value);
   });
   trigger.addEventListener('click', (ev) => { ev.stopPropagation(); if (!pop.classList.contains('is-hidden')) { close(); return; } pop.classList.remove('is-hidden'); menu.reset(); menu.setRoleTarget?.(ctx?.state?.orchestrateEnabled ? 'orchestrator' : 'active'); void loadAvailableModels(); menu.focusSearch(); });
-  if (typeof window !== 'undefined') window.addEventListener?.('matrix:orchestrate-changed', () => syncLabel());
-  document.addEventListener?.('click', (ev) => { if (!mountEl.contains(ev.target)) close(); });
-  if (typeof window !== 'undefined') window.addEventListener?.('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+  const onOrchChanged = () => syncLabel();
+  const onOrchestrationChanged = () => { syncLabel(); menu.paint(); };
+  const onDocClick = (ev) => { if (!mountEl.contains(ev.target)) close(); };
+  const onKeyDown = (ev) => { if (ev.key === 'Escape') close(); };
+  if (typeof window !== 'undefined') {
+    window.addEventListener?.('matrix:orchestrate-changed', onOrchChanged);
+    window.addEventListener?.('matrix:orchestration-changed', onOrchestrationChanged);
+  }
+  document.addEventListener?.('click', onDocClick);
+  if (typeof window !== 'undefined') window.addEventListener?.('keydown', onKeyDown);
+  const dispose = () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener?.('matrix:orchestrate-changed', onOrchChanged);
+      window.removeEventListener?.('matrix:orchestration-changed', onOrchestrationChanged);
+      window.removeEventListener?.('keydown', onKeyDown);
+    }
+    document.removeEventListener?.('click', onDocClick);
+  };
   syncLabel(); menu.setModels(models); void loadAvailableModels();
-  return { syncLabel, close, loadAvailableModels };
+  return { syncLabel, close, loadAvailableModels, dispose };
 }
 
 /** Legacy Command Palette fallback (delegates to modal-root dialog). */

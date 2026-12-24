@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld(
     minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximizeWindow: () => ipcRenderer.invoke('window:toggleMaximize'),
     isWindowMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    isWindowFocused: () => ipcRenderer.invoke('window:isFocused'),
+    showOsNotification: (payload = {}) => ipcRenderer.invoke('notification:show', payload),
+    onNotificationClick: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const fn = (_ev, payload) => cb(payload);
+      ipcRenderer.on('notification:clicked', fn);
+      return () => ipcRenderer.removeListener('notification:clicked', fn);
+    },
     closeWindow: () => ipcRenderer.invoke('window:close'),
     getSessionToken: () => ipcRenderer.invoke('daemon:getSessionToken'),
     openPopoutWindow: (opts = {}) => ipcRenderer.invoke('window:openPopout', opts),

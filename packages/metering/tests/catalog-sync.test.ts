@@ -14,7 +14,8 @@ import {
 describe('MX-116: Provider pricing catalog & live sync', () => {
   it('covers latest models across all supported cloud providers in DEFAULT_PRICING_CATALOG', () => {
     for (const id of [
-      'claude-sonnet-5-5', 'claude-haiku-4-5', 'claude-opus-4-6',
+      'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2',
+      'claude-haiku-4-5', 'claude-opus-4-6',
       'gpt-5', 'gpt-5-mini', 'gpt-4.1-mini', 'o3',
       'gemini-2.5-flash-lite', 'gemini-4-argon',
       'grok-4', 'grok-4-fast', 'grok-code-fast',

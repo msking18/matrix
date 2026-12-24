@@ -135,14 +135,13 @@ export function openTerminalPopupModal(ctx, opts = {}) {
     };
 
     const cleanup = () => { disposed = true; if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
-    const obs = typeof MutationObserver === 'function'
-      ? new MutationObserver(() => { if (!body.isConnected) { cleanup(); obs.disconnect(); } })
-      : null;
-    if (obs && body.parentElement) obs.observe(document.body, { childList: true, subtree: true });
 
     void load().then(() => {
       if (!disposed && tasks.some((t) => t.status === 'running')) {
-        pollTimer = setInterval(() => { void load(); }, 1000);
+        pollTimer = setInterval(() => {
+          if (!body.isConnected) { cleanup(); return; }
+          void load();
+        }, 1000);
       }
     });
   });

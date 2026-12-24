@@ -1,5 +1,5 @@
 /** @fileoverview Electron main process attaching to the persistent Matrix daemon and multi-window manager. */
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,10 @@ const keepAliveEnabled = process.env.MATRIX_KEEP_ALIVE !== 'false';
 let spawnedChild = null;
 let windowManager = null;
 let daemonStopped = false;
+
+if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') {
+  app.setAppUserModelId('com.matrix.desktop');
+}
 
 async function ensureDaemonLock() {
   const existing = readLiveDaemonLock(lockPath);
@@ -125,7 +129,7 @@ app.whenReady().then(async () => {
     sessionToken: lock.sessionToken,
     getDaemonStatus: () => fetchDaemonStatus(baseUrl, lock.sessionToken),
     stopDaemon,
-    electron: { app, BrowserWindow, Tray, Menu, nativeImage, session, ipcMain, shell },
+    electron: { app, BrowserWindow, Notification, Tray, Menu, nativeImage, session, ipcMain, shell },
   });
   windowManager.registerIpcHandlers();
   await windowManager.ensureSessionCookie();

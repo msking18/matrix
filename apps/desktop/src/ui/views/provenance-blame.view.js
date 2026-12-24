@@ -182,15 +182,26 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
     return parts.length ? `${base}?${parts.join('&')}` : base;
   };
 
+  let blameSeq = 0;
   const loadBlame = async (filePath) => {
-    blameData = await fetchJson(withWs('/api/provenance/blame', filePath ? `filePath=${encodeURIComponent(filePath)}` : ''), doFetch);
-    if (ctx.state) ctx.state.selectedFilePath = blameData.filePath;
-    populateFileSelect(select, blameData, ctx.state?.workspaceFiles);
-    const tracked = (blameData.decorations || []).filter((d) => d.spanId);
-    statusEl.textContent = `${blameData.filePath} · ${tracked.length} spans · ${blameData.totalLines} lines`;
-    paintTreemap();
-    const first = tracked[0] || null;
-    paintBlame(first?.spanId || null, first);
+    const seq = ++blameSeq;
+    try {
+      const next = await fetchJson(withWs('/api/provenance/blame', filePath ? `filePath=${encodeURIComponent(filePath)}` : ''), doFetch);
+      if (seq !== blameSeq) return;
+      blameData = next;
+      if (ctx.state) ctx.state.selectedFilePath = blameData.filePath;
+      populateFileSelect(select, blameData, ctx.state?.workspaceFiles);
+      const tracked = (blameData.decorations || []).filter((d) => d.spanId);
+      statusEl.textContent = `${blameData.filePath} · ${tracked.length} spans · ${blameData.totalLines} lines`;
+      paintTreemap();
+      const first = tracked[0] || null;
+      paintBlame(first?.spanId || null, first);
+    } catch (err) {
+      if (seq !== blameSeq) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      statusEl.textContent = `Error: ${msg}`;
+      ctx.showToast?.(`Failed to load blame: ${msg}`, 'error');
+    }
   };
 
   const reconcileDisk = async () => {

@@ -40,7 +40,9 @@ export function handleTurnSseStream(
   const emit = (evt: TurnStreamEvent): void => {
     if (closed || evt.seq <= lastSeq || res.writableEnded || res.destroyed) return;
     lastSeq = evt.seq;
-    res.write(`event: ${evt.eventType}\nid: ${evt.seq}\ndata: ${JSON.stringify(evt)}\n\n`);
+    try {
+      res.write(`event: ${evt.eventType}\nid: ${evt.seq}\ndata: ${JSON.stringify(evt)}\n\n`);
+    } catch { cleanup(); return; }
     if (TERMINAL_EVENTS.has(evt.eventType)) { cleanup(); if (!res.writableEnded) res.end(); }
   };
 
@@ -52,9 +54,11 @@ export function handleTurnSseStream(
   req.socket?.setNoDelay?.(true);
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   (res as ServerResponse & { flushHeaders?: () => void }).flushHeaders?.();
-  res.write(': connected\n\n');
+  try { res.write(': connected\n\n'); } catch { cleanup(); return true; }
   req.once('close', cleanup);
+  req.once('error', cleanup);
   res.once('close', cleanup);
+  res.once('error', cleanup);
 
   for (const evt of (typeof sub === 'function' ? [] : sub.replay)) emit(evt);
   ready = true;
@@ -66,7 +70,10 @@ export function handleTurnSseStream(
     if (!res.writableEnded) res.end();
     return true;
   }
-  timer = setInterval(() => { if (!closed && !res.writableEnded && !res.destroyed) res.write(': heartbeat\n\n'); }, heartbeatMs);
+  timer = setInterval(() => {
+    if (closed || res.writableEnded || res.destroyed) return;
+    try { res.write(': heartbeat\n\n'); } catch { cleanup(); }
+  }, heartbeatMs);
   timer.unref?.();
   return true;
 }
@@ -92,11 +99,16 @@ export function handleNodeEventsSse(
   unsubscribeFn = turnRunner.subscribeNodeEvents(nodeId, (evt) => {
     if (closed || res.writableEnded || res.destroyed) return;
     const type = typeof evt.type === 'string' ? evt.type : 'node_event';
-    res.write(`event: ${type}\ndata: ${JSON.stringify(evt)}\n\n`);
+    try { res.write(`event: ${type}\ndata: ${JSON.stringify(evt)}\n\n`); } catch { cleanup(); }
   });
   req.once('close', cleanup);
+  req.once('error', cleanup);
   res.once('close', cleanup);
-  timer = setInterval(() => { if (!closed && !res.writableEnded && !res.destroyed) res.write(': heartbeat\n\n'); }, HEARTBEAT_MS);
+  res.once('error', cleanup);
+  timer = setInterval(() => {
+    if (closed || res.writableEnded || res.destroyed) return;
+    try { res.write(': heartbeat\n\n'); } catch { cleanup(); }
+  }, HEARTBEAT_MS);
   timer.unref?.();
   return true;
 }

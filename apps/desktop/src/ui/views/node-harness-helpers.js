@@ -78,6 +78,44 @@ export function resolveInitialThreadThinking(ctx, mode, node, conv, provider, mo
   return fallbackResolve(ctx, provider, modelId).thinkingLevel;
 }
 
+/** Resolves the model displayed in the Node Harness header and context pill (Orchestrator when enabled & configured). */
+export function resolveEffectiveHarnessModel({ ctx, mode, node, conv, baseProvider, baseModelId, orchestrateEnabled }) {
+  const isOrchOn = Boolean(orchestrateEnabled);
+  const chatOrch = mode === 'project' ? node?.data?.orchestrationOverride : conv?.orchestrationOverride;
+  const orchCfg = ctx?.state?.orchestration?.orchestrator || chatOrch?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator;
+  if (isOrchOn && orchCfg?.provider && orchCfg?.modelId) {
+    return { provider: orchCfg.provider, modelId: orchCfg.modelId, isOrchestrator: true };
+  }
+  return { provider: baseProvider, modelId: baseModelId, isOrchestrator: isOrchOn };
+}
+
+/** Extracts the last actual prompt token count reported in a transcript. */
+export function extractLastPromptTokensFromTx(entries) {
+  let found = 0;
+  for (const e of entries || []) {
+    for (const ev of e?.events || []) {
+      if (ev?.eventType === 'status' && ev?.payload?.state === 'CONTEXT_USAGE' && Number(ev.payload.promptTokens) > 0) {
+        found = Number(ev.payload.promptTokens);
+      } else if (ev?.eventType === 'turn_completed' && Number(ev?.payload?.lastStepPromptTokens) > 0) {
+        found = Number(ev.payload.lastStepPromptTokens);
+      }
+    }
+  }
+  return found;
+}
+
+/** Binds Node Harness window listeners and returns an unsubscribe callback. */
+export function bindHarnessWindowEvents({ onModelChanged, onOrchestrateChanged, onOrchestrationChanged }) {
+  window.addEventListener('matrix:model-changed', onModelChanged);
+  window.addEventListener('matrix:orchestrate-changed', onOrchestrateChanged);
+  window.addEventListener('matrix:orchestration-changed', onOrchestrationChanged);
+  return () => {
+    window.removeEventListener('matrix:model-changed', onModelChanged);
+    window.removeEventListener('matrix:orchestrate-changed', onOrchestrateChanged);
+    window.removeEventListener('matrix:orchestration-changed', onOrchestrationChanged);
+  };
+}
+
 /** Persists per-thread thinking level or orchestrate toggle back to SQLite. */
 export function persistThreadPrefs(ctx, mode, node, conv, patch) {
   if (!patch || typeof patch !== 'object') return;

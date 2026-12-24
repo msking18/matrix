@@ -2,7 +2,7 @@
  * @fileoverview Promotes a global impromptu conversation and its full transcript/events
  * into a new or existing local Matrix workspace Feature epic & root node (ADR D14).
  */
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -75,7 +75,7 @@ export function preparePromoteTargetDir(input: PromoteProjectInput): string {
     const targetDir = rawName ? resolve(rawPath, rawName) : resolve(rawPath);
     mkdirSync(targetDir, { recursive: true });
     if (input.initGit !== false && !existsSync(join(targetDir, '.git'))) {
-      try { execSync('git init', { cwd: targetDir, timeout: 3000, stdio: 'ignore' }); } catch { /* ignore */ }
+      try { execFileSync('git', ['init'], { cwd: targetDir, timeout: 3000, stdio: 'ignore', windowsHide: true }); } catch { /* ignore */ }
     }
     return targetDir;
   }

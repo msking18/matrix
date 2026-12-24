@@ -124,8 +124,8 @@
   border: 1px solid var(--mx-line-control); background: var(--mx-panel);
   color: var(--mx-ink-2); font-size: var(--mx-fs-micro, 11px); cursor: pointer;
 }
-.mx-ctx-pill[data-tone="warn"] { color: var(--mx-warn, #e5a93c); border-color: color-mix(in srgb, var(--mx-warn, #e5a93c) 45%, transparent); }
-.mx-ctx-pill[data-tone="danger"] { color: var(--mx-danger, #e5534b); border-color: color-mix(in srgb, var(--mx-danger, #e5534b) 55%, transparent); }
+.mx-ctx-pill[data-tone="warn"] { color: var(--mx-warn); border-color: color-mix(in srgb, var(--mx-warn) 45%, transparent); }
+.mx-ctx-pill[data-tone="danger"] { color: var(--mx-danger); border-color: color-mix(in srgb, var(--mx-danger) 55%, transparent); }
 .mx-ctx-popover {
   position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 40;
   width: 280px; padding: 10px 12px; border-radius: var(--mx-r-data);

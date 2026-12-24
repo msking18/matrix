@@ -36,15 +36,21 @@ describe('Extended Prompt Cache TTL', () => {
     assert.deepEqual(msgsExt[2]?.content[0]?.cache_control, { type: 'ephemeral', ttl: '1h' });
   });
 
-  it('buildOpenRouterPayload emits ttl: 1h for anthropic/* when extended, and keeps default for google/*', () => {
+  it('buildOpenRouterPayload emits ttl: 1h for anthropic/* (including role: tool) when extended, and keeps default/plain tool for google/*', () => {
     const anthExt = buildOpenRouterPayload(baseReq('anthropic/claude-sonnet-4-5', 'extended'));
     const anthMsgs = anthExt.messages as Array<{ content: Array<{ cache_control?: Record<string, unknown> }> }>;
     assert.deepEqual(anthMsgs[0]?.content[0]?.cache_control, { type: 'ephemeral', ttl: '1h' });
     assert.deepEqual(anthMsgs[1]?.content[0]?.cache_control, { type: 'ephemeral', ttl: '1h' });
+    assert.deepEqual(anthMsgs[3]?.content[0]?.cache_control, { type: 'ephemeral', ttl: '1h' });
+
+    const anthDef = buildOpenRouterPayload(baseReq('anthropic/claude-sonnet-4-5', 'default'));
+    const anthDefMsgs = anthDef.messages as Array<{ content: Array<{ cache_control?: Record<string, unknown> }> }>;
+    assert.deepEqual(anthDefMsgs[3]?.content[0]?.cache_control, { type: 'ephemeral' });
 
     const googExt = buildOpenRouterPayload(baseReq('google/gemini-2.5-pro', 'extended'));
-    const googMsgs = googExt.messages as Array<{ content: Array<{ cache_control?: Record<string, unknown> }> }>;
-    assert.deepEqual(googMsgs[0]?.content[0]?.cache_control, { type: 'ephemeral' });
+    const googMsgs = googExt.messages as Array<{ content: unknown }>;
+    assert.deepEqual((googMsgs[0]?.content as Array<{ cache_control?: Record<string, unknown> }>)[0]?.cache_control, { type: 'ephemeral' });
+    assert.equal(googMsgs[3]?.content, 'Tool output');
   });
 
   it('buildChatPayload (OpenAI) sets prompt_cache_retention: 24h on supported models when extended', () => {

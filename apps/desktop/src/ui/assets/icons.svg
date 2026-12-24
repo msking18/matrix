@@ -130,5 +130,6 @@
 <symbol id="mx-mistral" viewBox="0 0 20 20"><path d="M4.5 15.5V4.5L10 10.5l5.5-6v11"/></symbol>
 <symbol id="mx-together" viewBox="0 0 20 20"><path d="M4.5 5.5h11M10 5.5v10"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-cerebras" viewBox="0 0 20 20"><path d="M14.8 6.5a5.8 5.8 0 1 0 0 7"/></symbol>
+<symbol id="mx-bell" viewBox="0 0 20 20"><path d="M5.5 8.5a4.5 4.5 0 0 1 9 0v3.2l1.5 2.1H4l1.5-2.1zM8.2 16a2 2 0 0 0 3.6 0"/></symbol>
 <symbol id="mx-local" viewBox="0 0 20 20"><path d="M6 4.5v11h8"/><circle cx="14" cy="15.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
 </svg>

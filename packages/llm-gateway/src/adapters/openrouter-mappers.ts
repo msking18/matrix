@@ -108,11 +108,12 @@ export function buildOpenRouterPayload(request: LLMChatRequest): Record<string, 
   const ordered = buildByteStableMessages(request.messages);
   const wireMessages = toOpenAIChatMessages(ordered);
   if (/^(anthropic|google)\//i.test(request.modelId)) {
-    const cacheCtrl = request.cacheTtl === 'extended' && /^anthropic\//i.test(request.modelId)
+    const isAnthropic = /^anthropic\//i.test(request.modelId);
+    const cacheCtrl = request.cacheTtl === 'extended' && isAnthropic
       ? { type: 'ephemeral', ttl: '1h' }
       : { type: 'ephemeral' };
     ordered.forEach((m, i) => {
-      if (m.role === 'tool' || !m.cacheBreakpoint || m.content.length === 0 || !wireMessages[i]) return;
+      if ((!isAnthropic && m.role === 'tool') || !m.cacheBreakpoint || m.content.length === 0 || !wireMessages[i]) return;
       const cur = wireMessages[i].content;
       if (Array.isArray(cur) && cur.length > 0) {
         (cur[cur.length - 1] as Record<string, unknown>).cache_control = cacheCtrl;

@@ -33,6 +33,7 @@ export class McpRegistryService {
   private readonly homeDir: string;
   private readonly globalConfigPath: string;
   private readonly globalVault?: GlobalVaultStore;
+  private readonly eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
   private readonly liveCache = new Map<string, Partial<StoredMcpEntry>>();
   private readonly router: McpPoolRouter;
 
@@ -40,6 +41,7 @@ export class McpRegistryService {
     this.workspaceDir = workspaceDir?.trim() ? resolve(workspaceDir) : '';
     this.homeDir = options?.homeDir?.trim() || homedir();
     this.globalVault = options?.globalVault;
+    this.eventBus = (options as { eventBus?: McpRegistryService['eventBus'] } | undefined)?.eventBus;
     this.globalConfigPath = resolve(options?.mcpGlobalPath?.trim() || process.env.MATRIX_MCP_GLOBAL_PATH?.trim() || join(this.homeDir, '.matrix', 'mcp.json'));
     this.router = createMcpPoolRouter(options);
   }
@@ -123,7 +125,7 @@ export class McpRegistryService {
     return {
       ...opts, cwd: r.isGlobalShared ? undefined : (this.workspaceDir || undefined), workspaceDir: this.workspaceDir || undefined,
       pool: r.stdioPool, httpPool: r.httpPool, poolKey: r.poolKey, diagnostics: this.router.diagnostics,
-      vaultSecrets: this.globalVault?.secrets, dlpFirewall: opts?.dlpFirewall ?? this.globalVault?.dlpFirewall, oauthService: this.router.oauthService,
+      vaultSecrets: this.globalVault?.secrets, dlpFirewall: opts?.dlpFirewall ?? this.globalVault?.dlpFirewall, oauthService: this.router.oauthService, eventBus: this.eventBus,
     };
   }
 

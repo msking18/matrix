@@ -31,7 +31,28 @@ export function createRulesSubagentHandlers(deps: RulesSubagentHandlerDeps): Typ
     },
     'rules:read': async (req) => getRuntime().rulesManager.readRule(req),
     'subagent:list': async (req) => ({ runs: getRuntime().subagentManager.list(req?.parentNodeId, req?.includeTerminal) }),
-    'subagent:get': async (req) => ({ run: getRuntime().subagentManager.get(req.subagentId) }),
+    'subagent:get': async (req) => {
+      const rt = getRuntime();
+      const existing = rt.subagentManager.get(req.subagentId);
+      if (existing) return { run: existing };
+      if (rt.hasWorkspace && rt.projectId && rt.swarmArtifactStore) {
+        const art = rt.swarmArtifactStore.readLatestAgentOutput(rt.projectId, req.subagentId, { offset: 0, limit: 16000 });
+        if (art.ok) {
+          const title = art.title || req.subagentId;
+          return {
+            run: {
+              subagentId: req.subagentId, parentNodeId: '', role: 'subagent', provider: 'openrouter', modelId: 'archived',
+              task: title, status: 'COMPLETED', checkpointId: `ckpt-${req.subagentId}`, editedFiles: [],
+              totalTokens: 0, costUsd: 0, summary: art.content, reasoningText: '', reverted: false, dismissed: true,
+              outputArtifactId: art.artifactId, steps: [],
+              messages: [{ role: 'user', content: title, createdAt: '' }, { role: 'assistant', content: art.content, createdAt: '' }],
+              createdAt: '',
+            },
+          };
+        }
+      }
+      return { run: null };
+    },
     'subagent:dismiss': async (req) => ({ dismissed: getRuntime().subagentManager.dismiss(req.subagentId) }),
     'subagent:cancel': async (req) => {
       const rt = getRuntime();

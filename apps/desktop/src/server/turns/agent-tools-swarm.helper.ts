@@ -7,6 +7,7 @@ import type { NormalizedToolCall, ProviderId } from '../../../../../packages/sha
 import type { AgentMessageKind, SwarmIsolationMode } from '../../../../../packages/storage/src/index.ts';
 import type { SpawnWorkerInput } from '../swarm/swarm-types.ts';
 import type { ToolExecContext } from './agent-tools-executor.ts';
+import { clampDelegationBudget } from './budget-telemetry.helper.ts';
 import { SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS } from './agent-tools-swarm-schemas.helper.ts';
 
 export { SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS };
@@ -96,20 +97,33 @@ export async function executeSwarmTool(ctx: ToolExecContext, call: NormalizedToo
   if (call.name === 'spawn_swarm') {
     const title = String(args.title ?? '').trim();
     if (!title) throw new Error('spawn_swarm requires a non-empty "title".');
+    const ceiling = ctx.getBudgetCeiling?.() ?? ctx.getUsageAndBudget?.().userCeilings;
+    let budgetUsd: number | null = optNum(args.budgetUsd) ?? null;
+    let budgetTokens: number | undefined = optNum(args.budgetTokens);
+    let clampedInfo: { clamped: boolean; reasons: string[] } | undefined;
+    if (ceiling) {
+      const clamped = clampDelegationBudget({ budgetUsd, budgetTokens }, ceiling);
+      if (clamped.exhausted) {
+        return JSON.stringify({ ok: false, error: 'User budget ceiling is exhausted; cannot spawn swarm.' });
+      }
+      budgetUsd = clamped.applied.budgetUsd;
+      budgetTokens = clamped.applied.budgetTokens ?? undefined;
+      if (clamped.clamped) clampedInfo = { clamped: true, reasons: clamped.reasons };
+    }
     const swarm = await ctx.swarmOrchestrator.spawnSwarm({
       projectId: ctx.projectId || 'default',
       parentNodeId: ctx.nodeId ?? null,
       title,
       description: typeof args.description === 'string' ? args.description : undefined,
       isolationMode: optIsolation(args.isolationMode),
-      budgetUsd: optNum(args.budgetUsd) ?? null,
-      budgetTokens: optNum(args.budgetTokens),
+      budgetUsd,
+      budgetTokens,
       maxConcurrentWorkers: optNum(args.maxConcurrentWorkers),
       contractLockFiles: optStrArr(args.contractLockFiles),
       workers: parseWorkers(args.workers),
       ...(ctx.workerDefaultModel ? { defaultProvider: ctx.workerDefaultModel.provider, defaultModelId: ctx.workerDefaultModel.modelId, ...(ctx.workerDefaultModel.apiKeyId !== undefined ? { defaultApiKeyId: ctx.workerDefaultModel.apiKeyId } : {}) } : {}),
     });
-    return JSON.stringify({ ok: true, swarmId: swarm.session.id, status: swarm.session.status, session: swarm.session, workers: swarm.workers });
+    return JSON.stringify({ ok: true, swarmId: swarm.session.id, status: swarm.session.status, session: swarm.session, workers: swarm.workers, ...(clampedInfo ?? {}) });
   }
   if (call.name === 'check_swarm') {
     const swarmId = typeof args.swarmId === 'string' ? args.swarmId.trim() : '';

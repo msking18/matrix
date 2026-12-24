@@ -6,7 +6,7 @@ import type { NormalizedToolCall } from '../../../../../../packages/shared-types
 
 const FILE_PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'multi_edit', 'delete_file']);
 const TRIM_KEYS = ['filePath', 'path', 'dirPath', 'targetDir', 'sourcePath', 'destinationPath', 'subagentId', 'swarmId', 'taskId'] as const;
-const NUM_KEYS = ['startLine', 'endLine', 'limit', 'maxDepth', 'offset', 'timeoutMs', 'contextLines'] as const;
+const NUM_KEYS = ['startLine', 'endLine', 'limit', 'maxDepth', 'offset', 'timeoutMs', 'contextLines', 'budgetUsd', 'budgetTokens', 'maxSteps'] as const;
 const BOOL_KEYS = ['replaceAll', 'isRegex', 'background', 'overwrite', 'includeDirs'] as const;
 const ALIASES: ReadonlyArray<readonly [string, string]> = [
   ['file_path', 'filePath'],

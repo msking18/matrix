@@ -24,6 +24,7 @@ export interface McpExecOptions extends McpTrustOptions { reapprove?: boolean; t
 export type McpInternalExecOptions = McpExecOptions & {
   cwd?: string; workspaceDir?: string; pool?: McpSessionPool; httpPool?: McpHttpSessionPool;
   poolKey?: string; diagnostics?: McpDiagnosticsService; vaultSecrets?: GlobalVaultSecretsStore; oauthService?: McpOAuthService;
+  eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
 };
 export interface McpCallToolResult { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string; imageDataUrl?: string; }
 export interface McpReadResourceResult { ok: boolean; contents: unknown; text: string; error?: string; }
@@ -122,9 +123,20 @@ const recordExecErr = (rec: InternalServerRecord, opts: McpInternalExecOptions, 
   opts.diagnostics.recordStatus(opts.poolKey, rec.serverId, { status: /\b401\b|unauthorized/i.test(msg) ? 'auth_required' : 'error', lastError: msg });
 };
 
+const emitUntrustedMcp = (rec: InternalServerRecord, opts: McpInternalExecOptions): void => {
+  try {
+    opts.eventBus?.publish({
+      topic: 'mcp.untrusted_workspace',
+      source: 'mcp-execution',
+      ...(opts.workspaceDir ? { workspaceId: opts.workspaceDir } : {}),
+      payload: { serverId: rec.serverId, serverName: rec.name || rec.serverId, transport: rec.transport },
+    });
+  } catch { /* non-fatal */ }
+};
+
 /** Runs live paginated inspection over stdio or Streamable HTTP / Legacy SSE. */
 export async function executeServerInspect(rec: InternalServerRecord, opts: { timeoutMs?: number; cwd?: string } & McpInternalExecOptions): Promise<McpServerInspectResult> {
-  if (!isWorkspaceMcpTrusted(rec, opts)) throw new Error(`Workspace ${rec.transport} MCP server "${rec.serverId}" requires explicit user trust before spawning.`);
+  if (!isWorkspaceMcpTrusted(rec, opts)) { emitUntrustedMcp(rec, opts); throw new Error(`Workspace ${rec.transport} MCP server "${rec.serverId}" requires explicit user trust before spawning.`); }
   let scrub = createScrubber(rec, opts.dlpFirewall);
   try {
     const eff = await resolveRec(rec, opts); scrub = createScrubber(eff, opts.dlpFirewall);
@@ -139,7 +151,7 @@ export async function executeServerInspect(rec: InternalServerRecord, opts: { ti
 /** Executes `tools/call` with trust gating, SHA-256 anti-rug-pull verification, DLP scrubbing, and 64 KB cap. */
 export async function executeCallTool(rec: InternalServerRecord, toolName: string, args: Record<string, unknown>, opts: McpInternalExecOptions): Promise<McpCallToolResult> {
   let scrub = createScrubber(rec, opts.dlpFirewall);
-  if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, content: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet. Inspect and trust it before calling tools.` };
+  if (!isWorkspaceMcpTrusted(rec, opts)) { emitUntrustedMcp(rec, opts); return { ok: false, content: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet. Inspect and trust it before calling tools.` }; }
   const pinned = rec.pinnedTools.find((t) => t.name === toolName), manual = rec.manualTools.find((t) => t.name === toolName);
   if (pinned && manual && !opts.reapprove && computeToolSchemaHash({ name: manual.name, description: manual.description, parametersSchema: manual.parametersSchema }) !== pinned.pinnedHash) {
     return { ok: false, content: null, text: '', hashDrift: true, error: HASH_DRIFT_ERROR };
@@ -170,7 +182,7 @@ export async function executeCallTool(rec: InternalServerRecord, toolName: strin
 /** Executes `resources/read` with trust gating, DLP scrubbing, and 64 KB cap. */
 export async function executeReadResource(rec: InternalServerRecord, uri: string, opts: McpInternalExecOptions): Promise<McpReadResourceResult> {
   let scrub = createScrubber(rec, opts.dlpFirewall);
-  if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, contents: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet.` };
+  if (!isWorkspaceMcpTrusted(rec, opts)) { emitUntrustedMcp(rec, opts); return { ok: false, contents: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet.` }; }
   try {
     const eff = await resolveRec(rec, opts); scrub = createScrubber(eff, opts.dlpFirewall);
     const res = await runSession(eff, opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS, opts, (rpc) => rpc.request('resources/read', { uri })), raw = res.contents ?? res;
@@ -184,7 +196,7 @@ export async function executeReadResource(rec: InternalServerRecord, uri: string
 /** Executes `prompts/get` with trust gating, DLP scrubbing, and 64 KB cap. */
 export async function executeGetPrompt(rec: InternalServerRecord, name: string, args: Record<string, string> | undefined, opts: McpInternalExecOptions): Promise<McpGetPromptResult> {
   let scrub = createScrubber(rec, opts.dlpFirewall);
-  if (!isWorkspaceMcpTrusted(rec, opts)) return { ok: false, messages: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet.` };
+  if (!isWorkspaceMcpTrusted(rec, opts)) { emitUntrustedMcp(rec, opts); return { ok: false, messages: null, text: '', error: `Workspace ${rec.transport} MCP server "${rec.serverId}" is not trusted yet.` }; }
   try {
     const eff = await resolveRec(rec, opts); scrub = createScrubber(eff, opts.dlpFirewall);
     const res = await runSession(eff, opts.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS, opts, (rpc) => rpc.request('prompts/get', { name, ...(args ? { arguments: args } : {}) }));

@@ -21,6 +21,7 @@ import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
 import { openTerminalPopupModal } from './components/terminal-popup-modal.js';
+import { mountNotificationCenter } from './components/notification-center.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
@@ -200,16 +201,25 @@ export function createAppController() {
     if (idx >= 0 && idx < VIEW_ORDER.length) { ev.preventDefault(); if (VIEW_ORDER[idx] === 'vault') state.vaultTab = 'mcp'; void switchView(VIEW_ORDER[idx]); }
   });
 
+  let pooledActivityTimer = null;
+  const scheduleSyncPooledActivity = () => {
+    if (pooledActivityTimer) return;
+    pooledActivityTimer = setTimeout(() => { pooledActivityTimer = null; void syncPooledActivity(ctx, projectBar); }, 200);
+  };
+  let unsubDaemonStream = null;
+  const notifCenter = mountNotificationCenter(typeof document !== 'undefined' ? document.getElementById('notification-bell-btn') : null, ctx);
   void initAuthClient().then(async () => {
     state.daemonSseActive = true;
-    openDaemonEventStream((evt) => {
+    unsubDaemonStream = openDaemonEventStream((evt) => {
+      if (evt?.topic?.startsWith?.('notification.')) { void notifCenter.handleEvent(evt); return; }
       if (evt?.topic === 'task.updated' || evt?.topic?.startsWith?.('swarm.') || evt?.topic?.startsWith?.('automation.')) {
         const name = evt.topic === 'task.updated' ? 'matrix:task-updated' : evt.topic.startsWith('automation.') ? 'matrix:automation-event' : 'matrix:swarm-event';
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(name, { detail: evt }));
         return;
       }
-      void syncPooledActivity(ctx, projectBar);
-    }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated', 'swarm.*', 'automation.*']);
+      scheduleSyncPooledActivity();
+    }, ['workspace.*', 'turn.*', 'approval.*', 'file_lease.*', 'task.updated', 'swarm.*', 'automation.*', 'notification.*']);
+    void notifCenter.refresh();
     const init = parseInitialUrlParams(typeof window !== 'undefined' ? window.location.search : '');
     state.isPopout = Boolean(init.popout);
     if (state.isPopout && typeof document !== 'undefined') document.documentElement.dataset.popout = 'true';
@@ -218,7 +228,10 @@ export function createAppController() {
     syncTelemetryInterval();
     if (init.nodeId) await openNodeHarness(init.nodeId);
     else await Promise.all([refreshTopTelemetry(), switchView(init.view || (state.workspaceDir && state.settings?.defaultStartView === 'dag' ? 'dag' : 'launchpad'))]);
+  }).catch((err) => {
+    console.error('[app-shell] initAuthClient failed:', err);
+    showToast(err instanceof Error ? err.message : String(err), 'error');
   });
-  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats };
+  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); notifCenter.dispose(); } };
 }
 if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { createAppController(); });

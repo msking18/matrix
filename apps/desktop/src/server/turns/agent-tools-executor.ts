@@ -32,7 +32,8 @@ import { executeSwarmTool, isSwarmTool } from './agent-tools-swarm.helper.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
 import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import type { SwarmOrchestrator } from '../swarm/swarm-orchestrator.ts';
-import { formatCapabilitiesMcpServers, runCallMcpTool, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { formatCapabilitiesMcpServers, runCallMcpToolWithImages, runGetMcpPrompt, runInspectMcpTool, runReadMcpResource, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
+import { runInspectImage, type ToolImageAttachment } from './agent-tools-image.helper.ts';
 import { applyToolProvEvent, withFileProvenanceLock, type ToolProvEvent } from './provenance-live.helper.ts';
 import { captureWorkspaceFileIndex, reconcilePostShellChanges } from './shell-provenance.helper.ts';
 import type { FileLeaseGuard } from './file-lease-guard.ts';
@@ -42,10 +43,11 @@ import { resolveScopedReadPath, resolveScopedWritePath } from '../workspace/work
 import { FileFreshnessGuard } from './file-freshness-guard.helper.ts';
 import { formatSystemReminder } from './step-reminders.helper.ts';
 import { normalizeToolArguments } from './guidance/arg-normalizer.ts';
+import { executeBudgetTool, type SetDelegationBudgetInput, type SetDelegationBudgetResult, type UsageAndBudgetSnapshot, type UserBudgetCeiling } from './budget-telemetry.helper.ts';
 
 export { getModeToolDefinitions, rollbackFileSnapshots, type FileSnapshotEntry };
 
-type ToolExecRes = { output: string; diffText?: string; editedFile?: string; provEvent?: ToolProvEvent };
+type ToolExecRes = { output: string; diffText?: string; editedFile?: string; provEvent?: ToolProvEvent; imageAttachments?: ToolImageAttachment[] };
 const runLockedFileOp = async (wsDir: string, rawPaths: string[], ctx: ToolExecContext, fn: () => ToolExecRes): Promise<ToolExecRes> => {
   const paths = [...new Set(rawPaths.map((p) => p.trim()).filter(Boolean))].sort();
   await claimToolFileLeases(ctx, wsDir, paths);
@@ -89,6 +91,9 @@ export interface ToolExecContext {
   coordinatorEditGuard?: { check(args: Record<string, unknown>): string | null; recordSuccess(): void };
   workerDefaultModel?: { provider: ProviderId; modelId: string; apiKeyId?: string | null };
   subagentOps?: { check(args: Record<string, unknown>): Promise<Record<string, unknown>>; cancel(args: Record<string, unknown>): Promise<Record<string, unknown>>; revert(args: Record<string, unknown>): Promise<Record<string, unknown>>; };
+  getUsageAndBudget?: () => UsageAndBudgetSnapshot;
+  getBudgetCeiling?: () => UserBudgetCeiling;
+  setDelegationBudget?: (input: SetDelegationBudgetInput) => SetDelegationBudgetResult;
 }
 
 const IMPROMPTU_PROJECT_ONLY = new Set([
@@ -103,7 +108,7 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
   if (rawCall.parseError) throw new Error(rawCall.parseError);
   const call = normalizeToolArguments(rawCall).call;
   const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;
-  const scrub = (res: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}), ...(res.harnessReminder !== undefined ? { harnessReminder: res.harnessReminder } : {}) });
+  const scrub = (res: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string; imageAttachments?: ToolImageAttachment[] }) => ({ output: dlp.scrub(res.output).sanitizedText, ...(res.diffText !== undefined ? { diffText: dlp.scrub(res.diffText).sanitizedText } : {}), ...(res.editedFile !== undefined ? { editedFile: res.editedFile } : {}), ...(res.harnessReminder !== undefined ? { harnessReminder: res.harnessReminder } : {}), ...(res.imageAttachments?.length ? { imageAttachments: res.imageAttachments } : {}) });
   if (ctx.signal?.aborted) return scrub({ output: JSON.stringify({ ok: false, error: 'Turn aborted by user' }) });
   if (ctx.mode === 'impromptu' && IMPROMPTU_PROJECT_ONLY.has(call.name)) throw new Error(`Tool "${call.name}" denied in Impromptu mode (requires a project workspace).`);
 
@@ -122,6 +127,9 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
     : baseFolders;
 
   if (call.name === 'inspect_attachment') return scrub({ output: runInspectAttachment(ctx.attachments ?? [], String(args.name ?? '')) });
+  if (call.name === 'inspect_image') return scrub(runInspectImage({ args, mode: ctx.mode, workspaceDir: wsDir, scratchDir: ctx.scratchDir }));
+  const budgetOut = executeBudgetTool(call.name, args, ctx);
+  if (budgetOut !== null) return scrub({ output: budgetOut });
   if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
   if (isSwarmTool(call.name)) return scrub({ output: await executeSwarmTool(ctx, call) });
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
@@ -152,13 +160,13 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
   }
   if (call.name === 'inspect_mcp_tool') return scrub({ output: runInspectMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs }) });
   const driftReapprove = ctx.authorizeTool ? async ({ serverId, toolName }: { serverId: string; toolName: string }) => (await ctx.authorizeTool!('codeExec', call, { mcpApprovalRequired: true, targetPreview: `${serverId}::${toolName} [HASH DRIFT - RE-APPROVE]`, serverId, toolName })).allowed : undefined;
-  if (call.name === 'call_mcp_tool') return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });
+  if (call.name === 'call_mcp_tool') return scrub(await runCallMcpToolWithImages({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }));
   if (call.name === 'read_mcp_resource') return scrub({ output: await runReadMcpResource({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
   if (call.name === 'get_mcp_prompt') return scrub({ output: await runGetMcpPrompt({ mcpRegistry: ctx.mcpRegistry, args, workspaceSettings: liveWs, dlp, signal: ctx.signal }) });
   if (call.name.startsWith('mcp__')) {
     const target = ctx.eagerMcpToolMap?.get(call.name);
     if (!target) throw new Error(`Unknown eager MCP tool "${call.name}".`);
-    return scrub({ output: await runCallMcpTool({ mcpRegistry: ctx.mcpRegistry, args: { serverId: target.serverId, toolName: target.toolName, arguments: args }, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }) });
+    return scrub(await runCallMcpToolWithImages({ mcpRegistry: ctx.mcpRegistry, args: { serverId: target.serverId, toolName: target.toolName, arguments: args }, workspaceSettings: liveWs, dlp, signal: ctx.signal, onBrowserEvent: ctx.onBrowserEvent, onHashDriftReapprove: driftReapprove }));
   }
   const memDir = ctx.memoryWorkspaceDir ? resolve(ctx.memoryWorkspaceDir) : wsDir;
   const memScanner = ctx.scanner ?? new CustomizationsScanner(memDir || process.cwd());

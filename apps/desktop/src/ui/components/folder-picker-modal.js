@@ -15,7 +15,7 @@ function buildSegments(dirPath) {
   const win = raw.match(/^([A-Za-z]:)(?:[\\/](.*))?$/);
   if (win) {
     let acc = `${win[1]}\\`;
-    const out = [{ label: acc, path: acc }];
+    const out = [{ label: win[1], path: acc }];
     for (const p of (win[2] || '').split(/[\\/]+/).filter(Boolean)) {
       acc = acc.endsWith('\\') ? `${acc}${p}` : `${acc}\\${p}`;
       out.push({ label: p, path: acc });

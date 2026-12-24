@@ -100,7 +100,15 @@ export function serveStaticUiAsset(
   const rel = decoded === '/' ? 'index.html' : decoded === '/styleguide' ? 'styleguide.html' : decoded.replace(/^\/+/, '');
   const target = resolve(uiDir, rel);
   if (target !== uiDir && !target.startsWith(`${uiDir}${sep}`)) { sendJson(res, 403, { ok: false, error: 'Forbidden path traversal' }); return; }
-  if (!existsSync(target) || !statSync(target).isFile()) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }
+  let body: Buffer | undefined;
+  try {
+    if (!existsSync(target) || !statSync(target).isFile()) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }
+    if (!headOnly) body = readFileSync(target);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return; }
+    sendJson(res, 500, { ok: false, error: 'Failed to read static asset' }); return;
+  }
   const ext = extname(target).toLowerCase();
   const headers: Record<string, string> = { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' };
   if (ext === '.html') {
@@ -108,5 +116,5 @@ export function serveStaticUiAsset(
     if (opts.devCookieOnRoot === true) headers['Set-Cookie'] = buildSessionCookieHeader(opts.authToken);
   }
   res.writeHead(200, headers);
-  res.end(headOnly ? undefined : readFileSync(target));
+  res.end(headOnly ? undefined : body);
 }

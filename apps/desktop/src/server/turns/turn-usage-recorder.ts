@@ -4,7 +4,7 @@
  */
 import type { AgentRole, NormalizedTokenUsage, ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type { ApiKeysRepository, UsageLedgerRepository } from '../../../../../packages/storage/src/index.ts';
-import { calculateTurnCost, getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
+import { calculateTurnCost, evaluateKeyQuota, getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 
 const LOCAL_PROVIDERS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
@@ -86,8 +86,9 @@ export function recordTurnUsageLedger(params: {
   turnId: string; apiKeyId: string | null; role: AgentRole; acc: TurnUsageAccumulator;
   summary: TurnUsageSummary; status: string; wasDeadEnd: boolean; latencyMs: number;
   completedAt: string; globalRegistry: GlobalRegistryService;
+  eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
 }): void {
-  const { mode, target, turnId, apiKeyId, role, acc, summary, status, wasDeadEnd, latencyMs, completedAt, globalRegistry } = params;
+  const { mode, target, turnId, apiKeyId, role, acc, summary, status, wasDeadEnd, latencyMs, completedAt, globalRegistry, eventBus } = params;
   if (summary.totalTokens <= 0) return;
   const base = {
     timestamp: completedAt, dateDay: completedAt.slice(0, 10), dateMonth: completedAt.slice(0, 7),
@@ -106,5 +107,25 @@ export function recordTurnUsageLedger(params: {
       ...base, id: `imp-use-${turnId}`, turnId, conversationId: target.conversationId,
       conversationTitle: target.title, status,
     });
+  }
+  if (apiKeyId && eventBus) {
+    try {
+      const key = globalRegistry.vault.keysRepo.getKeyById(apiKeyId);
+      if (key && target.ws) {
+        const totals = target.ws.usageRepo.getKeyPeriodTotals(apiKeyId, base.dateDay, base.dateMonth);
+        const quota = evaluateKeyQuota(key, totals);
+        if (quota.softAlertTriggered || quota.hardLimitReached) {
+          eventBus.publish({
+            topic: 'finops.quota_alert',
+            source: 'turn-usage-recorder',
+            payload: {
+              apiKeyId, keyLabel: key.label, provider: key.provider,
+              softAlertTriggered: quota.softAlertTriggered, hardLimitReached: quota.hardLimitReached,
+              message: quota.reason || `${key.label} spend crossed quota threshold.`,
+            },
+          });
+        }
+      }
+    } catch { /* non-fatal quota check */ }
   }
 }

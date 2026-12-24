@@ -58,7 +58,7 @@ export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDae
       void openWindow();
       return;
     }
-    for (const win of alive) { win.show?.(); win.focus?.(); }
+    for (const win of alive) { if (win.isMinimized?.()) win.restore?.(); win.show?.(); win.focus?.(); }
   }
 
   function ensureTray() {
@@ -146,6 +146,38 @@ export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDae
       return w.isMaximized();
     });
     ipcMain.handle('window:isMaximized', (ev) => Boolean(BrowserWindow.fromWebContents(ev.sender)?.isMaximized()));
+    const isAnyWindowFocused = () => [...windows].some((w) => (
+      !w.isDestroyed?.()
+      && !w.isMinimized?.()
+      && (typeof w.isVisible !== 'function' || w.isVisible())
+      && Boolean(w.isFocused?.())
+    ));
+    ipcMain.handle('window:isFocused', () => isAnyWindowFocused());
+    ipcMain.handle('notification:show', (_ev, payload = {}) => {
+      const NotificationCtor = electron?.Notification;
+      const anyFocused = isAnyWindowFocused();
+      if (!NotificationCtor || (typeof NotificationCtor.isSupported === 'function' && !NotificationCtor.isSupported())) return { shown: false, reason: 'unsupported' };
+      if (anyFocused && !payload?.force) return { shown: false, reason: 'focused' };
+      const title = String(payload?.title ?? 'Matrix').slice(0, 140);
+      const body = String(payload?.body ?? '').slice(0, 300);
+      try {
+        const notif = new NotificationCtor({ title, body });
+        notif.on?.('click', () => {
+          restoreWindows();
+          const target = [...windows].find((w) => !w.isDestroyed?.());
+          if (target) {
+            if (target.isMinimized?.()) target.restore?.();
+            target.show?.();
+            target.focus?.();
+            target.webContents?.send?.('notification:clicked', { id: payload?.id ?? null, navTarget: payload?.navTarget ?? null });
+          }
+        });
+        notif.show?.();
+        return { shown: true };
+      } catch {
+        return { shown: false, reason: 'error' };
+      }
+    });
     ipcMain.handle('window:close', (ev) => { BrowserWindow.fromWebContents(ev.sender)?.close(); });
     ipcMain.handle('daemon:getSessionToken', () => sessionToken);
     ipcMain.handle('window:openPopout', async (_ev, opts = {}) => {

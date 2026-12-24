@@ -66,7 +66,8 @@
 }
 .inspector-tabs {
   display: flex;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 2px 4px;
   border-bottom: 1px solid var(--mx-line);
   padding-bottom: 0;
 }
@@ -74,13 +75,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: var(--mx-s1) var(--mx-s2);
+  padding: var(--mx-s1) 6px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--mx-ink-2);
   font-size: var(--mx-fs-small);
+  white-space: nowrap;
   cursor: pointer;
+}
+.inspector-tab .mx-tag {
+  padding: 0 5px;
+  font-size: var(--mx-fs-caption);
+  line-height: 1.4;
 }
 .inspector-tab.is-active {
   color: var(--mx-ink-1);

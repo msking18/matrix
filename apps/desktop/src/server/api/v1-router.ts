@@ -37,14 +37,14 @@ export async function handleV1ApiRequest(
     return true;
   }
 
-  if (await handleInboundWebhookTrigger(req, res, url, ctx.plane)) return true;
-
-  if (!ctx.principal) {
-    sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid API credential' });
-    return true;
-  }
-
   try {
+    if (await handleInboundWebhookTrigger(req, res, url, ctx.plane)) return true;
+
+    if (!ctx.principal) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid API credential' });
+      return true;
+    }
+
     if (url.pathname === '/api/v1/openapi.json' && (req.method ?? 'GET').toUpperCase() === 'GET') {
       sendJson(res, 200, buildOpenApiSpec(ctx.baseUrl));
       return true;

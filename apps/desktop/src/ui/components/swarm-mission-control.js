@@ -109,6 +109,8 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
     renderSwarmWorkerPane(workerEl, { session, worker: selectedWorker, ctx, onRefresh: () => void refresh() });
   };
 
+  let lastSnapshotKey = '';
+  let refreshTimer = null;
   const refresh = async () => {
     const mySeq = ++seq;
     if (!ctx?.invokeIpc) { renderEmpty('IPC bridge unavailable.'); return; }
@@ -116,19 +118,26 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
       const listRes = await ctx.invokeIpc('swarm:list', parentNodeId ? { parentNodeId } : {});
       if (disposed || mySeq !== seq) return;
       lastSwarms = Array.isArray(listRes?.swarms) ? listRes.swarms : [];
-      if (!lastSwarms.length) { renderEmpty('No swarms running in this scope yet.'); return; }
+      if (!lastSwarms.length) { lastSnapshotKey = ''; renderEmpty('No swarms running in this scope yet.'); return; }
       if (!selectedSwarmId || !lastSwarms.some((s) => s.session.id === selectedSwarmId)) selectedSwarmId = lastSwarms[0].session.id;
       const getRes = await ctx.invokeIpc('swarm:get', { swarmId: selectedSwarmId, messageLimit: 80 });
       if (disposed || mySeq !== seq) return;
       lastDetail = { swarm: getRes?.swarm || lastSwarms.find((s) => s.session.id === selectedSwarmId), messages: Array.isArray(getRes?.messages) ? getRes.messages : [] };
+      const nextKey = JSON.stringify({ swarms: lastSwarms, detail: lastDetail, selectedSwarmId, selectedWorkerId, boardFilter });
+      if (nextKey === lastSnapshotKey) return;
+      lastSnapshotKey = nextKey;
       paint();
     } catch { if (!disposed && mySeq === seq) renderEmpty('Failed to load swarm telemetry.'); }
   };
+  const scheduleRefresh = () => {
+    if (disposed || refreshTimer) return;
+    refreshTimer = setTimeout(() => { refreshTimer = null; if (!disposed) void refresh(); }, 150);
+  };
 
-  const unsub = subscribeSwarmEvents({ workspaceId: ctx?.state?.workspaceId, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), onEvent: () => { if (!disposed) void refresh(); } });
+  const unsub = subscribeSwarmEvents({ workspaceId: ctx?.state?.workspaceId, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), onEvent: () => scheduleRefresh() });
   renderEmpty('Loading swarm telemetry...');
   void refresh();
-  return { dispose: () => { disposed = true; unsub(); } };
+  return { dispose: () => { disposed = true; if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; } unsub(); } };
 }
 
 /** Opens the 3-pane Swarm Mission Control inside a wide slide-over drawer. */
@@ -139,13 +148,14 @@ export function openSwarmMissionControlOverlay({ ctx, swarmId, parentNodeId } = 
     wide: true,
     backdropClass: 'swarm-overlay-backdrop',
     dialogClass: 'modal-dialog swarm-overlay-dialog',
+    onClose: () => { ctrl?.dispose(); ctrl = null; },
     renderBody: (body, close) => {
       ctrl = mountSwarmMissionControl(body, {
         ctx,
         initialSwarmId: swarmId,
         parentNodeId,
         showSwarmPicker: true,
-        onClose: () => { ctrl?.dispose(); ctrl = null; close(); },
+        onClose: () => close(),
       });
     },
   });

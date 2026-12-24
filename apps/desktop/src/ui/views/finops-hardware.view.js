@@ -2,6 +2,8 @@
 import { h } from '../components/dom.js';
 import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus, mxSurvivalBar } from '../components/mx-primitives.js';
 import { buildSpendVelocityChart } from '../components/finops-charts.js';
+import { buildModelInsightsChart, buildTokenStackChart } from '../components/finops-analytics-charts.js';
+import { buildFinOpsCacheCard } from '../components/finops-cache-card.js';
 import { buildImpromptuUsageCard, buildModelUsageCard, buildProjectUsageCard, buildProviderUsageCard, buildTableCard, exportFinOpsCsv, fmtInOutCell } from '../components/finops-tables.js';
 import { openEditKeyPolicyModal } from '../components/vault-key-edit-modal.js';
 import { openEditModelRateModal } from '../components/finops-rate-modal.js';
@@ -111,7 +113,11 @@ export async function mountFinOpsHardwareView(container, ctx) {
   const syncPoll = () => {
     if (pollTimer) clearInterval(pollTimer);
     const ms = activeTf === 'live' ? 1500 : Math.max(2000, Number(ctx?.state?.settings?.telemetryPollIntervalMs ?? 10000));
-    pollTimer = setInterval(() => { if (!container.isConnected) { clearInterval(pollTimer); pollTimer = null; return; } void fetchFinOps(true); }, ms);
+    pollTimer = setInterval(() => {
+      if (!container.isConnected) { clearInterval(pollTimer); pollTimer = null; return; }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchFinOps(true);
+    }, ms);
   };
 
   const header = h('header', { className: 'mx-view-header' },
@@ -142,7 +148,14 @@ export async function mountFinOpsHardwareView(container, ctx) {
     try { const res = await ctx.invokeIpc('hardware:unloadLocalModel', { modelId }); ctx.showToast?.(res?.unloaded ? `Unloaded ${modelId} from VRAM` : `Unload requested for ${modelId}`); await fetchHw(); await ctx.refreshTopTelemetry?.(); }
     catch (err) { ctx.showToast?.(err instanceof Error ? err.message : String(err), 'error'); if (btn.isConnected) btn.disabled = false; }
   };
-  const paintHw = (hw) => { if (!hw) return; const sig = JSON.stringify(hw); if (sig === lastHwSig) return; lastHwSig = sig; hwSlot.replaceChildren(buildHardwareGrid(hw, handleUnload)); };
+  const paintHw = (hw) => {
+    if (!hw) return;
+    const { sampledAt: _ignored, ...rest } = hw;
+    const sig = JSON.stringify(rest);
+    if (sig === lastHwSig) return;
+    lastHwSig = sig;
+    hwSlot.replaceChildren(buildHardwareGrid(hw, handleUnload));
+  };
 
   const paintFinOps = (finops) => {
     if (!finops) return;
@@ -173,7 +186,15 @@ export async function mountFinOpsHardwareView(container, ctx) {
         }),
       ),
     ));
-    chartSlot.replaceChildren(buildSpendVelocityChart(finops.spendSeries, finops.timeframe || activeTf));
+    const tf = finops.timeframe || activeTf;
+    chartSlot.replaceChildren(
+      buildSpendVelocityChart(finops.spendSeries, tf),
+      buildFinOpsCacheCard(finops.cacheSummary, finops.modelBreakdown),
+      h('div', { className: 'mx-usage-grid' },
+        buildTokenStackChart(finops.tokenStackSeries, tf),
+        buildModelInsightsChart(finops.modelTrendSeries, tf),
+      ),
+    );
     const cards = finops.keyQuotas || finops.keyCards || [];
     quotaSlot.replaceChildren(cards.length
       ? h('div', { className: 'mx-usage-grid' }, cards.map((item) => buildQuotaCard(item, (k) => openEditKeyPolicyModal(ctx, k, () => fetchFinOps(false, false)))))
@@ -209,7 +230,11 @@ export async function mountFinOpsHardwareView(container, ctx) {
   if (ctx?.state) ctx.state.activeViewCleanup = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } if (hwTimer) { clearInterval(hwTimer); hwTimer = null; } finopsAbort?.abort(); };
   if (ctx?.state?.finops?.timeframe === activeTf && ctx?.state?.finops?.scope === activeScope) paintFinOps(ctx.state.finops);
   if (ctx?.state?.hardware) paintHw(ctx.state.hardware);
-  hwTimer = setInterval(() => { if (!container.isConnected) { clearInterval(hwTimer); hwTimer = null; return; } void fetchHw(true); }, 3000);
+  hwTimer = setInterval(() => {
+    if (!container.isConnected) { clearInterval(hwTimer); hwTimer = null; return; }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    void fetchHw(true);
+  }, 3000);
   syncPoll();
   await Promise.all([fetchFinOps(false, true), fetchHw(true)]);
 }

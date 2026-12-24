@@ -8,6 +8,9 @@ const KNOWN_DAEMON_TOPICS = [
   'approval.required', 'approval.resolved', 'file_lease.conflict', 'file_lease.shell_collision',
   'task.updated',
   'swarm.updated', 'swarm.message', 'swarm.escalated', 'swarm.conflict', 'swarm.completed',
+  'notification.created', 'notification.updated',
+  'mcp.untrusted_workspace', 'mcp.status', 'finops.quota_alert', 'subagent.failed',
+  'automation.run.started', 'automation.run.completed', 'automation.run.failed',
 ];
 
 let cachedToken = null;

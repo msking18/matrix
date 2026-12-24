@@ -34,7 +34,8 @@ export function setupSubAgentDagAndStore(p: { fastPath?: boolean; parentTarget: 
 }
 
 const SUBAGENT_EXCLUDED_TOOLS = new Set([
-  'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent',
+  'set_tasks',
+  'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent', 'set_subagent_budget',
   'spawn_swarm', 'check_swarm', 'cancel_swarm', 'resolve_swarm_conflict',
 ]);
 const SUBAGENT_MAX_SYS_CHARS = 6000;
@@ -93,6 +94,7 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
 
 /** Executes a sub-agent step's tool calls, recording diffs, step logs, edited files, and tool messages. */
 export async function executeSubAgentToolCalls(p: { calls: NormalizedToolCall[]; toolCtx: ToolExecContext; executeTool: SubAgentDelegationParams['executeTool']; messages: ChatMessage[]; editedFiles: Set<string>; signal: AbortSignal; subId: string; childNodeId?: string; scrub: (s: string) => string; loopDetector?: ToolLoopDetector; emitProgress: SubAgentDelegationParams['emitProgress']; emitTurn: (t: TurnStreamEventType, payload: Record<string, unknown>, toolName?: string) => void; pushStep: (s: Omit<SubAgentStepLog, 'seq' | 'createdAt'>) => void }): Promise<void> {
+  const stepImages: Array<{ kind: 'image'; name: string; mimeType: string; contentBase64: string }> = [];
   for (const call of p.calls) {
     if (p.signal.aborted) throw p.signal.reason ?? Object.assign(new Error('Sub-agent aborted'), { name: 'AbortError' });
     p.emitProgress(`Sub-agent running ${call.name}`, { subagentId: p.subId, childNodeId: p.childNodeId, toolName: call.name });
@@ -112,6 +114,8 @@ export async function executeSubAgentToolCalls(p: { calls: NormalizedToolCall[];
       p.emitTurn('tool_result', { output: out.slice(0, 600), ok }, call.name);
       p.pushStep({ kind: 'tool', toolName: call.name, filePath: res.editedFile, text: out.slice(0, 400), ok });
       p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: res.output });
+      const imgs = (res as { imageAttachments?: typeof stepImages }).imageAttachments;
+      if (imgs?.length) for (const img of imgs) if (stepImages.length < 4) stepImages.push(img);
     } catch (err) {
       if (p.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err;
       const rawMsg = p.scrub(err instanceof Error ? err.message : String(err));
@@ -122,6 +126,9 @@ export async function executeSubAgentToolCalls(p: { calls: NormalizedToolCall[];
       p.pushStep({ kind: 'tool', toolName: call.name, text: formatted.wireText.slice(0, 400), ok: false });
       p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: formatted.wireText });
     }
+  }
+  if (stepImages.length > 0) {
+    p.messages.push({ role: 'user', content: `[Visual tool output: ${stepImages.map((i) => i.name).join(', ')}]`, attachments: stepImages });
   }
 }
 
@@ -139,7 +146,10 @@ function backfillSubAgentSpans(rt: SubAgentDelegationParams['rt'], isTemporary: 
 
 /** Finalizes a successful sub-agent run (usage, turn outcome, DAG status, progress event, return payload). */
 export function finalizeSubAgentSuccess(p: { parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; turnStore?: TurnStore; assistantTurnId?: string; provTurnId?: string; childNodeId?: string; subId: string; subCkptId: string; childRole: AgentRole; activeProvider: ProviderId; requestedModelId: string; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; customCatalog?: Record<string, ModelPricing>; usageAcc: TurnUsageAccumulator; summary: string; reasoningText: string; editedFiles: Set<string>; stepsExecuted: number; t0: number; emitProgress: SubAgentDelegationParams['emitProgress'] }): Record<string, unknown> {
-  const uSum = computeTurnUsageSummary(p.usageAcc, { provider: p.activeProvider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, customCatalog: p.customCatalog }), completedAt = new Date().toISOString(), finalSummary = p.summary.trim() || '(no output)';
+  const fallbackSummary = p.editedFiles.size > 0
+    ? `Completed ${p.stepsExecuted} step(s). Edited files: ${[...p.editedFiles].join(', ')}.`
+    : `Completed ${p.stepsExecuted} step(s) without a text summary.`;
+  const uSum = computeTurnUsageSummary(p.usageAcc, { provider: p.activeProvider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, customCatalog: p.customCatalog }), completedAt = new Date().toISOString(), finalSummary = p.summary.trim() || fallbackSummary;
   recordSubAgentUsage({ parentTarget: p.parentTarget, rt: p.rt, childNodeId: p.childNodeId, apiKeyId: p.resolvedApiKeyId, activeProvider: p.activeProvider, requestedModelId: p.requestedModelId, childRole: p.childRole, usageAcc: p.usageAcc, uSum, completedAt, t0: p.t0, wasDeadEnd: false });
   backfillSubAgentSpans(p.rt, p.parentTarget.isTemporary, p.provTurnId ?? p.assistantTurnId ?? p.subId, uSum, p.usageAcc);
   if (p.turnStore && p.assistantTurnId) p.turnStore.updateTurnOutcome(p.assistantTurnId, { status: 'COMPLETED', modelId: uSum.resolvedModel, content: finalSummary, reasoningText: p.reasoningText || undefined, inputTokens: uSum.promptTokens, outputTokens: uSum.completionTokens, inputCostUsd: uSum.inputCostUsd, outputCostUsd: uSum.outputCostUsd, costUsd: uSum.costUsd, totalTokens: uSum.totalTokens, completedAt });

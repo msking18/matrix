@@ -4,6 +4,7 @@
  */
 import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer, isVisualBrowserTool } from '../customizations/browser-preview.helper.ts';
+import { extractMcpImageAttachments, type ToolImageAttachment } from './agent-tools-image.helper.ts';
 
 export type McpPinnedToolMeta = {
   name: string; mode?: 'eager' | 'lazy'; pinnedHash?: string; description?: string;
@@ -52,7 +53,24 @@ function findEnabledServer(reg: McpToolRegistryLike | undefined, serverId: strin
 }
 
 const manualMap = (reg: McpToolRegistryLike | undefined, server: McpServerMeta): Map<string, McpPinnedToolMeta> => new Map((server.manualTools ?? reg?.getServer?.(server.serverId)?.manualTools ?? []).map((t) => [t.name, t]));
-const finalizeMcpOutput = (res: unknown, dlp?: ScrubLike): string => { const raw = typeof res === 'string' ? res : JSON.stringify(res ?? { ok: true }); return capMcpOutput(dlp ? dlp.scrub(raw).sanitizedText : raw, 12_000); };
+function stripBinaryImageBlocksForText(res: unknown): unknown {
+  if (!res || typeof res !== 'object' || Array.isArray(res)) return res;
+  const obj = res as Record<string, unknown>;
+  if (!Array.isArray(obj.content)) return res;
+  const content = obj.content.map((item) => {
+    if (item && typeof item === 'object' && (item as Record<string, unknown>).type === 'image') {
+      const img = item as Record<string, unknown>;
+      if (typeof img.data === 'string' && img.data.length > 0) {
+        const mime = typeof img.mimeType === 'string' && img.mimeType ? img.mimeType : 'image/png';
+        const kb = Math.max(1, Math.round((img.data.length * 3) / 4 / 1024));
+        return { type: 'image', mimeType: mime, omitted: true, note: `Image (${mime}, ~${kb} KB) captured; omitted from text JSON to prevent truncation/false secret redaction. Pass filePath if supported to save to disk.` };
+      }
+    }
+    return item;
+  });
+  return { ...obj, content };
+}
+const finalizeMcpOutput = (res: unknown, dlp?: ScrubLike): string => { const raw = typeof res === 'string' ? res : JSON.stringify(stripBinaryImageBlocksForText(res) ?? { ok: true }); return capMcpOutput(dlp ? dlp.scrub(raw).sanitizedText : raw, 12_000); };
 
 /** Returns bounded JSON metadata (`<= 8 KB`) for a single pinned MCP server tool. */
 export function runInspectMcpTool(p: Pick<McpExecParams, 'mcpRegistry' | 'args' | 'workspaceSettings'>): string {
@@ -75,8 +93,8 @@ export function runInspectMcpTool(p: Pick<McpExecParams, 'mcpRegistry' | 'args' 
   }), 8_000);
 }
 
-/** Executes an enabled MCP tool with workspace trust metadata, DLP scrubbing, and 12 KB cap. */
-export async function runCallMcpTool(p: McpExecParams): Promise<string> {
+/** Executes an enabled MCP tool and returns both sanitized text output and extracted image attachments. */
+export async function runCallMcpToolWithImages(p: McpExecParams): Promise<{ output: string; imageAttachments?: ToolImageAttachment[] }> {
   const serverId = String(p.args.serverId ?? '').trim(), toolName = String(p.args.toolName ?? '').trim();
   if (!serverId || !toolName) throw new Error('call_mcp_tool requires non-empty serverId and toolName.');
   const { server } = findEnabledServer(p.mcpRegistry, serverId, p.workspaceSettings);
@@ -97,6 +115,8 @@ export async function runCallMcpTool(p: McpExecParams): Promise<string> {
       if (!reapproved) throw new Error(driftErr);
       rawRes = await p.mcpRegistry.callTool(serverId, toolName, toolArgs, { workspaceTrusted, reapprove: true, ...(p.signal ? { signal: p.signal } : {}) });
     }
+    const imageAttachments = extractMcpImageAttachments(rawRes);
+    const wrap = (output: string) => (imageAttachments.length ? { output, imageAttachments } : { output });
     if (isBrowser) {
       const rObj = rawRes && typeof rawRes === 'object' ? (rawRes as Record<string, unknown>) : null;
       let frameDataUrl = typeof rObj?.imageDataUrl === 'string' ? rObj.imageDataUrl : null;
@@ -108,13 +128,18 @@ export async function runCallMcpTool(p: McpExecParams): Promise<string> {
       }
       const err = rObj?.ok === false ? String(rObj?.error || 'Browser tool error') : null;
       p.onBrowserEvent?.({ state: 'BROWSER_FRAME', ...browserPreviewStore.setActionDone(serverId, { frameDataUrl, pageId, error: err }) });
-      if (rObj && 'imageDataUrl' in rObj) { const { imageDataUrl: _omit, ...rest } = rObj; return finalizeMcpOutput(rest, p.dlp); }
+      if (rObj && 'imageDataUrl' in rObj) { const { imageDataUrl: _omit, ...rest } = rObj; return wrap(finalizeMcpOutput(rest, p.dlp)); }
     }
-    return finalizeMcpOutput(rawRes, p.dlp);
+    return wrap(finalizeMcpOutput(rawRes, p.dlp));
   } catch (err) {
     if (isBrowser) p.onBrowserEvent?.({ state: 'BROWSER_FRAME', ...browserPreviewStore.setActionDone(serverId, { error: err instanceof Error ? err.message : String(err) }) });
     throw err;
   }
+}
+
+/** Executes an enabled MCP tool with workspace trust metadata, DLP scrubbing, and 12 KB cap. */
+export async function runCallMcpTool(p: McpExecParams): Promise<string> {
+  return (await runCallMcpToolWithImages(p)).output;
 }
 
 /** Reads an MCP resource URI from an enabled server with DLP scrubbing and 12 KB cap. */

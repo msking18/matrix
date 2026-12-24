@@ -32,13 +32,21 @@
   --mx-tint-warn:   rgb(230 180 80 / 0.12);
   --mx-tint-danger: rgb(240 97 109 / 0.12);
 
-  /* Muted DAG group border palette */
-  --mx-grp-1: #556784;
-  --mx-grp-2: #507464;
-  --mx-grp-3: #7E6F4E;
-  --mx-grp-4: #6F5E85;
-  --mx-grp-5: #4B707B;
-  --mx-grp-6: #825D5E;
+  /* Lifted DAG group border palette */
+  --mx-grp-1: #6B84AA;
+  --mx-grp-2: #629880;
+  --mx-grp-3: #A68F5E;
+  --mx-grp-4: #927AB3;
+  --mx-grp-5: #5D94A3;
+  --mx-grp-6: #AE7476;
+
+  /* Non-overlapping high-contrast chart series palette */
+  --mx-chart-1: #64A2FF;
+  --mx-chart-2: #F5925A;
+  --mx-chart-3: #3ED6CA;
+  --mx-chart-4: #BC94FF;
+  --mx-chart-5: #F5C656;
+  --mx-chart-6: #F57DA3;
 
   /* High-contrast syntax highlighting tokens */
   --mx-syn-kw:   #CFA0F0;

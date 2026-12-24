@@ -26,10 +26,26 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const fileInput = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': 'Attach local files' });
   const attachBtn = mxButton({ label: 'Attach', size: 'sm', iconName: 'attach', title: 'Attach or paste (Ctrl+V) file or image', onClick: () => fileInput.click() });
   const thinkSel = buildThinkingSelect();
-  const syncThinking = (supportsThinking, level, provider, modelId) => {
+  const resolveActiveOrch = () => {
+    const orch = ctx?.state?.orchestration?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator;
+    return orchestrateEnabled && orch?.provider && orch?.modelId ? orch : null;
+  };
+  const applyThinkingUi = (supportsThinking, level, provider, modelId) => {
     const opts = getSupportedThinkingLevels(provider || ctx?.state?.activeProvider, modelId || ctx?.state?.activeModelId, supportsThinking);
     applyThinkingOptions(thinkSel, opts, level, !supportsThinking);
     thinkSel.title = supportsThinking ? 'Thinking / Reasoning effort' : 'Model does not advertise thinking controls';
+  };
+  const syncActiveThinking = () => {
+    const orch = resolveActiveOrch();
+    const tProv = orch ? orch.provider : ctx?.state?.activeProvider;
+    const tModel = orch ? orch.modelId : ctx?.state?.activeModelId;
+    if (!tProv || !tModel) return;
+    const tHit = (ctx?.state?.availableModels || []).find((m) => m.provider === tProv && m.modelId === tModel);
+    applyThinkingUi(tHit ? tHit.supportsThinking !== false : true, orch ? (orch.thinkingLevel || 'auto') : (ctx?.state?.thinkingLevel || 'auto'), tProv, tModel);
+  };
+  const syncThinking = (supportsThinking, level, provider, modelId) => {
+    if (resolveActiveOrch()) { syncActiveThinking(); return; }
+    applyThinkingUi(supportsThinking, level, provider, modelId);
   };
   const orchModel = ctx?.state?.orchestration?.orchestrator?.modelId || ctx?.state?.settings?.orchestration?.orchestrator?.modelId || 'same as chat';
   const orchBtn = mxButton({
@@ -45,13 +61,11 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     orchBtn.setAttribute('aria-pressed', String(orchestrateEnabled));
     orchBtn.replaceChildren(icon('swarm', { size: 16 }), orchestrateEnabled ? 'Orchestrate: on' : 'Orchestrate: off');
     if (typeof window !== 'undefined') window.dispatchEvent?.(new CustomEvent('matrix:orchestrate-changed', { detail: { orchestrateEnabled } }));
-    const orch = ctx?.state?.orchestration?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator;
-    const isDistinctOrch = orchestrateEnabled && orch?.provider && orch?.modelId && (orch.provider !== ctx?.state?.activeProvider || orch.modelId !== ctx?.state?.activeModelId);
-    const tProv = isDistinctOrch ? orch.provider : ctx?.state?.activeProvider, tModel = isDistinctOrch ? orch.modelId : ctx?.state?.activeModelId;
-    const tHit = (ctx?.state?.availableModels || []).find((m) => m.provider === tProv && m.modelId === tModel);
-    if (tProv && tModel) syncThinking(tHit ? tHit.supportsThinking !== false : true, isDistinctOrch ? (orch.thinkingLevel || 'auto') : (ctx?.state?.thinkingLevel || 'auto'), tProv, tModel);
+    syncActiveThinking();
   };
   setOrchestrate(false);
+  const onOrchestrationChanged = () => { if (!disposed) syncActiveThinking(); };
+  if (typeof window !== 'undefined') window.addEventListener?.('matrix:orchestration-changed', onOrchestrationChanged);
 
   const ctxPill = createComposerContextPill({
     showCompact: isProj,
@@ -70,7 +84,7 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
     },
   });
   const modelPickerMount = h('div', { className: 'llm-switcher-wrap' });
-  if (ctx?.invokeIpc || ctx?.state) mountLlmSwitcher(modelPickerMount, ctx, { hideThinking: true });
+  const llmSwitcher = (ctx?.invokeIpc || ctx?.state) ? mountLlmSwitcher(modelPickerMount, ctx, { hideThinking: true }) : null;
   const topRow = h('div', { className: 'harness-composer-row' },
     h('div', { className: 'harness-composer-ctrl' }, modelPickerMount, attachBtn, fileInput, thinkSel, orchBtn),
     h('div', { className: 'harness-composer-ctrl' }, ctxPill.el),
@@ -227,12 +241,15 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
 
   const onTextUpdate = () => { clearTimeout(blurTimer); autoGrow(); syncStreaming(); palette.refresh(); persistDraft(); };
   thinkSel.addEventListener('change', () => {
-    const orch = ctx?.state?.orchestration?.orchestrator || ctx?.state?.settings?.orchestration?.orchestrator;
-    const isDistinctOrch = orchestrateEnabled && orch?.provider && orch?.modelId && (orch.provider !== ctx?.state?.activeProvider || orch.modelId !== ctx?.state?.activeModelId);
-    if (isDistinctOrch) {
-      const nextOrch = { ...orch, thinkingLevel: thinkSel.value };
+    const activeOrch = resolveActiveOrch();
+    if (activeOrch) {
+      const nextOrch = { ...activeOrch, thinkingLevel: thinkSel.value };
       if (typeof ctx?.state?.persistChatOrchestration === 'function') ctx.state.persistChatOrchestration('orchestrator', nextOrch);
-      else void ctx?.invokeIpc?.(ctx?.state?.workspaceDir ? 'settings:updateProjectOverrides' : 'settings:updateGlobal', { orchestration: { orchestrator: nextOrch } })?.catch(() => {});
+      else {
+        if (ctx?.state) ctx.state.orchestration = { ...(ctx.state.orchestration || ctx.state.settings?.orchestration || {}), orchestrator: nextOrch };
+        void ctx?.invokeIpc?.(ctx?.state?.workspaceDir ? 'settings:updateProjectOverrides' : 'settings:updateGlobal', { orchestration: { orchestrator: nextOrch } })?.catch(() => {});
+      }
+      if (typeof window !== 'undefined') window.dispatchEvent?.(new CustomEvent('matrix:orchestration-changed', { detail: { roleTarget: 'orchestrator', next: nextOrch } }));
       persistDraft();
       return;
     }
@@ -255,5 +272,5 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const savedDraft = loadHarnessDraft(draftKey);
   if (savedDraft) { textarea.value = savedDraft.prompt; thinkSel.value = savedDraft.thinkingLevel || 'auto'; attachments = savedDraft.attachments || []; drawChips(); autoGrow(); }
   syncStreaming();
-  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, syncContextStats: (info) => ctxPill.update({ ...info, draftChars: textarea.value.length, thinkingLevel: thinkSel.value }), focus: () => textarea.focus(), dispose: () => { if (growRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(growRaf); if (draftTimer) persistDraftNow(); ctxPill.dispose(); disposed = true; palette.hide(); } };
+  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, syncContextStats: (info) => ctxPill.update({ ...info, draftChars: textarea.value.length, thinkingLevel: thinkSel.value }), focus: () => textarea.focus(), dispose: () => { if (growRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(growRaf); if (draftTimer) persistDraftNow(); if (typeof window !== 'undefined') window.removeEventListener?.('matrix:orchestration-changed', onOrchestrationChanged); llmSwitcher?.dispose?.(); ctxPill.dispose(); disposed = true; palette.hide(); } };
 }

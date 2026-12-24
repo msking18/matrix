@@ -50,10 +50,10 @@ export async function installPluginFromSource(opts: {
     const isGit = src.startsWith('git+') || src.endsWith('.git') || (/^https?:\/\//i.test(src) && !/\.(tar\.gz|tgz|zip)$/i.test(src));
     if (isGit) {
       const gitUrl = src.replace(/^git\+/, '');
-      execFileSync('git', ['clone', '--depth', '1', gitUrl, stageDir], { timeout: 20_000, stdio: 'ignore' });
+      execFileSync('git', ['clone', '--depth', '1', gitUrl, stageDir], { timeout: 20_000, stdio: 'ignore', windowsHide: true });
     } else if (/\.(tar\.gz|tgz|zip)$/i.test(src) && existsSync(resolve(src))) {
       mkdirSync(stageDir, { recursive: true });
-      execFileSync('tar', ['-xf', resolve(src), '-C', stageDir], { timeout: 15_000, stdio: 'ignore' });
+      execFileSync('tar', ['-xf', resolve(src), '-C', stageDir], { timeout: 15_000, stdio: 'ignore', windowsHide: true });
     } else {
       const absSrc = resolve(src);
       if (!existsSync(absSrc) || !statSync(absSrc).isDirectory()) {

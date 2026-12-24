@@ -40,14 +40,18 @@ export function openMxConfirmDialog({ title = 'Confirm', message = '', confirmLa
 }
 
 /** Opens a right-hand slide-over drawer for forms, file viewers, and worktree inspection. */
-export function openMxDrawer({ title = '', subtitle = '', wide = false, backdropClass = '', dialogClass = '', renderBody, renderFooter } = {}) {
+export function openMxDrawer({ title = '', subtitle = '', wide = false, backdropClass = '', dialogClass = '', renderBody, renderFooter, onClose } = {}) {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return () => {};
   const opener = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     modalRoot.replaceChildren();
     window.removeEventListener('keydown', onKey);
+    onClose?.();
     opener?.focus?.();
   };
   const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
@@ -77,7 +81,7 @@ export function openMxDrawer({ title = '', subtitle = '', wide = false, backdrop
 }
 
 /** Anchors a floating popover or menu relative to `anchorEl`, returning a `close` handle. */
-export function openMxPopover(anchorEl, contentEl, { align = 'end' } = {}) {
+export function openMxPopover(anchorEl, contentEl, { align = 'end', onClose } = {}) {
   const existing = document.body.querySelector('.mx-popover-host');
   existing?.remove();
 
@@ -90,10 +94,14 @@ export function openMxPopover(anchorEl, contentEl, { align = 'end' } = {}) {
   if (align === 'start') contentEl.style.setProperty('left', `${Math.max(8, Math.round(rect.left))}px`);
   else contentEl.style.setProperty('right', `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`);
 
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     host.remove();
     window.removeEventListener('pointerdown', onDown, true);
     window.removeEventListener('keydown', onKey);
+    onClose?.();
   };
   const onDown = (ev) => { if (!contentEl.contains(ev.target) && !anchorEl.contains(ev.target)) close(); };
   const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(); anchorEl.focus?.(); } };
@@ -103,11 +111,11 @@ export function openMxPopover(anchorEl, contentEl, { align = 'end' } = {}) {
 }
 
 /** Shows a toast above the status bar (4s auto-dismiss for info; persistent for errors). */
-export function showMxToast(message, { kind = 'info', actionLabel = '', onAction } = {}) {
+export function showMxToast(message, { kind = 'info', actionLabel = '', onAction, entityId = '' } = {}) {
   const root = document.getElementById('toast-root');
   if (!root) return;
   root.className = 'mx-toast-stack';
-  const toast = h('div', { className: 'mx-toast', dataset: { kind } },
+  const toast = h('div', { className: 'mx-toast', dataset: { kind, ...(entityId ? { entityId } : {}) } },
     kind === 'error' ? icon('failed', { size: 16 }) : null,
     h('span', null, String(message)),
     actionLabel ? h('button', { className: 'mx-btn mx-btn--sm', type: 'button', onClick: () => { toast.remove(); onAction?.(); } }, actionLabel) : null,

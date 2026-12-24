@@ -93,10 +93,16 @@ export function openTurnSseStream({ runId, liveTurn, isActive, onTerminal, onDis
 export function openNodeEventsStream({ nodeId, isDisposed, onContinuationStarted }) {
   if (typeof EventSource === 'undefined' || !nodeId) return null;
   const es = new EventSource('/api/nodes/' + encodeURIComponent(nodeId) + '/events');
+  let errCount = 0;
   es.addEventListener('continuation_started', (msg) => {
-    if (isDisposed?.()) return;
+    errCount = 0;
+    if (isDisposed?.()) { es.close?.(); return; }
     try { onContinuationStarted?.(JSON.parse(msg.data)); } catch { /* ignore */ }
   });
+  es.onerror = () => {
+    errCount += 1;
+    if (isDisposed?.() || es.readyState === EventSource.CLOSED || errCount >= 3) es.close?.();
+  };
   return es;
 }
 
@@ -106,6 +112,8 @@ export function attachNodeContinuationStream({ nodeId, isDisposed, getActiveRunI
     nodeId, isDisposed,
     onContinuationStarted: (ev) => {
       if (!ev?.runId || getActiveRunId() === ev.runId) return;
+      const prevEs = getActiveRunId('es');
+      if (prevEs && typeof prevEs.close === 'function') prevEs.close();
       if (ev.ackPrompt && trail.appendSubAgentAckCard) trail.appendSubAgentAckCard(ev.ackPrompt);
       else if (ev.systemMsg) trail.appendSystemCard(ev.systemMsg, 'SUBAGENT_ACK');
       const liveTurn = trail.beginStreamingTurn(ev.turnId, ev.provider || curProvider, ev.modelId || curModelId);
@@ -120,39 +128,72 @@ export function attachNodeContinuationStream({ nodeId, isDisposed, getActiveRunI
   });
 }
 
+function stepsToTurnEvents(steps) {
+  const evts = [];
+  for (const s of steps || []) {
+    const callId = `sub-step-${s.seq ?? evts.length}`;
+    const toolName = s.toolName || (s.kind === 'diff' ? 'edit_file' : s.kind || 'step');
+    if (s.kind === 'thought') {
+      if (s.text) evts.push({ eventType: 'thought_delta', payload: { text: `${s.text}\n` } });
+    } else if (s.kind !== 'user') {
+      evts.push({ eventType: 'tool_start', payload: { callId, toolName, arguments: s.filePath ? { filePath: s.filePath } : (s.text ? { summary: s.text } : {}) } });
+      if (s.kind === 'diff' || s.diffText) evts.push({ eventType: 'tool_diff', payload: { callId, toolName, filePath: s.filePath, diffText: s.diffText || '' } });
+      evts.push({ eventType: 'tool_result', payload: { callId, toolName, ok: s.ok !== false, output: s.text || '', editedFile: s.filePath } });
+    }
+  }
+  return evts;
+}
+
 /** Converts a SubAgentRunView into PersistedTurnView[] entries for createHarnessTrailController. */
 export function buildSubAgentTranscript(run) {
   if (!run) return [];
-  const stepEvents = [];
+  const stepSegments = [[]];
+  const consumedUserSteps = [];
   for (const s of run.steps || []) {
-    const callId = `sub-step-${s.seq ?? stepEvents.length}`;
-    const toolName = s.toolName || (s.kind === 'diff' ? 'edit_file' : s.kind || 'step');
-    if (s.kind === 'thought') {
-      if (s.text) stepEvents.push({ eventType: 'thought_delta', payload: { text: `${s.text}\n` } });
-    } else if (s.kind !== 'user') {
-      stepEvents.push({ eventType: 'tool_start', payload: { callId, toolName, arguments: s.filePath ? { filePath: s.filePath } : (s.text ? { summary: s.text } : {}) } });
-      if (s.kind === 'diff' || s.diffText) {
-        stepEvents.push({ eventType: 'tool_diff', payload: { callId, toolName, filePath: s.filePath, diffText: s.diffText || '' } });
-      }
-      stepEvents.push({ eventType: 'tool_result', payload: { callId, toolName, ok: s.ok !== false, output: s.text || '', editedFile: s.filePath } });
+    if (s.kind === 'user') {
+      consumedUserSteps.push({ text: String(s.text || '').trim(), createdAt: s.createdAt });
+      stepSegments.push([]);
+    } else {
+      stepSegments[stepSegments.length - 1].push(s);
     }
   }
   const msgs = Array.isArray(run.messages) && run.messages.length ? run.messages : (run.task ? [{ role: 'user', content: run.task, createdAt: run.createdAt }] : []);
-  const entries = msgs.map((m, i) => (m.role === 'user'
-    ? { id: `${run.subagentId}-m-${i}`, turnIndex: i, role: 'user', content: m.content || '', provider: run.provider, modelId: run.modelId, createdAt: m.createdAt || run.createdAt }
-    : { id: `${run.subagentId}-m-${i}`, turnIndex: i, role: 'assistant', content: m.content || '', reasoningText: m.reasoningText || '', provider: run.provider, modelId: run.modelId, status: 'COMPLETED', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: [], createdAt: m.createdAt || run.createdAt }));
-  const last = entries[entries.length - 1];
-  if (run.status === 'RUNNING' && (!last || last.role === 'user')) {
-    entries.push({ id: `${run.subagentId}-live`, turnIndex: entries.length, role: 'assistant', content: run.summary || '', reasoningText: run.reasoningText || '', provider: run.provider, modelId: run.modelId, status: 'STREAMING', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: [] });
+  const entries = [];
+  let segIdx = 0, consumedIdx = 0, hasStreamingAsst = false;
+  const isRunning = run.status === 'RUNNING';
+
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (m.role === 'user') {
+      const text = String(m.content || '').trim();
+      const isFollowUp = i > 0;
+      const isConsumed = isFollowUp && consumedIdx < consumedUserSteps.length && consumedUserSteps[consumedIdx].text === text;
+      const prev = entries[entries.length - 1];
+      if (isFollowUp && prev?.role === 'user' && ((stepSegments[segIdx]?.length || 0) > 0 || isRunning)) {
+        const st = isConsumed || !isRunning ? 'COMPLETED' : 'STREAMING';
+        if (st === 'STREAMING') hasStreamingAsst = true;
+        entries.push({ id: `${run.subagentId}-seg-${segIdx}`, turnIndex: entries.length, role: 'assistant', content: '', reasoningText: '', provider: run.provider, modelId: run.modelId, status: st, checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(stepSegments[segIdx] || []), createdAt: m.createdAt || run.createdAt });
+        segIdx++;
+      }
+      entries.push({ id: `${run.subagentId}-m-${i}`, turnIndex: entries.length, role: 'user', content: m.content || '', provider: run.provider, modelId: run.modelId, createdAt: m.createdAt || run.createdAt });
+      if (isConsumed) {
+        consumedIdx++;
+      } else if (isFollowUp && isRunning) {
+        entries.push({ id: `${run.subagentId}-q-${i}`, turnIndex: entries.length, role: 'system', status: 'STEERED', content: 'Queued for sub-agent — will be delivered as soon as the current tool step finishes.', createdAt: m.createdAt || run.createdAt });
+      }
+    } else {
+      entries.push({ id: `${run.subagentId}-m-${i}`, turnIndex: entries.length, role: 'assistant', content: m.content || '', reasoningText: m.reasoningText || '', provider: run.provider, modelId: run.modelId, status: 'COMPLETED', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(stepSegments[segIdx] || []), createdAt: m.createdAt || run.createdAt });
+      segIdx++;
+    }
   }
-  let lastAsst = [...entries].reverse().find((e) => e.role === 'assistant');
-  if (!lastAsst && (stepEvents.length || run.summary || run.error || run.reasoningText)) {
-    lastAsst = { id: `${run.subagentId}-final`, turnIndex: entries.length, role: 'assistant', content: run.summary || '', reasoningText: run.reasoningText || '', provider: run.provider, modelId: run.modelId, status: run.status || 'COMPLETED', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: [] };
-    entries.push(lastAsst);
+  const remSteps = stepSegments[segIdx] || [];
+  const needTrailAsst = remSteps.length > 0 || (isRunning && !hasStreamingAsst) || (!entries.some((e) => e.role === 'assistant') && (run.summary || run.error || run.reasoningText));
+  if (needTrailAsst && !(isRunning && hasStreamingAsst)) {
+    entries.push({ id: `${run.subagentId}-live`, turnIndex: entries.length, role: 'assistant', content: run.summary || '', reasoningText: run.reasoningText || '', provider: run.provider, modelId: run.modelId, status: isRunning ? 'STREAMING' : (run.status || 'COMPLETED'), checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(remSteps), createdAt: run.createdAt });
   }
+  const lastAsst = [...entries].reverse().find((e) => e.role === 'assistant');
   if (lastAsst) {
-    lastAsst.events = stepEvents;
-    lastAsst.status = run.status === 'RUNNING' ? 'STREAMING' : (run.status || 'COMPLETED');
+    lastAsst.status = isRunning ? 'STREAMING' : (run.status || 'COMPLETED');
     lastAsst.costUsd = Number(run.costUsd || 0);
     lastAsst.tokens = Number(run.totalTokens || 0);
     if (!lastAsst.reasoningText && run.reasoningText) lastAsst.reasoningText = run.reasoningText;

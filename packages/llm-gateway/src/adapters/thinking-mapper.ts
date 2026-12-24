@@ -138,6 +138,8 @@ export function applyGeminiThinking(
   }
 }
 
+const OPENROUTER_MANDATORY_REASONING_RE = /(?:gemini-(?:2\.5-pro|[34]|helium)|(?:^|\/)(?:o1|o3|o4|deepseek-r1|qwq))/i;
+
 /** Applies OpenRouter `reasoning` object rules to `payload`. */
 export function applyOpenRouterThinking(
   payload: Record<string, unknown>,
@@ -146,7 +148,9 @@ export function applyOpenRouterThinking(
   const level = request.thinkingLevel;
   const budget = request.thinkingBudgetTokens;
   if (level === 'off' || (!isEffortLevel(level) && budget === 0)) {
-    payload.reasoning = { enabled: false };
+    payload.reasoning = OPENROUTER_MANDATORY_REASONING_RE.test(request.modelId)
+      ? { effort: 'low' }
+      : { enabled: false };
     return;
   }
   if (isEffortLevel(level)) {

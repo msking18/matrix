@@ -20,6 +20,7 @@ import { selectEligibleHistory } from '../turns/prompt-budget.ts';
 /** Dependencies injected into {@link createSettingsArchiveHandlers}. */
 export interface SettingsArchiveHandlerDeps {
   getRuntime: () => WorkspaceRuntime;
+  getOpenRuntime?: (workspaceDir: string) => WorkspaceRuntime | null;
   globalRegistry: GlobalRegistryService;
 }
 
@@ -151,6 +152,11 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
         if (rt.hasWorkspace) updatedCount += recomputeWorkspaceUsageCosts({ db: rt.db.raw, customCatalog, keys, targetModel });
         for (const ws of globalRegistry.listWorkspaces(false).active) {
           if (rt.hasWorkspace && ws.workspaceDir === rt.workspaceDir) continue;
+          const pooled = deps.getOpenRuntime?.(ws.workspaceDir) ?? null;
+          if (pooled && pooled.hasWorkspace) {
+            updatedCount += recomputeWorkspaceUsageCosts({ db: pooled.db.raw, customCatalog, keys, targetModel });
+            continue;
+          }
           const dbPath = join(ws.workspaceDir, '.matrix', 'matrix.db');
           if (!existsSync(dbPath)) continue;
           const wdb = new MatrixDatabase(dbPath);

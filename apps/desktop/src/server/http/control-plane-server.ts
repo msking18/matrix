@@ -130,58 +130,68 @@ export class ControlPlaneServer {
   getControlPlane(): BootstrappedControlPlane | null { return this.plane; }
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
-    const plane = this.plane, addr = this.address;
-    if (!plane || !addr) { sendJson(res, 503, { ok: false, error: 'Control plane not initialized' }); return; }
+    try {
+      res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
+      const plane = this.plane, addr = this.address;
+      if (!plane || !addr) { sendJson(res, 503, { ok: false, error: 'Control plane not initialized' }); return; }
 
-    const url = new URL(req.url ?? '/', addr.url);
-    if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
-    if (await handleMcpOAuthRoute(req, res, url, plane.mcpOAuth)) return;
-    const isProtected = isProtectedApiPath(url.pathname, req.method ?? 'GET');
-    const principal = isProtected ? resolveRequestPrincipal(req, this.authToken, plane.globalRegistry.apiTokens) : null;
-    if (isProtected && !principal) { sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' }); return; }
-    if (url.pathname.startsWith('/api/v1')) { await handleV1ApiRequest(req, res, url, { plane, principal, port: addr.port, baseUrl: addr.url }); return; }
-    if (url.pathname.startsWith('/proxy/')) {
-      await handleDaemonProxyRoute(req, res, url, plane, principal, { enableDaemonProxy: this.options.enableDaemonProxy, executeProxyTurn: this.options.executeProxyTurn });
-      return;
+      let url: URL;
+      try { url = new URL(req.url ?? '/', addr.url); } catch { sendJson(res, 400, { ok: false, error: 'Malformed request URL' }); return; }
+      if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
+      if (await handleMcpOAuthRoute(req, res, url, plane.mcpOAuth)) return;
+      const isProtected = isProtectedApiPath(url.pathname, req.method ?? 'GET');
+      const principal = isProtected ? resolveRequestPrincipal(req, this.authToken, plane.globalRegistry.apiTokens) : null;
+      if (isProtected && !principal) { sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid daemon session token' }); return; }
+      if (url.pathname.startsWith('/api/v1')) { await handleV1ApiRequest(req, res, url, { plane, principal, port: addr.port, baseUrl: addr.url }); return; }
+      if (url.pathname.startsWith('/proxy/')) {
+        await handleDaemonProxyRoute(req, res, url, plane, principal, { enableDaemonProxy: this.options.enableDaemonProxy, executeProxyTurn: this.options.executeProxyTurn });
+        return;
+      }
+      if (isProtected && principal && !requireSessionPrincipal(res, principal)) return;
+      if (handleDaemonRoute(req, res, url, addr.port, { plane, startedAt: this.startedAt, getStatus: this.options.getDaemonStatus, onShutdown: () => (this.options.onShutdownRequested ? this.options.onShutdownRequested() : this.stop()) })) return;
+      if (url.pathname === '/api/events') {
+        if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { ok: false, error: 'Method not allowed; use GET' }); return; }
+        if (!isAllowedOrigin(req, addr.port)) { sendJson(res, 403, { ok: false, error: 'Forbidden cross-origin event stream request' }); return; }
+        handleDaemonEventsSse(req, res, plane.eventBus, parseSseTopics(url.searchParams.get('topics')));
+        return;
+      }
+      const wsId = url.searchParams.get('workspaceId') ?? undefined;
+      if (url.pathname === '/api/attachments' || (url.pathname.startsWith('/api/provenance/') && req.method === 'GET')) {
+        try {
+          if (url.pathname === '/api/attachments') { handleAttachmentRoute(req, res, url, { workspaceDir: plane.resolveRuntime(wsId).workspaceDir, globalDbPath: plane.globalRegistry?.dbPath }); return; }
+          if (url.pathname === '/api/provenance/treemap') { sendJson(res, 200, plane.getProvenanceTreemap(wsId)); return; }
+          if (url.pathname === '/api/provenance/blame') { sendJson(res, 200, plane.getProvenanceBlame(url.searchParams.get('filePath') ?? url.searchParams.get('file') ?? undefined, wsId)); return; }
+        } catch (err) { sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) }); return; }
+      }
+      const streamMatch = url.pathname.match(/^\/api\/turns\/([^/]+)\/stream$/);
+      if (streamMatch) {
+        const runId = guardTurnRoute(req, res, 'GET', streamMatch[1], addr.port);
+        if (runId && (!plane.turnRunner || !handleTurnSseStream(req, res, runId, plane.turnRunner))) sendJson(res, 404, { ok: false, error: `Unknown turn run "${runId}"` });
+        return;
+      }
+      const abortMatch = url.pathname.match(/^\/api\/turns\/([^/]+)\/abort$/);
+      if (abortMatch) {
+        const runId = guardTurnRoute(req, res, 'POST', abortMatch[1], addr.port);
+        if (runId) sendJson(res, 200, { ok: true, runId, aborted: Boolean(await plane.turnRunner?.abortRun(runId)) });
+        return;
+      }
+      const nodeEvtMatch = url.pathname.match(/^\/api\/nodes\/([^/]+)\/events$/);
+      if (nodeEvtMatch) {
+        const nodeId = guardTurnRoute(req, res, 'GET', nodeEvtMatch[1], addr.port);
+        if (nodeId && (!plane.turnRunner || !handleNodeEventsSse(req, res, nodeId, plane.turnRunner))) sendJson(res, 404, { ok: false, error: `Unknown node "${nodeId}"` });
+        return;
+      }
+      if (url.pathname === '/api/ipc') { await this.handleIpc(req, res, addr.port, plane); return; }
+      if (req.method !== 'GET' && req.method !== 'HEAD') { sendJson(res, 405, { ok: false, error: 'Method not allowed' }); return; }
+      serveStaticUiAsset(this.uiDir, url.pathname, req.method === 'HEAD', res, { devCookieOnRoot: this.options.devCookieOnRoot, authToken: this.authToken });
+    } catch (err) {
+      if (!res.headersSent) {
+        try { sendJson(res, 500, { ok: false, error: 'Internal server error' }); } catch { res.destroy(); }
+      } else {
+        res.destroy();
+      }
+      console.error('[ControlPlaneServer] unhandled request error:', err);
     }
-    if (isProtected && principal && !requireSessionPrincipal(res, principal)) return;
-    if (handleDaemonRoute(req, res, url, addr.port, { plane, startedAt: this.startedAt, getStatus: this.options.getDaemonStatus, onShutdown: () => (this.options.onShutdownRequested ? this.options.onShutdownRequested() : this.stop()) })) return;
-    if (url.pathname === '/api/events') {
-      if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { ok: false, error: 'Method not allowed; use GET' }); return; }
-      if (!isAllowedOrigin(req, addr.port)) { sendJson(res, 403, { ok: false, error: 'Forbidden cross-origin event stream request' }); return; }
-      handleDaemonEventsSse(req, res, plane.eventBus, parseSseTopics(url.searchParams.get('topics')));
-      return;
-    }
-    const wsId = url.searchParams.get('workspaceId') ?? undefined;
-    if (url.pathname === '/api/attachments' || (url.pathname.startsWith('/api/provenance/') && req.method === 'GET')) {
-      try {
-        if (url.pathname === '/api/attachments') { handleAttachmentRoute(req, res, url, { workspaceDir: plane.resolveRuntime(wsId).workspaceDir, globalDbPath: plane.globalRegistry?.dbPath }); return; }
-        if (url.pathname === '/api/provenance/treemap') { sendJson(res, 200, plane.getProvenanceTreemap(wsId)); return; }
-        if (url.pathname === '/api/provenance/blame') { sendJson(res, 200, plane.getProvenanceBlame(url.searchParams.get('filePath') ?? url.searchParams.get('file') ?? undefined, wsId)); return; }
-      } catch (err) { sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) }); return; }
-    }
-    const streamMatch = url.pathname.match(/^\/api\/turns\/([^/]+)\/stream$/);
-    if (streamMatch) {
-      const runId = guardTurnRoute(req, res, 'GET', streamMatch[1], addr.port);
-      if (runId && (!plane.turnRunner || !handleTurnSseStream(req, res, runId, plane.turnRunner))) sendJson(res, 404, { ok: false, error: `Unknown turn run "${runId}"` });
-      return;
-    }
-    const abortMatch = url.pathname.match(/^\/api\/turns\/([^/]+)\/abort$/);
-    if (abortMatch) {
-      const runId = guardTurnRoute(req, res, 'POST', abortMatch[1], addr.port);
-      if (runId) sendJson(res, 200, { ok: true, runId, aborted: Boolean(await plane.turnRunner?.abortRun(runId)) });
-      return;
-    }
-    const nodeEvtMatch = url.pathname.match(/^\/api\/nodes\/([^/]+)\/events$/);
-    if (nodeEvtMatch) {
-      const nodeId = guardTurnRoute(req, res, 'GET', nodeEvtMatch[1], addr.port);
-      if (nodeId && (!plane.turnRunner || !handleNodeEventsSse(req, res, nodeId, plane.turnRunner))) sendJson(res, 404, { ok: false, error: `Unknown node "${nodeId}"` });
-      return;
-    }
-    if (url.pathname === '/api/ipc') { await this.handleIpc(req, res, addr.port, plane); return; }
-    if (req.method !== 'GET' && req.method !== 'HEAD') { sendJson(res, 405, { ok: false, error: 'Method not allowed' }); return; }
-    serveStaticUiAsset(this.uiDir, url.pathname, req.method === 'HEAD', res, { devCookieOnRoot: this.options.devCookieOnRoot, authToken: this.authToken });
   }
 
   private async handleIpc(req: IncomingMessage, res: ServerResponse, port: number, plane: BootstrappedControlPlane): Promise<void> {

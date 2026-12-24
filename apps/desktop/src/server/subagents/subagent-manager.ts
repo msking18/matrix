@@ -21,6 +21,7 @@ import { attachSubAgentMailbox, persistSubAgentArtifact, provisionSubAgentWorktr
 interface ActiveHandle { controller: AbortController; pendingUserInputs: string[]; donePromise: Promise<Record<string, unknown>>; run: SubAgentRunView; projectId: string; mailbox?: SwarmIpcMailbox; worktree?: SwarmWorkerWorktree; worktreeCoordinator?: SwarmWorktreeCoordinator; stopScopedProcesses?: (worktreePath: string) => Promise<void> | void; }
 export type SubAgentSpawnParams = Omit<SubAgentDelegationParams, 'signal' | 'subagentId' | 'checkpointId' | 'consumeUserInputs' | 'onStep'> & {
   parentSignal?: AbortSignal; signal?: AbortSignal; background?: boolean; batchId?: string;
+  eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
   isolation?: 'shared' | 'worktree'; artifactStore?: SwarmArtifactStore; mailbox?: SwarmIpcMailbox; worktreeCoordinator?: SwarmWorktreeCoordinator; stopScopedProcesses?: (worktreePath: string) => Promise<void> | void;
 };
 export interface SubAgentCompletionEvent { receipt: SubAgentCompletionReceipt; batchStatus: SubAgentBatchStatus; isBackground: boolean; parentTarget: SubAgentDelegationParams['parentTarget']; }
@@ -110,8 +111,12 @@ export class SubAgentManager {
     const handle: ActiveHandle = { controller, pendingUserInputs: [], donePromise: Promise.resolve({}), run, projectId, mailbox: opts.mailbox, worktree: opts.worktree, worktreeCoordinator: opts.worktreeCoordinator, stopScopedProcesses: opts.stopScopedProcesses };
     this.activeRuns.set(run.subagentId, handle); this.runProjects.set(run.subagentId, projectId);
     const detachMailbox = attachSubAgentMailbox(opts.mailbox, run, handle.pendingUserInputs);
+    const baseTokens = Number(run.totalTokens || 0), baseCost = Number(run.costUsd || 0);
     handle.donePromise = runSubAgentDelegation({
       ...params, subagentId: run.subagentId, checkpointId: run.checkpointId, signal: controller.signal,
+      budgetUsd: run.budgetUsd, budgetTokens: run.budgetTokens, maxSteps: run.maxSteps,
+      getLiveBudget: () => ({ budgetUsd: run.budgetUsd, budgetTokens: run.budgetTokens, maxSteps: run.maxSteps }),
+      onLiveUsage: (u) => { run.totalTokens = baseTokens + u.totalTokens; run.costUsd = baseCost + u.costUsd; },
       consumeUserInputs: () => handle.pendingUserInputs.splice(0),
       onStep: (step: SubAgentStepLog) => {
         run.steps.push(step);
@@ -121,7 +126,7 @@ export class SubAgentManager {
     }).then(async (res) => {
       run.provider = (res.provider as SubAgentRunView['provider']) ?? run.provider; run.modelId = typeof res.modelId === 'string' ? res.modelId : run.modelId;
       if (Array.isArray(res.editedFiles)) run.editedFiles = res.editedFiles.map(String);
-      run.totalTokens += Number(res.totalTokens ?? 0); run.costUsd += Number(res.costUsd ?? 0);
+      run.totalTokens = baseTokens + Number(res.totalTokens ?? 0); run.costUsd = baseCost + Number(res.costUsd ?? 0);
       if (res.summary) run.summary = String(res.summary); if (res.reasoningText) run.reasoningText = String(res.reasoningText); if (res.error) run.error = String(res.error);
       if (opts.worktree && opts.worktreeCoordinator && opts.rootDir && res.ok) {
         const rec = await reconcileSubAgentWorktree({ coordinator: opts.worktreeCoordinator, workspaceDir: opts.rootDir, projectId, worktree: opts.worktree, provRepo: params.rt?.provRepo, stopScopedProcesses: opts.stopScopedProcesses });
@@ -138,6 +143,9 @@ export class SubAgentManager {
       const receipt = buildCompletionReceipt(run, res, opts.batchId, params.rt?.workspaceDir || this.workspaceDir);
       const batchStatus = this.batchTracker.recordCompletion(receipt);
       params.emitProgress?.(`Sub-agent (${run.role}) receipt`, { state: 'SUBAGENT_RECEIPT', subagentId: run.subagentId, childNodeId: res.childNodeId, status: run.status, receipt, batchStatus });
+      if (run.status === 'FAILED') {
+        try { params.eventBus?.publish({ topic: 'subagent.failed', source: 'subagent-manager', ...(params.rt?.workspaceDir ? { workspaceId: params.rt.workspaceDir } : {}), payload: { subagentId: run.subagentId, role: run.role, nodeId: run.parentNodeId, error: run.error } }); } catch { /* non-fatal */ }
+      }
       for (const listener of this.completionListeners) { try { listener({ receipt, batchStatus, isBackground: opts.isBackground, parentTarget: params.parentTarget }); } catch { /* ignore */ } }
       return JSON.parse(compactSubAgentToolOutput(res, receipt, batchStatus)) as Record<string, unknown>;
     }).finally(() => { opts.parentSignal?.removeEventListener('abort', onAbort); detachMailbox?.(); });
@@ -153,6 +161,9 @@ export class SubAgentManager {
       task: params.task.trim(), status: 'RUNNING', checkpointId, editedFiles: [], totalTokens: 0, costUsd: 0,
       summary: '', reasoningText: '', reverted: false, steps: [], messages: [{ role: 'user', content: params.task.trim(), createdAt }], createdAt,
       isolation: params.isolation ?? 'shared',
+      ...(params.budgetUsd !== undefined ? { budgetUsd: params.budgetUsd } : {}),
+      ...(params.budgetTokens !== undefined ? { budgetTokens: params.budgetTokens } : {}),
+      ...(params.maxSteps !== undefined ? { maxSteps: params.maxSteps } : {}),
       isBackground,
       fastPath: Boolean(params.fastPath),
       ...(params.parentTurnId ? { parentTurnId: params.parentTurnId } : {}),
@@ -172,6 +183,7 @@ export class SubAgentManager {
   list(parentNodeId?: string, includeTerminal = false): SubAgentRunView[] {
     const byId = new Map<string, SubAgentRunView>();
     const add = (r: SubAgentRunView) => {
+      if (r.dismissed) return;
       if (parentNodeId && r.parentNodeId !== parentNodeId) return;
       if (!includeTerminal && r.status !== 'COMPLETED' && r.status !== 'RUNNING') return;
       if (!byId.has(r.subagentId)) byId.set(r.subagentId, r);
@@ -184,10 +196,11 @@ export class SubAgentManager {
   }
   dismiss(subagentId: string): boolean {
     if (this.activeRuns.has(subagentId)) return false;
-    const remC = this.completedRuns.delete(subagentId), remG = this.globalRuns.delete(subagentId), remT = this.recentTerminal.delete(subagentId);
-    if (remC || remG || remT) this.runProjects.delete(subagentId);
-    if (remC || remG || remT) this.persist();
-    return remC || remG || remT;
+    const run = this.completedRuns.get(subagentId) ?? this.globalRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
+    if (!run) return false;
+    run.dismissed = true;
+    this.persist();
+    return true;
   }
   async cancelForParent(parentNodeId: string): Promise<number> {
     const ids = [...this.activeRuns.values()].filter((h) => h.run.parentNodeId === parentNodeId).map((h) => h.run.subagentId);
@@ -249,6 +262,14 @@ export class SubAgentManager {
     completed.messages.push({ role: 'user', content: trimmed, createdAt: now }); completed.steps.push({ seq: completed.steps.length + 1, kind: 'user', text: trimmed, createdAt: now });
     const handle = this.launchRun(completed, { ...continueDeps, task: trimmed, role: completed.role, priorMessages, depth: 0, parentTarget: { mode: 'project', projectId: continueDeps.projectId, nodeId: completed.parentNodeId, provider: completed.provider, modelId: completed.modelId, apiKeyId: completed.apiKeyId ?? null } }, { parentSignal: continueDeps.parentSignal, batchId: `cont-${subagentId}`, isBackground: false });
     await handle.donePromise; return { ok: true, subagentId, mode: 'continued', run: this.get(subagentId) ?? clone(completed) };
+  }
+  updateBudget(subagentId: string, patch: { budgetUsd?: number | null; budgetTokens?: number | null; maxSteps?: number }): { ok: boolean; run?: SubAgentRunView } {
+    const active = this.activeRuns.get(subagentId);
+    if (!active) return { ok: false };
+    if (patch.budgetUsd !== undefined) active.run.budgetUsd = patch.budgetUsd;
+    if (patch.budgetTokens !== undefined) active.run.budgetTokens = patch.budgetTokens;
+    if (patch.maxSteps !== undefined) active.run.maxSteps = patch.maxSteps;
+    return { ok: true, run: clone(active.run) };
   }
   abortAll(): void { for (const h of this.activeRuns.values()) h.controller.abort(Object.assign(new Error('All sub-agents aborted'), { name: 'AbortError' })); }
 }

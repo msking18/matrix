@@ -23,6 +23,7 @@ import { ChatWorktreeService } from './chat-worktree-service.ts';
 import { cleanupRegisteredProjectCheckpoints } from './checkpoint-cleanup.helper.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
+import { NotificationService } from '../notifications/notification-service.ts';
 import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
 import { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import { PluginProcessHost } from '../plugins/plugin-process-host.ts';
@@ -69,6 +70,8 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const initialDir = options.workspaceDir === null ? null : resolve(options.workspaceDir ?? process.cwd());
   const globalRegistry = openGlobalRegistry(options, initialDir);
   const eventBus = new DaemonEventBus();
+  const notificationService = new NotificationService({ store: globalRegistry.notifications, eventBus });
+  notificationService.start();
   const webhookDispatcher = new WebhookDispatcher(eventBus, globalRegistry.webhooks);
   const pluginManager = new PluginManagerService({ pluginsStore: globalRegistry.plugins, globalPluginsDir: options.pluginsGlobalDir });
   const pluginHost = new PluginProcessHost({ apiTokensStore: globalRegistry.apiTokens, pluginsStore: globalRegistry.plugins });
@@ -112,7 +115,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       if (hit) { pool.touch(id); return hit; }
       if (globalRegistry.getWorkspaceById(id)) {
         const opened = pool.open(id);
-        void syncOpenedWorkspace(opened.runtime);
+        void syncOpenedWorkspace(opened.runtime).catch((err) => { console.error('[workspace-bootstrap] syncOpenedWorkspace failed:', err); });
         return opened.runtime;
       }
       throw new Error(`Unknown workspaceId: ${id}`);
@@ -184,6 +187,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       close: () => {
         closed = true;
         if (bootCleanupTimer) clearImmediate(bootCleanupTimer);
+        notificationService.dispose();
         cronScheduler.stop();
         pluginHookEngine.dispose();
         void pluginHost.stopAll();

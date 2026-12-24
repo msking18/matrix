@@ -56,6 +56,7 @@ export function createDecisionCard({
       }));
     }
     timer = setInterval(() => {
+      if (!host.isConnected) { clearInterval(timer); timer = null; return; }
       rem -= 1;
       if (rem <= 0) { clearInterval(timer); timer = null; return; }
       countdownEl.textContent = `Auto-resolving in ${rem}s`;

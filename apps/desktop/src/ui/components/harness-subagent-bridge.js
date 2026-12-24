@@ -14,11 +14,17 @@ export function createSubAgentHarnessBridge({ ctx, initialRun, trail, header, dr
     }
   };
 
+  let lastRunKey = '';
   const syncRun = (nextRun) => {
     if (!nextRun || isDisposed?.()) return;
     curRun = nextRun;
+    const lastStep = curRun.steps?.at?.(-1);
+    const nextKey = JSON.stringify([curRun.status, curRun.costUsd, curRun.totalTokens, curRun.messages?.length ?? 0, curRun.steps?.length ?? 0, lastStep?.text?.length ?? lastStep?.output?.length ?? 0, curRun.editedFiles?.length ?? 0]);
+    if (nextKey === lastRunKey) return;
+    lastRunKey = nextKey;
     trail.renderTranscript(buildSubAgentTranscript(curRun), undefined, {
       isExternalActive: curRun.status === 'RUNNING' || curRun.status === 'QUEUED',
+      preserveViewState: true,
     });
     header.syncSubAgent?.(curRun);
     for (const fp of curRun.editedFiles || []) drawer?.recordModifiedFile?.(fp, '', 'edit_file');
@@ -31,10 +37,14 @@ export function createSubAgentHarnessBridge({ ctx, initialRun, trail, header, dr
     pollTimer = setTimeout(async () => {
       pollTimer = null;
       if (isDisposed?.()) return;
-      try {
-        const res = await ctx.invokeIpc('subagent:get', { subagentId: curRun.subagentId });
-        if (!isDisposed?.() && res?.run) syncRun(res.run);
-      } catch { /* ignore transient poll errors */ }
+      const isHidden = typeof document !== 'undefined' && document.hidden;
+      const isDetached = typeof header?.el?.isConnected === 'boolean' && !header.el.isConnected;
+      if (!isHidden && !isDetached) {
+        try {
+          const res = await ctx.invokeIpc('subagent:get', { subagentId: curRun.subagentId });
+          if (!isDisposed?.() && res?.run) syncRun(res.run);
+        } catch { /* ignore transient poll errors */ }
+      }
       if (!isDisposed?.() && curRun?.status === 'RUNNING') startPolling();
     }, 1000);
   };

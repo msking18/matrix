@@ -50,6 +50,8 @@ const ZERO_PRICING: ModelPricing = {
 export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
   ...GEMINI_TIERED_CATALOG,
   'claude-fable-5-2': { inputPer1mUsd: 8.0, outputPer1mUsd: 40.0, cachedReadPer1mUsd: 0.2, cachedWritePer1mUsd: 10.0, reasoningPer1mUsd: 40.0 },
+  'claude-opus-5-6': { inputPer1mUsd: 4.0, outputPer1mUsd: 20.0, cachedReadPer1mUsd: 0.2, cachedWritePer1mUsd: 5.0, reasoningPer1mUsd: 20.0 },
+  'claude-sonnet-5-6': { inputPer1mUsd: 2.0, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 2.5, reasoningPer1mUsd: 10.0 },
   'claude-opus-5-5': { inputPer1mUsd: 4.0, outputPer1mUsd: 20.0, cachedReadPer1mUsd: 0.2, cachedWritePer1mUsd: 5.0, reasoningPer1mUsd: 20.0 },
   'claude-sonnet-5-5': { inputPer1mUsd: 2.0, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 2.5, reasoningPer1mUsd: 10.0 },
   'claude-haiku-5-5': {

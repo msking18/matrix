@@ -158,7 +158,17 @@ export const PROJECT_EXTRA_TOOLS: NormalizedToolDefinition[] = [
     thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Reasoning depth override for the child agent.' },
     background: { type: 'boolean', description: 'Run in background and return handle immediately; default false awaits completion.' },
     isolation: { type: 'string', enum: ['shared', 'worktree'], description: 'Workspace isolation mode ("shared" default, or "worktree" for isolated Git branch).' },
+    budgetUsd: { type: 'number', description: 'Optional USD spend cap for this sub-agent (clamped to user ceiling).' },
+    budgetTokens: { type: 'number', description: 'Optional total token cap for this sub-agent (clamped to user ceiling).' },
+    maxSteps: { type: 'number', description: 'Optional maximum autonomous steps (clamped to user ceiling).' },
   }, ['task']),
+  def('set_subagent_budget', 'Set or update a token, USD, or step sub-budget on a running sub-agent or swarm (strictly clamped to user ceiling).', {
+    targetType: { type: 'string', enum: ['subagent', 'swarm'], description: 'Target delegation kind ("subagent" or "swarm").' },
+    targetId: { type: 'string', description: 'ID of the sub-agent or swarm to update.' },
+    budgetUsd: { type: 'number', description: 'Optional USD spend cap (clamped to remaining user ceiling).' },
+    budgetTokens: { type: 'number', description: 'Optional token cap (clamped to remaining user ceiling).' },
+    maxSteps: { type: 'number', description: 'Optional step cap for sub-agents (clamped to user ceiling).' },
+  }, ['targetType', 'targetId']),
   def('check_subagent', 'Check status, edited files, and summary of a specific sub-agent or all sub-agents.', {
     subagentId: { type: 'string', description: 'Optional sub-agent ID to inspect; omit to list all.' },
   }),
@@ -184,6 +194,9 @@ export const IMPROMPTU_SPAWN_SUBAGENT_TOOL: NormalizedToolDefinition = def('spaw
   targetFiles: { type: 'array', items: { type: 'string' }, description: 'Optional files (relative to the approved folder) to focus on.' },
   thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Reasoning depth override for the child agent.' },
   background: { type: 'boolean', description: 'Run in background and return handle immediately; default false awaits completion.' },
+  budgetUsd: { type: 'number', description: 'Optional USD spend cap for this sub-agent (clamped to user ceiling).' },
+  budgetTokens: { type: 'number', description: 'Optional total token cap for this sub-agent (clamped to user ceiling).' },
+  maxSteps: { type: 'number', description: 'Optional maximum autonomous steps (clamped to user ceiling).' },
 }, ['task']);
 
 /** Quick Chat (Impromptu) sub-agent control tools matching project schemas (`revert_subagent` remains project-only). */
@@ -194,4 +207,11 @@ export const IMPROMPTU_SUBAGENT_CONTROL_TOOLS: NormalizedToolDefinition[] = [
   def('cancel_subagent', 'Cancel a running sub-agent.', {
     subagentId: { type: 'string', description: 'ID of the running sub-agent to cancel.' },
   }, ['subagentId']),
+  def('set_subagent_budget', 'Set or update a token, USD, or step sub-budget on a running sub-agent (strictly clamped to user ceiling).', {
+    targetType: { type: 'string', enum: ['subagent', 'swarm'], description: 'Target delegation kind ("subagent" or "swarm").' },
+    targetId: { type: 'string', description: 'ID of the sub-agent to update.' },
+    budgetUsd: { type: 'number', description: 'Optional USD spend cap (clamped to remaining user ceiling).' },
+    budgetTokens: { type: 'number', description: 'Optional token cap (clamped to remaining user ceiling).' },
+    maxSteps: { type: 'number', description: 'Optional step cap (clamped to user ceiling).' },
+  }, ['targetType', 'targetId']),
 ];

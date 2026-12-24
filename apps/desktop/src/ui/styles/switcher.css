@@ -51,4 +51,4 @@
 .llm-flyout-item:hover .llm-think-pills, .llm-flyout-item:focus-within .llm-think-pills, .llm-flyout-item.is-active .llm-think-pills { display: flex; }
 .llm-think-pill { padding: 1px 6px; font-size: 10px; line-height: 15px; font-family: var(--mx-font-mono); border-radius: 4px; border: 1px solid var(--mx-line); background: var(--mx-surface); color: var(--mx-ink-2); cursor: pointer; }
 .llm-think-pill:hover { border-color: var(--mx-accent); color: var(--mx-ink-1); }
-.llm-think-pill.is-active { background: var(--mx-accent); border-color: var(--mx-accent); color: #fff; }
+.llm-think-pill.is-active { background: var(--mx-accent); border-color: var(--mx-accent); color: var(--mx-accent-ink, var(--mx-canvas)); }

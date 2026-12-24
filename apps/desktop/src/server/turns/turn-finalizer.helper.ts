@@ -28,14 +28,14 @@ export const isAbortErr = (err: unknown, signal: AbortSignal): boolean => signal
 export const scrubObj = (dlp: DlpSecretFirewall, p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === 'string' ? dlp.scrub(v).sanitizedText : v]));
 const JSON_STATUS_TOOLS = new Set([
   'run_shell', 'start_background_command', 'spawn_subagent', 'cancel_subagent',
-  'revert_subagent', 'move_file', 'delete_file', 'save_project_memory', 'record_dead_end',
+  'revert_subagent', 'set_subagent_budget', 'move_file', 'delete_file', 'save_project_memory', 'record_dead_end',
   'spawn_swarm', 'cancel_swarm', 'send_agent_message', 'resolve_swarm_conflict',
 ]);
 export const READ_ONLY_TOOLS = new Set([
   'read_file', 'list_files', 'search_files', 'list_capabilities', 'search_memory',
   'get_file_memories', 'check_dead_ends', 'inspect_attachment', 'load_skill',
   'check_background_task', 'check_subagent', 'read_parent_context', 'search_chat_history', 'read_turn',
-  'check_swarm', 'read_artifact', 'read_agent_output',
+  'check_swarm', 'read_artifact', 'read_agent_output', 'get_usage_and_budget',
 ]);
 export const isToolOk = (n: string, out: string): boolean => {
   if (!JSON_STATUS_TOOLS.has(n) || !out.startsWith('{')) return true;
@@ -109,8 +109,9 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
   const liveWs = p.toolCtx.getWorkspaceSettings?.() ?? p.toolCtx.workspaceSettings;
   const canParallelRead = p.toolCtx.mode === 'project' && liveWs?.permissions?.fileRead === 'allow';
   let sawSubagent = false;
+  const stepImages: NonNullable<Awaited<ReturnType<typeof executeAgentTool>>['imageAttachments']> = [];
 
-  const recordOutcome = (call: NormalizedToolCall, outcome: { res?: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string }; err?: unknown }): void => {
+  const recordOutcome = (call: NormalizedToolCall, outcome: { res?: { output: string; diffText?: string; editedFile?: string; harnessReminder?: string; imageAttachments?: typeof stepImages }; err?: unknown }): void => {
     const fp = fingerprintToolCall(call);
     if (outcome.err !== undefined) {
       if (isAbortErr(outcome.err, p.sig)) throw outcome.err;
@@ -138,6 +139,7 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
     }
     if (res.harnessReminder) wireContent = `${wireContent}\n\n${res.harnessReminder}`;
     p.messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: wireContent });
+    if (res.imageAttachments?.length) for (const img of res.imageAttachments) if (stepImages.length < 4) stepImages.push(img);
     if (call.name === 'spawn_subagent' || call.name === 'check_subagent') {
       sawSubagent = true;
       const rc = parseReceiptFromToolOutput(res.output, p.target.node?.id ?? 'root', stepBatchId ?? 'fg');
@@ -185,6 +187,9 @@ export async function executeTurnToolCalls(p: { calls: NormalizedToolCall[]; too
       catch (err) { recordOutcome(call, { err }); }
     }
   }
+  if (stepImages.length > 0) {
+    p.messages.push({ role: 'user', content: `[Visual tool output: ${stepImages.map((i) => i.name).join(', ')}]`, attachments: stepImages });
+  }
   return sawSubagent;
 }
 /** Runs max-steps wrap-up or forced post-sub-agent synthesis when needed and returns appended assistant text. */
@@ -199,11 +204,11 @@ export async function runTurnPostLoopWrapUp(p: { hitStepLimit: boolean; usedSuba
   return '';
 }
 /** Persists completed/warning/paused turn outcome, records usage ledger, updates DAG node, and emits `turn_completed`. */
-export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeModel?: { provider: ProviderId; modelId: string }; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; emit: EmitFn }): void {
+export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeModel?: { provider: ProviderId; modelId: string }; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
   if (p.usageAcc.resolvedModel && p.usageAcc.resolvedModel !== p.target.modelId) p.emit('status', { state: 'MODEL_ALIAS_RESOLVED', requestedModelId: p.target.modelId, resolvedModelId: p.usageAcc.resolvedModel, message: `Requested ${p.target.modelId} → served by ${p.usageAcc.resolvedModel}` });
   const completedAt = new Date().toISOString(), summary = computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, warningCode: p.warningCode, customCatalog: p.customCatalog }), finalStatus = p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'WARNING' : 'COMPLETED';
   p.target.turnStore.updateTurnOutcome(p.turnId, { status: finalStatus, provider: p.target.provider, modelId: summary.resolvedModel, content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, completedAt });
-  if (summary.totalTokens > 0) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status: finalStatus, wasDeadEnd: Boolean(p.warningCode), latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry });
+  if (summary.totalTokens > 0) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status: finalStatus, wasDeadEnd: Boolean(p.warningCode), latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry, eventBus: p.eventBus });
   if (p.target.ws?.provRepo && summary.costUsd >= 0) {
     const upstreamProvider = (p.usageAcc as TurnUsageAccumulator & { upstreamProvider?: string | null }).upstreamProvider ?? null;
     p.target.ws.provRepo.backfillTurnSpanMetadata(p.turnId, { totalCostUsd: summary.costUsd, resolvedModelId: summary.resolvedModel, upstreamProvider });
@@ -220,10 +225,10 @@ export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeMode
   p.emit('turn_completed', { turnId: p.turnId, status: finalStatus, ...(p.warningCode ? { warning: p.warningCode } : {}), content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, cachedReadTokens: p.usageAcc.cRead, cachedWriteTokens: p.usageAcc.cWrite, lastStepPromptTokens: summary.lastStepPromptTokens, resolvedModelId: summary.resolvedModel, ...(p.ckptId ? { checkpointId: p.ckptId } : {}) });
 }
 /** Persists aborted or failed turn outcome, records dead-end usage when present, and emits `turn_aborted`/`turn_error`. */
-export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: 'project' | 'impromptu'; turnId: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; fullContent: string; fullReasoning: string; t0: number; dlp: DlpSecretFirewall; globalRegistry: GlobalRegistryService; emit: EmitFn }): void {
+export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: 'project' | 'impromptu'; turnId: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; fullContent: string; fullReasoning: string; t0: number; dlp: DlpSecretFirewall; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
   const completedAt = new Date().toISOString(), aborted = isAbortErr(p.err, p.sig), status = aborted ? 'ABORTED' : 'FAILED', customCatalog = (p.target.ws?.getSettings?.() ?? p.globalRegistry.settings.getGlobalSettings()).customPricingCatalog;
   const summary = hasRecordedUsage(p.usageAcc) ? computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, customCatalog }) : null;
-  if (summary) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status, wasDeadEnd: true, latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry });
+  if (summary) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status, wasDeadEnd: true, latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry, eventBus: p.eventBus });
   const uPatch = summary ? { modelId: summary.resolvedModel, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens } : {};
   if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) {
     try { p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, aborted ? 'IDLE' : 'FAILED'); } catch { /* ignore if DB closing */ }

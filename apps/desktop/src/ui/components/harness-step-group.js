@@ -53,6 +53,7 @@ export function createStepGroupManager(toolStack, opts = {}) {
   let active = null;
   let explicitPendingTitle = '';
   let pendingNarrations = [];
+  let lastNarration = '';
 
   const showStack = () => {
     toolStack.hidden = false;
@@ -138,6 +139,7 @@ export function createStepGroupManager(toolStack, opts = {}) {
       explicitPendingTitle = title;
     },
     addStep(stepEl, toolName) {
+      lastNarration = '';
       const g = ensureGroupForTool(toolName);
       g.count += 1;
       g.lastStepEl = stepEl;
@@ -147,6 +149,7 @@ export function createStepGroupManager(toolStack, opts = {}) {
       return g;
     },
     addSubAgent(rowEl) {
+      lastNarration = '';
       const g = ensureGroupForTool('spawn_subagent');
       if (g.lastToolName === 'spawn_subagent' && g.lastStepEl?.parentNode === g.body) {
         g.lastStepEl.replaceWith(rowEl);
@@ -163,7 +166,8 @@ export function createStepGroupManager(toolStack, opts = {}) {
     },
     addNarration(rawText) {
       const text = String(rawText || '').trim();
-      if (!text) return;
+      if (!text || text === lastNarration) return;
+      lastNarration = text;
       const isSubstantive = text.length > 160 || text.includes('\n');
       if (isSubstantive) {
         closeActive(false);

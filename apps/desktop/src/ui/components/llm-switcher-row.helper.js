@@ -6,7 +6,9 @@ import { icon } from './icon.js';
 export function buildKeyGroupElements({ prov, groups, collapsedKeys, curTarget, isRole, onPick, buildModelItem }) {
   return groups.map((g) => {
     const groupKey = `${prov}::${g.keyId}`;
-    const isCollapsed = collapsedKeys.has(groupKey);
+    const hasActive = curTarget?.provider === prov && g.models.some((m) => m.modelId === curTarget.modelId && (!curTarget.apiKeyId || !m.apiKeyId || m.apiKeyId === curTarget.apiKeyId));
+    if (hasActive) collapsedKeys.delete(groupKey);
+    const isCollapsed = !hasActive && collapsedKeys.has(groupKey);
     const groupEl = h('div', { className: `llm-key-group${isCollapsed ? ' is-collapsed' : ''}`, dataset: { apiKeyId: g.keyId } });
     const headBtn = h('button', {
       className: 'llm-key-group-head',

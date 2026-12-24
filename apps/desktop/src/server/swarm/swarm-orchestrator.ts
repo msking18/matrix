@@ -101,6 +101,16 @@ export class SwarmOrchestrator {
     return { ok: true, wokeWorker: wasWaiting };
   }
 
+  updateSwarmBudget(swarmId: string, patch: { budgetUsd?: number | null; budgetTokens?: number | null }): { ok: boolean; budgetUsd?: number | null; budgetTokens?: number | null } {
+    const session = this.deps.swarmRepo.getSession(swarmId);
+    if (!session) return { ok: false };
+    const nextUsd = patch.budgetUsd !== undefined ? patch.budgetUsd : session.budgetUsd;
+    const nextTokens = patch.budgetTokens !== undefined ? patch.budgetTokens : session.budgetTokens;
+    this.deps.swarmRepo.updateSession(swarmId, { budgetUsd: nextUsd, budgetTokens: nextTokens });
+    this.deps.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...this.wsMeta(), payload: { swarmId, budgetUsd: nextUsd, budgetTokens: nextTokens } });
+    return { ok: true, budgetUsd: nextUsd, budgetTokens: nextTokens };
+  }
+
   pauseWorker(swarmId: string, workerId: string): { ok: boolean } {
     const worker = this.deps.swarmRepo.getWorker(workerId);
     if (!worker || worker.swarmId !== swarmId || ['COMPLETED', 'FAILED', 'ABORTED'].includes(worker.status)) return { ok: false };

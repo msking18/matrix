@@ -8,7 +8,7 @@ import type {
 } from '../../../../packages/shared-types/src/index.ts';
 import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
 import type { FinOpsTimeframe } from './harness-contracts.ts';
-import type { FinOpsImpromptuBreakdownRow, FinOpsModelBreakdownRow, FinOpsProjectBreakdownRow, FinOpsProviderBreakdownRow } from './finops-contracts.ts';
+import type { FinOpsCacheSummary, FinOpsImpromptuBreakdownRow, FinOpsModelBreakdownRow, FinOpsModelTrendSeries, FinOpsProjectBreakdownRow, FinOpsProviderBreakdownRow, FinOpsTokenStackBucket } from './finops-contracts.ts';
 import type { WorkbenchIpcChannelMap } from './workbench-contracts.ts';
 import type { SwarmIpcChannelMap } from './swarm-contracts.ts';
 
@@ -142,8 +142,12 @@ export interface FinOpsDashboardPayload {
     inputTokens: number;
     outputTokens: number;
     cachedReadTokens: number;
+    cachedWriteTokens?: number;
     reasoningTokens: number;
   };
+  cacheSummary?: FinOpsCacheSummary;
+  tokenStackSeries?: FinOpsTokenStackBucket[];
+  modelTrendSeries?: FinOpsModelTrendSeries;
   spendByConversation: Array<{ conversationNodeId: string; title: string; spendUsd: number; totalTokens: number; deadEndUsd: number; inputTokens?: number; outputTokens?: number; inputCostUsd?: number; outputCostUsd?: number }>;
   spendSeries?: Array<{ label: string; spendUsd: number; tokens: number }>;
   efficiencyScatter: CodeSurvivalRoiReport[];

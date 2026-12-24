@@ -8,6 +8,7 @@ import { computeCodeSurvivalRoi, evaluateKeyQuota, getModelPricing, type ModelPr
 import type { FinOpsTimeframe } from '../../ipc/harness-contracts.ts';
 import type { FinOpsDashboardPayload, FinOpsKeyCardView, MaskedApiKeyView } from '../../ipc/ipc-contracts.ts';
 import { buildFinOpsSpendSeries, filterUsageAndSpansByTimeframe } from './finops-timeframe.ts';
+import { buildFinOpsAnalytics } from './finops-analytics.helper.ts';
 import {
   buildImpromptuBreakdown,
   buildModelBreakdown,
@@ -199,7 +200,7 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     cb.outputCostUsd += Math.max(0, row.outputCostUsd ?? 0);
   }
 
-  const promptTokens = inputTokens + cachedReadTokens;
+  const promptTokens = inputTokens + cachedReadTokens + cachedWriteTokens;
   const cacheHitEfficiency = promptTokens > 0 ? roundMetric(cachedReadTokens / promptTokens) : 0;
   const spendByConversation = Array.from(convBuckets.entries())
     .map(([conversationNodeId, s]) => ({
@@ -214,7 +215,15 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
       ? { impromptuSpendUsd: roundMetric(Math.max(0, input.impromptuSummary.spendUsd)), impromptuTokens: Math.max(0, input.impromptuSummary.tokens) }
       : {};
 
-  const modelBreakdown = buildModelBreakdown(scopedAllUsage);
+  const rawModelBreakdown = buildModelBreakdown(scopedAllUsage);
+  const analytics = buildFinOpsAnalytics({
+    usageRows: scopedAllUsage,
+    modelBreakdown: rawModelBreakdown,
+    timeframe: input.timeframe,
+    tzOffsetMinutes: input.tzOffsetMinutes,
+    customPricingCatalog: input.customPricingCatalog,
+  });
+  const modelBreakdown = analytics.modelBreakdown;
   return {
     dateDay: input.dateDay, dateMonth: input.dateMonth, ...(input.timeframe !== undefined ? { timeframe: input.timeframe } : {}),
     keyCards,
@@ -224,6 +233,9 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
       keyedWindowSpendUsd: roundMetric(keyedWindowSpendUsd), inputCostUsd: roundMetric(inputCostUsd), outputCostUsd: roundMetric(outputCostUsd), ...impromptuTotals,
     },
     tokenBreakdown: { inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens, reasoningTokens },
+    cacheSummary: analytics.cacheSummary,
+    tokenStackSeries: analytics.tokenStackSeries,
+    modelTrendSeries: analytics.modelTrendSeries,
     spendByConversation, spendSeries: buildFinOpsSpendSeries(scopedAllUsage, input.timeframe, input.tzOffsetMinutes),
     efficiencyScatter: computeCodeSurvivalRoi(scopedUsage, scopedSpans), providerBreakdown: buildProviderBreakdown(allUsage, scopedAllUsage, input.dateDay, input.dateMonth),
     modelBreakdown, modelPricingByKey: Object.fromEntries(modelBreakdown.map((m) => [`${m.provider}::${m.modelId}`, getModelPricing(m.provider, m.modelId, input.customPricingCatalog)])),

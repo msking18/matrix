@@ -80,6 +80,63 @@ export function buildUserTurnCard({ e, opts, mkCopyBtn, createTurnTimeEl, render
   );
 }
 
+/** Captures open `<details>` state (thought accordion, phase groups, nested step details) per turn. */
+function captureOpenDetailsState(trailEl) {
+  const snapshot = new Map();
+  if (typeof trailEl?.querySelectorAll !== 'function') return snapshot;
+  const turns = Array.from(trailEl.querySelectorAll('article.harness-turn'));
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i];
+    const key = turn.dataset?.turnId || String(i);
+    const thoughtOpen = Boolean(turn.querySelector?.('details.thought-acc')?.open);
+    const worklogOpen = Boolean(turn.querySelector?.('details.harness-worklog-acc')?.open);
+    const openGroups = new Set();
+    const openStepDetails = new Set();
+    const groups = Array.from(turn.querySelectorAll?.('details.step-phase-group') || []);
+    for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+      const grp = groups[gIdx];
+      if (grp?.open) openGroups.add(gIdx);
+      const nested = Array.from(grp?.querySelectorAll?.('details') || []);
+      for (let dIdx = 0; dIdx < nested.length; dIdx++) {
+        if (nested[dIdx]?.open) openStepDetails.add(`${gIdx}:${dIdx}`);
+      }
+    }
+    if (thoughtOpen || worklogOpen || openGroups.size || openStepDetails.size) {
+      snapshot.set(key, { thoughtOpen, worklogOpen, openGroups, openStepDetails });
+    }
+  }
+  return snapshot;
+}
+
+/** Restores previously open `<details>` elements onto matching turns after a transcript re-render. */
+function restoreOpenDetailsState(rootEl, snapshot) {
+  if (!snapshot?.size || typeof rootEl?.querySelectorAll !== 'function') return;
+  const turns = Array.from(rootEl.querySelectorAll('article.harness-turn'));
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i];
+    const key = turn.dataset?.turnId || String(i);
+    const saved = snapshot.get(key);
+    if (!saved) continue;
+    if (saved.thoughtOpen) {
+      const thought = turn.querySelector?.('details.thought-acc');
+      if (thought) thought.open = true;
+    }
+    if (saved.worklogOpen) {
+      const worklog = turn.querySelector?.('details.harness-worklog-acc');
+      if (worklog) worklog.open = true;
+    }
+    const groups = Array.from(turn.querySelectorAll?.('details.step-phase-group') || []);
+    for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+      const grp = groups[gIdx];
+      if (saved.openGroups.has(gIdx) && grp) grp.open = true;
+      const nested = Array.from(grp?.querySelectorAll?.('details') || []);
+      for (let dIdx = 0; dIdx < nested.length; dIdx++) {
+        if (saved.openStepDetails.has(`${gIdx}:${dIdx}`) && nested[dIdx]) nested[dIdx].open = true;
+      }
+    }
+  }
+}
+
 /** Renders a full historical transcript list into `trailEl` and returns any active streaming handle. */
 export function renderTranscriptIntoTrail({
   entries, activeRunId, renderOpts, trailEl, opts, mxEmptyState,
@@ -92,6 +149,10 @@ export function renderTranscriptIntoTrail({
     opts.onTrailChange?.();
     return null;
   }
+  const preserveView = Boolean(renderOpts?.preserveViewState);
+  const wasNearBottom = preserveView ? (opts.shouldAutoScroll ? Boolean(opts.shouldAutoScroll()) : true) : true;
+  const prevScrollTop = preserveView && typeof trailEl.scrollTop === 'number' ? trailEl.scrollTop : 0;
+  const openSnapshot = preserveView ? captureOpenDetailsState(trailEl) : null;
   const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null;
   const host = frag || trailEl;
   if (!frag) trailEl.replaceChildren();
@@ -121,6 +182,12 @@ export function renderTranscriptIntoTrail({
     }
   }
   if (frag) trailEl.replaceChildren(frag);
-  scrollBottom(true);
+  if (preserveView) {
+    restoreOpenDetailsState(trailEl, openSnapshot);
+    if (wasNearBottom) scrollBottom(true);
+    else { trailEl.scrollTop = prevScrollTop; opts.onTrailChange?.(); }
+  } else {
+    scrollBottom(true);
+  }
   return streamingBlock;
 }

@@ -13,6 +13,7 @@ export function requiredScopeForTopic(topic: string): PermissionScope {
   if (topic.startsWith('swarm.')) return 'swarms:read';
   if (topic.startsWith('approval.')) return 'approvals:resolve';
   if (topic.startsWith('finops.') || topic.startsWith('proxy.')) return 'finops:read';
+  if (topic.startsWith('notification.')) return 'workspaces:read';
   return 'workspaces:read';
 }
 

@@ -24,8 +24,10 @@ const CATALOG_MODELS: Record<ProviderId, Array<{ modelId: string; displayName: s
     { modelId: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', ctx: 1048576, tools: true, thinking: true, caching: true },
   ],
   anthropic: [
-    { modelId: 'claude-sonnet-4-5', displayName: 'Claude Sonnet 4.5', ctx: 200000, tools: true, thinking: true, caching: true },
-    { modelId: 'claude-3-7-sonnet-latest', displayName: 'Claude 3.7 Sonnet', ctx: 200000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-sonnet-5-6', displayName: 'Claude Sonnet 5.6', ctx: 1000000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-opus-5-6', displayName: 'Claude Opus 5.6', ctx: 1000000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', ctx: 1000000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-fable-5-2', displayName: 'Claude Fable 5.2', ctx: 1000000, tools: true, thinking: true, caching: true },
   ],
   openai: [
     { modelId: 'gpt-4.1', displayName: 'OpenAI GPT-4.1', ctx: 1047576, tools: true, thinking: false, caching: true },

@@ -50,7 +50,7 @@ export interface CacheEfficiencySummary {
   totalCachedReadTokens: number;
   /** Total tokens written into prompt cache across evaluated rows. */
   totalCachedWriteTokens: number;
-  /** Ratio (`0.0` to `1.0`) defined as `cachedReadTokens / (inputTokens + cachedReadTokens)`. */
+  /** Ratio (`0.0` to `1.0`) defined as `cachedReadTokens / (inputTokens + cachedReadTokens + cachedWriteTokens)`. */
   cacheHitRatio: number;
   /** Estimated USD saved via prompt cache reads against catalog pricing. */
   estimatedSavingsUsd: number;
@@ -126,7 +126,7 @@ export class MeteringCoordinator {
   }
 
   /**
-   * Computes aggregate prompt-cache efficiency (`cachedReadTokens / (inputTokens + cachedReadTokens)`)
+   * Computes aggregate prompt-cache efficiency (`cachedReadTokens / (inputTokens + cachedReadTokens + cachedWriteTokens)`)
    * and estimated USD savings across a set of usage rows.
    */
   summarizeCacheEfficiency(rows: CacheMetricsRow[]): CacheEfficiencySummary {
@@ -151,7 +151,7 @@ export class MeteringCoordinator {
       estimatedSavingsUsd += cacheDiscountUsd;
     }
 
-    const totalPromptTokens = totalInputTokens + totalCachedReadTokens;
+    const totalPromptTokens = totalInputTokens + totalCachedReadTokens + totalCachedWriteTokens;
     return {
       totalInputTokens,
       totalCachedReadTokens,

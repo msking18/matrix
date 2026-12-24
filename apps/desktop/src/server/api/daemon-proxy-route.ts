@@ -76,7 +76,7 @@ export async function handleDaemonProxyRoute(
   let subPath = url.pathname.slice('/proxy'.length);
   const wsMatch = subPath.match(/^\/([^/]+)(\/v1\/(?:chat\/completions|messages))$/);
   if (wsMatch && wsMatch[1] !== 'v1') {
-    pathWsId = decodeURIComponent(wsMatch[1]);
+    try { pathWsId = decodeURIComponent(wsMatch[1]); } catch { sendJson(res, 400, { error: { message: 'Malformed workspaceId in proxy URL' } }); return true; }
     subPath = wsMatch[2];
   }
   const isOpenAI = subPath === '/v1/chat/completions';
@@ -142,7 +142,9 @@ export async function handleDaemonProxyRoute(
 
     sendJson(res, 200, isOpenAI ? formatOpenAIChatResponse(scrubbed) : formatAnthropicMessageResponse(scrubbed));
   } catch (err) {
-    sendJson(res, 502, { error: { message: err instanceof Error ? err.message : String(err) } });
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = err instanceof SyntaxError || err instanceof URIError ? 400 : /exceeds 8 MiB/i.test(msg) ? 413 : 502;
+    sendJson(res, status, { error: { message: msg } });
   }
   return true;
 }

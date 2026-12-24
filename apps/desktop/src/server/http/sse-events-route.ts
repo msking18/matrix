@@ -39,7 +39,7 @@ export function handleDaemonEventsSse(
 
   const writeEvent = (evt: MatrixEvent): void => {
     if (closed || res.writableEnded || res.destroyed) return;
-    res.write(`event: ${evt.topic}\nid: ${evt.id}\ndata: ${JSON.stringify(evt)}\n\n`);
+    try { res.write(`event: ${evt.topic}\nid: ${evt.id}\ndata: ${JSON.stringify(evt)}\n\n`); } catch { cleanup(); }
   };
 
   req.socket?.setTimeout?.(0);
@@ -51,7 +51,7 @@ export function handleDaemonEventsSse(
     'X-Accel-Buffering': 'no',
   });
   (res as ServerResponse & { flushHeaders?: () => void }).flushHeaders?.();
-  res.write(': connected\n\n');
+  try { res.write(': connected\n\n'); } catch { cleanup(); return; }
 
   const lastEventId = typeof req.headers['last-event-id'] === 'string' ? req.headers['last-event-id'].trim() : '';
   if (lastEventId) {
@@ -64,10 +64,13 @@ export function handleDaemonEventsSse(
 
   unsubscribeFn = eventBus.subscribe(topics, writeEvent);
   req.once('close', cleanup);
+  req.once('error', cleanup);
   res.once('close', cleanup);
+  res.once('error', cleanup);
 
   timer = setInterval(() => {
-    if (!closed && !res.writableEnded && !res.destroyed) res.write(': heartbeat\n\n');
+    if (closed || res.writableEnded || res.destroyed) return;
+    try { res.write(': heartbeat\n\n'); } catch { cleanup(); }
   }, heartbeatMs);
   timer.unref?.();
 }

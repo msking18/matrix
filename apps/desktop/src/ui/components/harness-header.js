@@ -15,7 +15,7 @@ const fmtStats = (costUsd, tokens, extra) => {
 
 /** Builds the single-row 40px Node Harness header bar. */
 export function buildHarnessHeader(opts) {
-  const { mode, title, provider, modelId, costUsd, totalTokens, node, conv, ctx, subagentRun } = opts;
+  const { mode, title, provider, modelId, isOrchestrator = false, costUsd, totalTokens, node, conv, ctx, subagentRun } = opts;
   const { onBack, onRename, onNodePatch, onToggleDrawer, onToggleBrowser, onPromote, onToggleArchive, onDelete, onCancelSubAgent, onRevertSubAgent } = opts;
   const isProj = mode === 'project';
   const isSub = Boolean(subagentRun);
@@ -63,6 +63,7 @@ export function buildHarnessHeader(opts) {
   titleIn.addEventListener('blur', () => { void commitTitle(); });
 
   let modelChip = mxProviderChip({ provider, modelId, upstreamProvider: d.upstreamProvider }, { modelLabel: modelId || 'default' });
+  const orchBadge = !isSub ? h('span', { className: 'mx-tag', hidden: !isOrchestrator }, 'Orchestrator') : null;
   const folderChip = !isProj && !isSub ? h('span', { className: 'mx-sandbox-badge harness-folder-chip', hidden: true }) : null;
   const syncWorkingDir = (dir) => {
     if (!folderChip) return;
@@ -76,7 +77,7 @@ export function buildHarnessHeader(opts) {
   if (folderChip && conv?.workingDir) syncWorkingDir(conv.workingDir);
 
   const statsEl = h('span', { className: 'harness-stats', title: 'Turn cost and tokens' }, fmtStats(costUsd, totalTokens, opts));
-  const left = h('div', { className: 'harness-header-left' }, backBtn, titleIn, modelChip, folderChip, mxSandboxBadge(ctx?.state?.settings?.sandboxMode === 'TIER2_CONTAINER' ? 'container' : 'kernel'));
+  const left = h('div', { className: 'harness-header-left' }, backBtn, titleIn, modelChip, orchBadge, folderChip, mxSandboxBadge(ctx?.state?.settings?.sandboxMode === 'TIER2_CONTAINER' ? 'container' : 'kernel'));
   const right = h('div', { className: 'harness-header-right' }, statsEl);
 
   let drawerBtn = null, browserOpen = false;
@@ -109,7 +110,7 @@ export function buildHarnessHeader(opts) {
     return {
       el: header,
       syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); },
-      syncModel: (p, m) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; },
+      syncModel: (p, m, nextIsOrch) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; if (orchBadge && nextIsOrch !== undefined) orchBadge.hidden = !nextIsOrch; },
       syncArchived: () => {},
       syncWorkingDir,
       syncSubAgent,
@@ -140,7 +141,7 @@ export function buildHarnessHeader(opts) {
   return {
     el: header,
     syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); },
-    syncModel: (p, m) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; },
+    syncModel: (p, m, nextIsOrch) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; if (orchBadge && nextIsOrch !== undefined) orchBadge.hidden = !nextIsOrch; },
     syncArchived: (archAt) => { isArchived = Boolean(archAt); },
     syncWorkingDir,
     syncSubAgent: () => {},

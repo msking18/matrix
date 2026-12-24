@@ -18,6 +18,7 @@ import {
 import { GlobalSettingsStore } from './global-settings-store.ts';
 import { ApiTokensStore } from './api-tokens-store.ts';
 import { AutomationInboxStore } from './automation-inbox-store.ts';
+import { NotificationStore } from './notifications-store.ts';
 import { PluginsStore } from './plugins-store.ts';
 import { WebhooksStore } from './webhooks-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
@@ -44,6 +45,7 @@ export class GlobalRegistryService {
   readonly #settings: GlobalSettingsStore;
   readonly apiTokens: ApiTokensStore;
   readonly automationInbox: AutomationInboxStore;
+  readonly notifications: NotificationStore;
   readonly plugins: PluginsStore;
   readonly webhooks: WebhooksStore;
   readonly vault: GlobalVaultStore;
@@ -65,6 +67,7 @@ export class GlobalRegistryService {
     this.#settings = new GlobalSettingsStore(this.#db);
     this.apiTokens = new ApiTokensStore(this.#db);
     this.automationInbox = new AutomationInboxStore(this.#db);
+    this.notifications = new NotificationStore(this.#db);
     this.plugins = new PluginsStore(this.#db);
     this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase });
     this.webhooks = new WebhooksStore(this.#db, this.vault.enclave);
@@ -171,7 +174,7 @@ export class GlobalRegistryService {
           for (const entry of readdirSync(wtRoot, { withFileTypes: true })) {
             if (!entry.isDirectory()) continue;
             const wtPath = join(wtRoot, entry.name);
-            try { execFileSync('git', ['worktree', 'remove', '--force', wtPath], { cwd: existingDir, timeout: 4000, stdio: 'ignore' }); } catch { /* fallback to rmSync */ }
+            try { execFileSync('git', ['worktree', 'remove', '--force', wtPath], { cwd: existingDir, timeout: 4000, stdio: 'ignore', windowsHide: true }); } catch { /* fallback to rmSync */ }
             if (existsSync(wtPath)) rmSync(wtPath, { recursive: true, force: true });
             removedWorktrees += 1;
           }
