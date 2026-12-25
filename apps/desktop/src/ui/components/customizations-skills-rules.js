@@ -74,7 +74,7 @@ async function toggleWorkspaceDisabled(ctx, field, key, currentlyEnabled, reload
 
 /** Renders the Tools Skills (SKILL.md) & Hierarchical Rules tab with Scope + Status + Search filters. */
 export function renderSkillsAndRulesTab(host, catalog, ctx, reload, onRescan) {
-  const [skills, rules, s] = [catalog?.skills || [], catalog?.rules || [], ctx?.state?.settings || {}];
+  const [skills, rules] = [catalog?.skills || [], catalog?.rules || []];
   const hasWs = Boolean(ctx?.state?.workspaceDir);
 
   const skillsCard = buildFilterableCard({
@@ -117,23 +117,12 @@ export function renderSkillsAndRulesTab(host, catalog, ctx, reload, onRescan) {
     },
   });
 
-  const pillsRow = h('div', { className: 'mx-tool-meta' },
-    [
-      ['3-Strike Anti-Loop', s.threeStrikeEnabled ?? true],
-      ['Plan Rigidity', s.planRigidityEnabled ?? true],
-    ].map(([label, active]) => h('span', { className: 'mx-tag', dataset: { tone: active ? 'ok' : 'danger' } }, `${label}: ${active ? 'ON' : 'OFF'}`)),
-    h('span', { className: 'mx-tag', dataset: { tone: 'warn' } }, `Sandbox: ${s.sandboxMode || 'TIER1_KERNEL'}`),
-    h('span', { className: 'mx-tag', dataset: { tone: (s.localProxyEnabled ?? true) ? 'ok' : 'danger' } }, `Proxy: ${(s.localProxyEnabled ?? true) ? `:${s.localProxyPort ?? 11435}` : 'OFF'}`),
-  );
-
   const ruleCtrls = h('div', { className: 'mx-tool-actions' },
     mxButton({ label: 'New rule', iconName: 'add', variant: 'primary', size: 'sm', onClick: () => openRuleModal(ctx, null, () => reload(true)) }),
-    ctx?.openSettingsDrawer ? mxButton({ label: 'Edit Gates', iconName: 'settings', size: 'sm', onClick: () => ctx.openSettingsDrawer() }) : null,
   );
 
   const rulesCard = buildFilterableCard({
-    title: 'Hierarchical Rules & Governance Gates',
-    extraNodes: [pillsRow],
+    title: 'Hierarchical Rules',
     placeholder: 'Filter rules by name, scope, path, or content...',
     items: rules,
     unit: 'rules',
@@ -165,11 +154,17 @@ export function renderSkillsAndRulesTab(host, catalog, ctx, reload, onRescan) {
       } else {
         rightActs.append(mxButton({ label: 'Read', size: 'sm', onClick: () => openRuleModal(ctx, r) }));
       }
+      const fm = r.frontmatter || {};
+      const triggerTags = [
+        ...(Array.isArray(fm.globs) && fm.globs.length ? [h('span', { className: 'mx-tag' }, `globs: ${fm.globs.join(', ')}`)] : []),
+        ...(Array.isArray(fm.skills) && fm.skills.length ? [h('span', { className: 'mx-tag', dataset: { tone: 'ok' } }, `skills: ${fm.skills.join(', ')}`)] : []),
+      ];
       return mkItemRow(
         [
           h('span', { className: 'mx-tag' }, r.scope),
           h('span', { className: 'mx-tag', dataset: { tone: enabled ? 'ok' : 'danger' } }, enabled ? 'Enabled' : 'Disabled'),
           h('strong', { className: 'mx-mono' }, r.sourceName),
+          ...triggerTags,
         ],
         rightActs,
         h('div', { className: 'mx-meta-line' }, r.path),

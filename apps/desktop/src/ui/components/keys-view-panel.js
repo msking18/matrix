@@ -79,7 +79,6 @@ function buildPostureSection(ctx) {
   const items = [
     ['Network Binding', 'Loopback 127.0.0.1 Only'],
     ['Content Security Policy', "Strict CSP (script-src 'self')"],
-    ['Anti-Loop & Rigidity', `3-Strike ${(s.threeStrikeEnabled ?? true) ? 'ON' : 'OFF'} · Plan Lock ${(s.planRigidityEnabled ?? true) ? 'ON' : 'OFF'}`],
     ['Execution Isolation', `${s.sandboxMode || 'TIER1_KERNEL'} + Clean Env`],
     ['Secret Storage', 'AES-256-GCM Write-Only Enclave'],
   ];

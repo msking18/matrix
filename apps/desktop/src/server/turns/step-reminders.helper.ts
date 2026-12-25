@@ -9,6 +9,13 @@ const PROSE_EXT_RE = /\.(?:md|markdown|txt|rst|adoc)$/i;
 const MUTATION_TOOLS = new Set(['edit_file', 'write_file', 'multi_edit']);
 const VERIFY_TOOLS = new Set(['run_shell', 'start_background_command']);
 const TASK_TOOLS = new Set(['set_tasks', 'update_task']);
+const SERIAL_READ_TOOLS = new Set(['read_file', 'list_files', 'search_files', 'search_memory', 'get_file_memories']);
+export const BOOKKEEPING_TOOLS = new Set(['set_tasks', 'update_task', 'list_tasks', 'load_skill', 'list_capabilities']);
+
+/** Returns true when a step invokes only planning/meta bookkeeping tools (exempt from main step budget). */
+export function isBookkeepingOnlyStep(calls: readonly NormalizedToolCall[]): boolean {
+  return calls.length > 0 && calls.every((c) => BOOKKEEPING_TOOLS.has(c.name));
+}
 
 /** Wraps one or more concise reminder lines in `<system_reminder>...</system_reminder>`. */
 export function formatSystemReminder(lines: readonly string[]): string {
@@ -66,6 +73,8 @@ export class StepReminderTracker {
   private hasUnverifiedCodeEdit = false;
   private anyMutationAttempted = false;
   private explorationNudgeFired = false;
+  private consecutiveSerialReadSteps = 0;
+  private serialBatchNudgeFired = false;
 
   /** Evaluates reminders after a tool step and appends any fired `<system_reminder>` to the last tool message. */
   applyAfterToolStep(params: {
@@ -106,6 +115,17 @@ export class StepReminderTracker {
     if (sawVerifySuccess) this.hasUnverifiedCodeEdit = false;
     if (sawCodeEditSuccess) this.hasUnverifiedCodeEdit = true;
     if (params.calls.some((c) => MUTATION_TOOLS.has(c.name))) this.anyMutationAttempted = true;
+
+    if (params.calls.length === 1 && SERIAL_READ_TOOLS.has(params.calls[0]!.name)) {
+      this.consecutiveSerialReadSteps += 1;
+    } else {
+      this.consecutiveSerialReadSteps = 0;
+    }
+    if (!this.serialBatchNudgeFired && this.consecutiveSerialReadSteps >= 4) {
+      notes.push('You have made 4 consecutive single-tool read/search calls. Batch independent read_file, search_files, or list_files calls in a single response (they run in parallel) to save steps and latency.');
+      kinds.push('serial_batch_nudge');
+      this.serialBatchNudgeFired = true;
+    }
 
     if (!this.anyMutationAttempted && !this.explorationNudgeFired && params.step >= 7) {
       notes.push('You have spent 8 steps exploring without modifying any files. If this task requires code changes, stop exploring and start implementing now.');

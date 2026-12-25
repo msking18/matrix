@@ -45,7 +45,7 @@ const COLOR_OPTS = [['amber', 'Amber'], ['emerald', 'Emerald'], ['cyan', 'Cyan']
 const DRAG_HINT_TEXT = { add: '+ Add', expand: 'Expanding', remove: 'Release to remove' };
 
 /** Renders dashed group holster frames around visible member nodes. */
-export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup, dragFeedback = null) {
+export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup, dragFeedback = null, sizeMap = null) {
   layer.replaceChildren();
   for (const group of groups || []) {
     const rawMembers = nodes.filter((n) => n.data?.groupId === group.id && posMap.has(n.id));
@@ -55,20 +55,23 @@ export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup, d
       ? (rawMembers.filter((m) => !dragFeedback.excludeIds.has(m.id)).length ? rawMembers.filter((m) => !dragFeedback.excludeIds.has(m.id)) : rawMembers)
       : rawMembers;
     const xs = members.map((m) => posMap.get(m.id).x), ys = members.map((m) => posMap.get(m.id).y);
-    const [x0, y0, x1, y1] = [Math.min(...xs) - 18, Math.min(...ys) - 36, Math.max(...xs) + NODE_W + 18, Math.max(...ys) + NODE_H + 18];
+    const x1s = members.map((m) => posMap.get(m.id).x + (sizeMap?.get(m.id)?.w || NODE_W));
+    const y1s = members.map((m) => posMap.get(m.id).y + (sizeMap?.get(m.id)?.h || NODE_H));
+    const [x0, y0, x1, y1] = [Math.min(...xs) - 20, Math.min(...ys) - 38, Math.max(...x1s) + 20, Math.max(...y1s) + 24];
     const col = GROUP_COL[group.color] || 'var(--mx-grp-3)';
-    const frame = mk('div', 'dag-group-frame', null, { position: 'absolute', left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px`, border: `2px dashed ${col}CC`, background: 'var(--mx-panel)', borderRadius: '14px', pointerEvents: 'none', boxSizing: 'border-box', boxShadow: `0 0 16px ${col}24, inset 0 1px 0 color-mix(in srgb, var(--mx-ink-1) 6%, transparent)` });
+    const frame = mk('div', 'dag-group-frame', null, { position: 'absolute', left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
+    frame.style.setProperty('--mx-grp-color', col);
     frame.dataset.groupId = group.id;
     if (isDragTarget) frame.dataset.dragState = dragFeedback.action;
-    const head = mk('div', 'dag-holster-head mono', null, { position: 'absolute', left: '12px', top: '-14px', padding: '2px 8px', borderRadius: '999px', fontSize: '10px', fontWeight: 600, color: col, background: 'var(--mx-panel)', border: `1px solid ${col}88`, pointerEvents: 'auto', userSelect: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' });
+    const head = mk('div', 'dag-holster-head mono');
     head.dataset.groupId = group.id;
     const picker = buildColorPillPicker({ value: group.color || 'amber', onChange: (color) => onUpdateGroup?.({ id: group.id, name: group.name, color }) });
     const nameSpan = mk('span', null, `${group.name} · ${members.length}`);
-    const editBtn = mk('button', null, 'Edit', { background: 'transparent', border: 'none', color: col, cursor: 'pointer', padding: '0 2px', fontSize: '11px', lineHeight: '1', opacity: '0.85' });
+    const editBtn = mk('button', 'dag-holster-edit', 'Edit');
     editBtn.type = 'button'; editBtn.title = 'Rename group';
     const startRename = (ev) => {
       ev.stopPropagation();
-      const inp = mk('input', null, null, { width: '110px', background: 'var(--mx-canvas)', color: 'var(--mx-ink-1)', border: `1px solid ${col}`, borderRadius: '4px', fontSize: '10px', padding: '1px 5px', fontFamily: 'var(--mx-font-mono)' });
+      const inp = mk('input', 'dag-holster-input');
       inp.value = group.name;
       let done = false;
       const commit = () => { if (done) return; done = true; const next = inp.value.trim(); if (next && next !== group.name) onUpdateGroup?.({ id: group.id, name: next, color: group.color }); else inp.replaceWith(nameSpan); };
@@ -90,13 +93,13 @@ export function renderGroupFrames(layer, groups, nodes, posMap, onUpdateGroup, d
 }
 
 /** Renders Bezier SVG edges, hit targets, midpoint badges, and selected-edge unlink pills. */
-export function renderEdges(svg, edgeOverlay, edges, posMap, uiState, onSelectEdge, onUnlinkEdge) {
+export function renderEdges(svg, edgeOverlay, edges, posMap, uiState, onSelectEdge, onUnlinkEdge, sizeMap = null) {
   svg.replaceChildren();
   edgeOverlay.replaceChildren();
   for (const edge of edges) {
     const [src, dst] = [posMap.get(edge.source), posMap.get(edge.target)];
     if (!src || !dst) continue;
-    const [sx, sy, tx, ty] = [src.x + NODE_W / 2, src.y + NODE_H, dst.x + NODE_W / 2, dst.y];
+    const [sx, sy, tx, ty] = [src.x + (sizeMap?.get(edge.source)?.w || NODE_W) / 2, src.y + (sizeMap?.get(edge.source)?.h || NODE_H), dst.x + (sizeMap?.get(edge.target)?.w || NODE_W) / 2, dst.y];
     const dy = Math.max(44, Math.abs(ty - sy) * 0.5);
     const d = `M ${sx} ${sy} C ${sx} ${sy + dy}, ${tx} ${ty - dy}, ${tx} ${ty}`;
     const isSel = uiState.selectedEdge?.source === edge.source && uiState.selectedEdge?.target === edge.target && uiState.selectedEdge?.edgeKind === edge.edgeKind;

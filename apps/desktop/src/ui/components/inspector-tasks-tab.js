@@ -111,8 +111,26 @@ export function renderInspectorTasksTab(body, {
         jumpBtn.addEventListener('click', () => void ctx?.openNodeHarness?.(t.nodeId));
         meta.append(jumpBtn);
       }
-      row.append(top, meta);
+      row.append(top);
+      if (t.description && String(t.description).trim()) {
+        row.append(mk('div', 'harness-task-desc muted', String(t.description).trim(), { title: String(t.description).trim() }));
+      }
+      row.append(meta);
       rows.push(row);
+    }
+    const doneTasks = tasks.filter((t) => t.status === 'completed' || t.status === 'skipped');
+    if (doneTasks.length > 0) {
+      const clrBtn = mk('button', 'btn btn-xs btn-ghost', `Clear done (${doneTasks.length})`, { type: 'button', 'data-action': 'clear-done' });
+      clrBtn.addEventListener('click', () => {
+        void (async () => {
+          for (const dt of doneTasks) {
+            await ctx.invokeIpc('agentTasks:delete', { mode: isProj ? 'project' : 'impromptu', ...(isProj ? { nodeId: dt.nodeId } : { conversationId }), taskId: dt.id });
+          }
+          onTaskMutated?.();
+          await loadAndRender();
+        })();
+      });
+      filterBar.append(clrBtn);
     }
     listBox.replaceChildren(...rows);
   };

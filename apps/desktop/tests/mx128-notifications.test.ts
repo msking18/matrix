@@ -10,6 +10,7 @@ import { NotificationStore } from '../src/server/registry/notifications-store.ts
 import { NotificationService } from '../src/server/notifications/notification-service.ts';
 import { createNotificationsIpcHandlers } from '../src/server/ipc/notifications-handlers.ts';
 import { createWindowManager } from '../src/main/window-manager.mjs';
+import { shouldSuppressActiveChatNotification } from '../src/ui/components/notification-center.js';
 
 describe('MX-128 notification system', () => {
   it('NotificationStore handles CRUD, dedupe, and unread counts', () => {
@@ -187,5 +188,32 @@ describe('MX-128 notification system', () => {
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.ch, 'notification:clicked');
     assert.deepEqual(sent[0]?.payload, { id: 'n2', navTarget: { view: 'finops' } });
+  });
+
+  it('suppresses chat-scoped notifications only when window is focused and user is viewing that chat (including split view)', () => {
+    const baseState = {
+      activeView: 'harness',
+      workspaceId: 'ws-1',
+      harnessTarget: { mode: 'project', nodeId: 'n1', workspaceId: 'ws-1' },
+      visibleHarnessTargets: [
+        { mode: 'project', nodeId: 'n1', workspaceId: 'ws-1' },
+        { mode: 'impromptu', conversationId: 'imp-2' },
+      ],
+    };
+
+    for (const topic of ['turn.completed', 'turn.failed', 'subagent.failed', 'approval.required', 'file_lease.conflict']) {
+      assert.equal(shouldSuppressActiveChatNotification({ topic, workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: true, state: baseState }), true, topic);
+      assert.equal(shouldSuppressActiveChatNotification({ topic, workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: false, state: baseState }), false, `${topic} unfocused`);
+    }
+    // Split-view secondary impromptu pane is suppressed when window is focused
+    assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.failed', conversationId: 'imp-2' }, { winFocused: true, state: baseState }), true);
+    // Different chat, different workspace, or non-harness view -> NOT suppressed
+    assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.completed', workspaceId: 'ws-1', nodeId: 'n-other' }, { winFocused: true, state: baseState }), false);
+    assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.failed', workspaceId: 'ws-2', nodeId: 'n1' }, { winFocused: true, state: baseState }), false);
+    assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.failed', workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: true, state: { ...baseState, activeView: 'dag' } }), false);
+    // Non-chat global alerts -> NOT suppressed even inside active chat
+    for (const topic of ['mcp.untrusted_workspace', 'finops.quota_alert', 'automation.run.failed']) {
+      assert.equal(shouldSuppressActiveChatNotification({ topic, workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: true, state: baseState }), false, topic);
+    }
   });
 });

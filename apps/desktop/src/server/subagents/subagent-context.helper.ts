@@ -6,6 +6,8 @@ import type { TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
 import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import { formatThinkingVerbosityDirective } from '../turns/agent-turn-fallback.ts';
+import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from '../turns/capabilities-prompt.helper.ts';
+import { buildSessionEagerMcpTools } from '../turns/mcp-eager-tools.helper.ts';
 import { getModeToolDefinitions, type ToolExecContext } from '../turns/agent-tools-executor.ts';
 import { createProjectTurnStore, type TurnStore } from '../turns/turn-store.ts';
 import { computeTurnUsageSummary, hasRecordedUsage, resolveAvgLlmLatencyMs, type TurnUsageAccumulator } from '../turns/turn-usage-recorder.ts';
@@ -38,37 +40,31 @@ const SUBAGENT_EXCLUDED_TOOLS = new Set([
   'spawn_subagent', 'check_subagent', 'cancel_subagent', 'revert_subagent', 'set_subagent_budget',
   'spawn_swarm', 'check_swarm', 'cancel_swarm', 'resolve_swarm_conflict',
 ]);
-const SUBAGENT_MAX_SYS_CHARS = 6000;
-
-function formatSubAgentRules(rules: Array<{ scope: string; sourceName: string; content?: string; preview: string }>, budget: number): string {
-  if (budget <= 0 || !rules.length) return '';
-  const parts: string[] = [];
-  let total = 0;
-  for (const r of rules.slice(0, 12)) {
-    const body = (r.content || r.preview).trim().slice(0, Math.min(800, budget));
-    const entry = `[${r.scope}:${r.sourceName}]\n${body}`;
-    if (total + entry.length > budget && parts.length > 0) break;
-    if (total + entry.length > budget) { parts.push(entry.slice(0, budget)); break; }
-    parts.push(entry);
-    total += entry.length + 2;
-  }
-  return parts.join('\n\n');
-}
+const SUBAGENT_MAX_SYS_CHARS = 9000;
 
 /** Assembles sub-agent tool definitions, system/user message array, and scoped {@link ToolExecContext}. */
 export function buildSubAgentContext(p: { childRole: AgentRole; task: string; targetFiles?: string[]; priorMessages?: ChatMessage[]; parentTarget: SubAgentDelegationParams['parentTarget']; rt: SubAgentDelegationParams['rt']; subId?: string; childNodeId?: string; turnId?: string; subCkptId: string; provider: ProviderId; modelId: string; apiKeyId: string | null; includeBuiltinMemory?: boolean; thinkingVerbosity?: 'concise' | 'verbose'; workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; signal: AbortSignal; isolation?: 'shared' | 'worktree' }): { tools: NormalizedToolDefinition[]; messages: ChatMessage[]; toolCtx: ToolExecContext } {
   const includeBuiltinMemory = p.includeBuiltinMemory !== false;
-  const tools: NormalizedToolDefinition[] = getModeToolDefinitions(p.parentTarget.mode, { includeBuiltinMemory }).filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name));
+  const eager = buildSessionEagerMcpTools(p.rt?.mcpRegistry, p.workspaceSettings);
+  const tools: NormalizedToolDefinition[] = [
+    ...getModeToolDefinitions(p.parentTarget.mode, { includeBuiltinMemory }).filter((t) => !SUBAGENT_EXCLUDED_TOOLS.has(t.name)),
+    ...eager.tools,
+  ];
   const disabledRules = new Set(p.workspaceSettings?.disabledRules ?? []);
-  const enabledRules = (p.rt?.scanner?.scanRules() ?? []).filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
+  const enabledRules = (p.rt?.scanner?.scanRules() ?? [])
+    .filter((r) => p.parentTarget.mode !== 'impromptu' || r.scope !== 'WORKSPACE')
+    .filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
   const header = [
     `You are a focused ${p.childRole} sub-agent. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid `;` chaining, `export VAR=`, or single-quoted args; prefer one command per run_shell call)' : ''}. Complete the assigned sub-task concisely and accurately.`,
     p.targetFiles?.length ? `Target files: ${p.targetFiles.join(', ')}` : '',
-    `Tools: read_file, list_files, search_files to inspect; prefer edit_file or multi_edit for targeted changes, write_file for new files/rewrites, move_file/delete_file for file ops; run_shell or background task tools for commands${includeBuiltinMemory ? '; search_memory/get_file_memories/check_dead_ends for context' : ''}. Never fabricate tool outputs.`,
+    `Tools: read_file, list_files, search_files to inspect; prefer edit_file or multi_edit for targeted changes, write_file for new files/rewrites, move_file/delete_file for file ops; run_shell or background task tools for commands${includeBuiltinMemory ? '; search_memory/get_file_memories/check_dead_ends for context' : ''}. Batch independent read_file/search_files calls in one response. Never fabricate tool outputs.`,
     formatThinkingVerbosityDirective(p.thinkingVerbosity),
   ].filter(Boolean).join('\n');
-  const rulesText = formatScopedRulesContext(enabledRules, { mode: 'project', activePaths: p.targetFiles, maxChars: Math.max(200, SUBAGENT_MAX_SYS_CHARS - header.length - 12) });
-  const sysContent = (rulesText ? `${header}\n\nRules:\n${rulesText}` : header).slice(0, SUBAGENT_MAX_SYS_CHARS);
+  const skillsIdx = formatAvailableSkillsIndex(p.rt?.scanner, { mode: p.parentTarget.mode, disabledSkills: p.workspaceSettings?.disabledSkills, maxChars: 1200 });
+  const mcpIdx = formatAvailableMcpIndex(p.rt?.mcpRegistry, { mode: p.parentTarget.mode, workspaceSettings: p.workspaceSettings, maxChars: 800 });
+  const prefixBlock = [header, skillsIdx, mcpIdx].filter(Boolean).join('\n\n');
+  const rulesText = formatScopedRulesContext(enabledRules, { mode: p.parentTarget.mode, activePaths: p.targetFiles, maxChars: Math.max(200, SUBAGENT_MAX_SYS_CHARS - prefixBlock.length - 12) });
+  const sysContent = (rulesText ? `${prefixBlock}\n\nRules:\n${rulesText}` : prefixBlock).slice(0, SUBAGENT_MAX_SYS_CHARS);
   const sysMsg: ChatMessage = { role: 'system', content: sysContent, cacheBreakpoint: true };
   const messages: ChatMessage[] = p.priorMessages?.length ? [sysMsg, ...p.priorMessages, { role: 'user', content: p.task.trim() }] : [sysMsg, { role: 'user', content: p.task.trim() }];
   const mb = (p.rt as { mailbox?: { send(i: Record<string, unknown>): { ok: boolean; message?: { id?: string } } } } | null)?.mailbox;
@@ -77,7 +73,7 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
     projectId: p.parentTarget.projectId, nodeId: p.parentTarget.nodeId ?? p.childNodeId, turnId: p.turnId, checkpointId: p.subCkptId,
     provider: p.provider, modelId: p.modelId, apiKeyId: p.apiKeyId, dlpFirewall: p.rt?.dlpFirewall, turnService: p.rt?.turnService,
     backgroundTaskManager: p.rt?.backgroundTaskManager, provRepo: p.parentTarget.isTemporary ? undefined : p.rt?.provRepo,
-    scanner: p.rt?.scanner, skillsManager: p.rt?.skillsManager, mcpRegistry: p.rt?.mcpRegistry, workspaceSettings: p.workspaceSettings,
+    scanner: p.rt?.scanner, skillsManager: p.rt?.skillsManager, mcpRegistry: p.rt?.mcpRegistry, eagerMcpToolMap: eager.nameMap, workspaceSettings: p.workspaceSettings,
     authorizeTool: p.authorizeTool, signal: p.signal, tasksRepo: p.rt?.tasksRepo, fileLeaseGuard: p.rt?.fileLeaseGuard,
     isSharedTree: p.rt?.isSharedTree ?? (p.isolation === 'worktree' ? false : true),
     swarmMailbox: mb as ToolExecContext['swarmMailbox'],

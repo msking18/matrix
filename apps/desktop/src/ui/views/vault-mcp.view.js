@@ -18,7 +18,9 @@ export async function mountVaultMcpView(container, ctx) {
     return;
   }
 
-  let activeTab = TOOL_TABS.some(([id]) => id === ctx?.state?.vaultTab) ? ctx.state.vaultTab : 'mcp';
+  const showMemory = (ctx?.state?.settings?.memoryBackend ?? 'builtin') === 'builtin';
+  const tabs = showMemory ? TOOL_TABS : TOOL_TABS.filter(([id]) => id !== 'memory');
+  let activeTab = tabs.some(([id]) => id === ctx?.state?.vaultTab) ? ctx.state.vaultTab : 'mcp';
   const navBtns = new Map();
   const nav = h('nav', { className: 'mx-tools-nav', 'aria-label': 'Tools sections' });
   const pane = h('div', { className: 'mx-tools-pane' });
@@ -35,7 +37,7 @@ export async function mountVaultMcpView(container, ctx) {
     void renderCustomizationsTab(pane, tabId, ctx);
   };
 
-  for (const [id, label] of TOOL_TABS) {
+  for (const [id, label] of tabs) {
     const b = h('button', {
       className: 'mx-tools-nav-btn',
       type: 'button',
@@ -49,7 +51,9 @@ export async function mountVaultMcpView(container, ctx) {
   const header = h('header', { className: 'mx-view-header' },
     h('div', { className: 'mx-view-head-left' },
       h('h1', { className: 'mx-title' }, 'Tools'),
-      h('div', { className: 'mx-small' }, 'MCP servers, hierarchical skills and rules, sandboxed plugins, and project memory.'),
+      h('div', { className: 'mx-small' }, showMemory
+        ? 'MCP servers, hierarchical skills and rules, sandboxed plugins, and project memory.'
+        : 'MCP servers, hierarchical skills and rules, and sandboxed plugins.'),
     ),
   );
 

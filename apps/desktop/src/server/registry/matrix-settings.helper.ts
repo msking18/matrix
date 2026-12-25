@@ -82,7 +82,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   localProxyPort: 11435, localProxyEnabled: true, daemonProxyEnabled: false, defaultStartView: 'launchpad',
   uiTheme: 'graphite', uiDensity: 'cozy', glassIntensity: 'high', fontSizePx: 13, composerSendKey: 'ctrl-enter',
   defaultProjectsDir: '', memoryBackend: 'builtin', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'impromptu',
-  shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
+  shortcuts: { launchpad: 'Ctrl+0', chats: 'Ctrl+Shift+C', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', swarms: 'Ctrl+5', automations: 'Ctrl+6', keys: 'Ctrl+7', settings: 'Ctrl+,', palette: 'Ctrl+K', sidebar: 'Ctrl+B', terminal: 'Ctrl+`', navBack: 'Alt+Left', navForward: 'Alt+Right' },
   modelThinkingDefaults: {}, modelContextCaps: {}, customPricingCatalog: {},
   orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 50, defaultSwarmBudgetTokens: null },
   browserSafety: { ...DEFAULT_BROWSER_SAFETY_SETTINGS, networkBlocklist: [], networkAllowlist: [] },

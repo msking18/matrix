@@ -56,20 +56,31 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
     row.append(stBtn);
 
     if (editingId === t.id && !readOnly) {
+      const wrap = mk('div', 'harness-task-edit-wrap');
       const editIn = mk('input', 'input harness-task-edit-input', null, { type: 'text', value: t.title, 'aria-label': 'Edit task title' });
+      const descIn = mk('input', 'input harness-task-desc-input', null, { type: 'text', value: t.description || '', placeholder: 'Optional notes/constraints...', 'aria-label': 'Edit task notes' });
       const commit = () => {
-        const nextTitle = editIn.value.trim();
+        const nextTitle = editIn.value.trim(), nextDesc = descIn.value.trim();
         editingId = null;
-        if (nextTitle && nextTitle !== t.title) void runIpc('agentTasks:update', { taskId: t.id, title: nextTitle });
-        else render();
+        if ((nextTitle && nextTitle !== t.title) || nextDesc !== (t.description || '')) {
+          void runIpc('agentTasks:update', { taskId: t.id, ...(nextTitle ? { title: nextTitle } : {}), description: nextDesc });
+        } else render();
       };
-      editIn.addEventListener('keydown', (ev) => {
+      const onKey = (ev) => {
         if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
         else if (ev.key === 'Escape') { editingId = null; render(); }
-      });
-      row.append(editIn);
+      };
+      editIn.addEventListener('keydown', onKey);
+      descIn.addEventListener('keydown', onKey);
+      wrap.append(editIn, descIn);
+      row.append(wrap);
     } else {
-      row.append(mk('span', 'harness-task-title', t.title));
+      const textWrap = mk('div', 'harness-task-text-wrap');
+      textWrap.append(mk('span', 'harness-task-title', t.title));
+      if (t.description && String(t.description).trim()) {
+        textWrap.append(mk('span', 'harness-task-desc muted', String(t.description).trim(), { title: String(t.description).trim() }));
+      }
+      row.append(textWrap);
     }
 
     row.append(mk('span', `harness-task-pill is-${st} mono`, st));
@@ -130,6 +141,19 @@ export function createHarnessTaskBar({ mode, nodeId, conversationId, ctx, readOn
     }
 
     if (!readOnly) {
+      const doneTasks = tasks.filter((t) => t.status === 'completed' || t.status === 'skipped');
+      if (doneTasks.length > 0) {
+        const clrBtn = mk('button', 'btn btn-xs btn-ghost harness-task-clear-done', 'Clear done', {
+          type: 'button', title: `Delete ${doneTasks.length} completed/skipped task(s)`, 'data-action': 'clear-done',
+        });
+        clrBtn.addEventListener('click', () => {
+          void (async () => {
+            for (const dt of doneTasks) await runIpc('agentTasks:delete', { taskId: dt.id }, false);
+            onTasksChanged?.(tasks.slice());
+          })();
+        });
+        headR.append(clrBtn);
+      }
       const addTrig = mk('button', 'btn btn-xs btn-ghost harness-task-add-trigger', '+ Add Task', {
         type: 'button', 'data-action': 'show-add',
       });

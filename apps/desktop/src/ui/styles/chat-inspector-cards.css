@@ -66,35 +66,64 @@
 }
 .inspector-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 4px;
+  flex-wrap: nowrap;
+  gap: 1px;
   border-bottom: 1px solid var(--mx-line);
   padding-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.inspector-tabs::-webkit-scrollbar { display: none; }
 .inspector-tab {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: var(--mx-s1) 6px;
+  gap: 3px;
+  padding: 4px 5px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--mx-ink-2);
-  font-size: var(--mx-fs-small);
+  font-size: 11px;
   white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 .inspector-tab .mx-tag {
-  padding: 0 5px;
-  font-size: var(--mx-fs-caption);
-  line-height: 1.4;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.35;
 }
 .inspector-tab.is-active {
   color: var(--mx-ink-1);
   border-bottom-color: var(--mx-ink-1);
   font-weight: 600;
 }
-.inspector-scope-btn, .inspector-task-filter-btn {
+.inspector-scope-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  background: var(--mx-canvas);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+}
+.inspector-scope-btn {
+  border: 0;
+  background: transparent;
+  color: var(--mx-ink-2);
+  border-radius: calc(var(--mx-r-control) - 2px);
+  padding: 4px var(--mx-s2);
+  font-size: var(--mx-fs-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+.inspector-scope-btn:hover { color: var(--mx-ink-1); }
+.inspector-scope-btn.is-active {
+  background: var(--mx-raised);
+  color: var(--mx-ink-1);
+  font-weight: 600;
+}
+.inspector-task-filter-btn {
   border: 1px solid var(--mx-line);
   background: var(--mx-canvas);
   color: var(--mx-ink-2);
@@ -103,7 +132,7 @@
   font-size: var(--mx-fs-caption);
   cursor: pointer;
 }
-.inspector-scope-btn.is-active, .inspector-task-filter-btn.is-active {
+.inspector-task-filter-btn.is-active {
   background: var(--mx-sel);
   color: var(--mx-ink-1);
   border-color: var(--mx-line-control);

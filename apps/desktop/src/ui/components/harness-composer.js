@@ -272,5 +272,18 @@ export function buildHarnessComposer({ mode, draftKey, ctx, isStreamingRef, onSu
   const savedDraft = loadHarnessDraft(draftKey);
   if (savedDraft) { textarea.value = savedDraft.prompt; thinkSel.value = savedDraft.thinkingLevel || 'auto'; attachments = savedDraft.attachments || []; drawChips(); autoGrow(); }
   syncStreaming();
-  return { el: form, syncStreaming, resetInputs, setDraft, syncThinking, setOrchestrate, syncContextStats: (info) => ctxPill.update({ ...info, draftChars: textarea.value.length, thinkingLevel: thinkSel.value }), focus: () => textarea.focus(), dispose: () => { if (growRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(growRaf); if (draftTimer) persistDraftNow(); if (typeof window !== 'undefined') window.removeEventListener?.('matrix:orchestration-changed', onOrchestrationChanged); llmSwitcher?.dispose?.(); ctxPill.dispose(); disposed = true; palette.hide(); } };
+  const insertMention = (filePath, isFolder = false) => {
+    const clean = String(filePath || '').trim();
+    if (!clean) return;
+    const tok = `@${clean}${isFolder && !clean.endsWith('/') ? '/' : ''} `;
+    const val = textarea.value;
+    const start = Number.isInteger(textarea.selectionStart) ? textarea.selectionStart : val.length;
+    const end = Number.isInteger(textarea.selectionEnd) ? textarea.selectionEnd : val.length;
+    const lead = start > 0 && !/\s/.test(val[start - 1]) ? ' ' : '';
+    textarea.value = `${val.slice(0, start)}${lead}${tok}${val.slice(end)}`;
+    if (isFolder) foldersSet.add(clean); else filesSet.add(clean);
+    const caret = start + lead.length + tok.length;
+    textarea.focus(); textarea.setSelectionRange?.(caret, caret); autoGrow(); syncStreaming(); persistDraft();
+  };
+  return { el: form, syncStreaming, resetInputs, setDraft, insertMention, syncThinking, setOrchestrate, syncContextStats: (info) => ctxPill.update({ ...info, draftChars: textarea.value.length, thinkingLevel: thinkSel.value }), focus: () => textarea.focus(), dispose: () => { if (growRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(growRaf); if (draftTimer) persistDraftNow(); if (typeof window !== 'undefined') window.removeEventListener?.('matrix:orchestration-changed', onOrchestrationChanged); llmSwitcher?.dispose?.(); ctxPill.dispose(); disposed = true; palette.hide(); } };
 }

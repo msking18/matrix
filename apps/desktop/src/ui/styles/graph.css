@@ -148,8 +148,57 @@
 
 /* Group holster frames & muted swatch picker */
 .dag-group-frame {
-  border-color: var(--mx-grp-color, var(--mx-grp-1));
+  border: 1.5px dashed color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 85%, transparent);
+  background: color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 11%, var(--mx-panel));
+  border-radius: 14px;
+  pointer-events: none;
+  box-sizing: border-box;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 22%, transparent),
+    0 8px 24px color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 12%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--mx-ink-1) 8%, transparent);
+}
+:root[data-theme="contrast"] .dag-group-frame {
+  border: 2px dashed var(--mx-grp-color, var(--mx-grp-3));
+  background: color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 14%, var(--mx-panel));
+}
+.dag-holster-head {
+  position: absolute;
+  left: 12px;
+  top: -14px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--mx-fs-caption);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 68%, var(--mx-ink-1));
+  background: color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 15%, var(--mx-raised));
+  border: 1px solid color-mix(in srgb, var(--mx-grp-color, var(--mx-grp-3)) 72%, var(--mx-line));
+  pointer-events: auto;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dag-holster-edit {
   background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: var(--mx-fs-caption);
+  line-height: 1;
+  opacity: 0.8;
+}
+.dag-holster-edit:hover { opacity: 1; }
+.dag-holster-input {
+  width: 110px;
+  background: var(--mx-canvas);
+  color: var(--mx-ink-1);
+  border: 1px solid var(--mx-grp-color, var(--mx-grp-3));
+  border-radius: var(--mx-r-data);
+  font-size: var(--mx-fs-caption);
+  padding: 1px 5px;
+  font-family: var(--mx-font-mono);
 }
 .mx-grp-picker { position: relative; display: inline-flex; align-items: center; }
 .mx-grp-trig {

@@ -86,33 +86,118 @@ export function createTurnFileTracker() {
   };
 }
 
-/** Opens a combined Review Diff modal displaying diffs for all files modified in a turn. */
+/** Counts added and removed lines in a unified diff (ignoring `+++`/`---` headers). */
+export function computeDiffStats(diffText) {
+  let added = 0;
+  let removed = 0;
+  if (!diffText) return { added, removed };
+  for (const ln of String(diffText).replace(/\r\n/g, '\n').split('\n')) {
+    if (ln.startsWith('+') && !ln.startsWith('+++')) added += 1;
+    else if (ln.startsWith('-') && !ln.startsWith('---')) removed += 1;
+  }
+  return { added, removed };
+}
+
+function splitFilePath(fp) {
+  const norm = normPath(fp);
+  const slash = norm.lastIndexOf('/');
+  return slash >= 0 ? { dir: norm.slice(0, slash), base: norm.slice(slash + 1) } : { dir: '', base: norm };
+}
+
+function buildDiffStatsEl(diffText, compact = false) {
+  if (!diffText) return h('span', { className: 'review-diff-stats muted' }, 'edited');
+  const { added, removed } = computeDiffStats(diffText);
+  if (added === 0 && removed === 0) return h('span', { className: 'review-diff-stats muted' }, compact ? '0' : '+0 / -0');
+  const parts = [];
+  if (added > 0 || !compact) parts.push(h('span', { className: 'review-stat-add' }, `+${added}`));
+  if (removed > 0 || !compact) parts.push(h('span', { className: 'review-stat-del' }, `-${removed}`));
+  return h('span', { className: 'review-diff-stats' }, ...parts);
+}
+
+/** Opens a minimalist master-detail Review Diff modal for inspecting modified files without clipping. */
 export function openTurnReviewDiffModal(editedFiles, onOpenFile) {
   if (!editedFiles?.length) return;
-  mountModal(`Review Changes (${editedFiles.length} file${editedFiles.length === 1 ? '' : 's'})`, false, (body, close) => {
+  const isSingle = editedFiles.length === 1;
+  mountModal(`Review Changes (${editedFiles.length} file${isSingle ? '' : 's'})`, false, (body, close) => {
     const dlg = body.closest('.mx-dialog, .modal-dialog');
     if (dlg) dlg.classList.add('fv-modal-wide');
-    const list = h('div', { className: 'review-diff-list' });
-    for (const f of editedFiles) {
+    let selectedIdx = 0;
+    let wrapped = false;
+
+    const layout = h('div', { className: `review-diff-layout${isSingle ? ' is-single' : ''}` });
+    const detail = h('section', { className: 'review-diff-detail' });
+    const fileButtons = [];
+
+    const renderDetail = () => {
+      const f = editedFiles[selectedIdx];
+      if (!f) return;
+      const diffBody = h('div', { className: `review-diff-body${wrapped ? ' is-wrapped' : ''}` },
+        f.diffText ? buildDiffPre(f.diffText) : h('div', { className: 'muted mono review-diff-empty' }, '(diff unavailable — open file to inspect)'),
+      );
+      const wrapBtn = h('button', {
+        className: `btn btn-xs btn-ghost${wrapped ? ' is-active' : ''}`,
+        type: 'button',
+        'aria-pressed': String(wrapped),
+        onClick: () => {
+          wrapped = !wrapped;
+          diffBody.classList.toggle('is-wrapped', wrapped);
+          wrapBtn.classList.toggle('is-active', wrapped);
+          wrapBtn.setAttribute('aria-pressed', String(wrapped));
+        },
+      }, 'Wrap');
       const openBtn = h('button', {
         className: 'btn btn-xs btn-ghost',
         type: 'button',
         onClick: () => { close(); onOpenFile?.(f.filePath, f.diffText, { ranges: f.ranges, initialTab: 'diff' }); },
       }, 'Open File');
       const hdr = h('div', { className: 'review-diff-hdr' },
-        h('span', { className: `md-file-pill ${fileExtColorClass(f.filePath)}` }, f.filePath),
-        openBtn,
+        h('div', { className: 'review-diff-hdr-left' },
+          h('span', { className: `md-file-pill ${fileExtColorClass(f.filePath)}`, title: f.filePath }, f.filePath),
+          buildDiffStatsEl(f.diffText, false),
+        ),
+        h('div', { className: 'review-diff-hdr-right' }, wrapBtn, openBtn),
       );
-      const sec = h('section', { className: 'review-diff-item' },
-        hdr,
-        f.diffText ? buildDiffPre(f.diffText) : h('div', { className: 'muted mono review-diff-empty' }, '(diff unavailable — open file to inspect)'),
-      );
-      list.append(sec);
+      detail.replaceChildren(hdr, diffBody);
+    };
+
+    if (!isSingle) {
+      const sidebar = h('aside', { className: 'review-diff-sidebar', role: 'listbox', 'aria-label': 'Modified files' });
+      editedFiles.forEach((f, idx) => {
+        const { dir, base } = splitFilePath(f.filePath);
+        const top = h('div', { className: 'review-diff-file-top' },
+          h('span', { className: `review-diff-file-name ${fileExtColorClass(f.filePath)}` }, base),
+          buildDiffStatsEl(f.diffText, true),
+        );
+        const children = dir ? [top, h('span', { className: 'review-diff-file-dir', title: f.filePath }, dir)] : [top];
+        const btn = h('button', {
+          className: `review-diff-file-btn${idx === selectedIdx ? ' is-active' : ''}`,
+          type: 'button',
+          role: 'option',
+          'aria-selected': String(idx === selectedIdx),
+          'data-file-idx': String(idx),
+          onClick: () => {
+            if (selectedIdx === idx) return;
+            selectedIdx = idx;
+            fileButtons.forEach((b, bi) => {
+              const active = bi === selectedIdx;
+              b.classList.toggle('is-active', active);
+              b.setAttribute('aria-selected', String(active));
+            });
+            renderDetail();
+          },
+        }, ...children);
+        fileButtons.push(btn);
+        sidebar.append(btn);
+      });
+      layout.append(sidebar);
     }
+
+    renderDetail();
+    layout.append(detail);
     const actions = h('div', { className: 'modal-actions' },
       h('button', { className: 'btn btn-primary', type: 'button', onClick: close }, 'Close'),
     );
-    body.append(list, actions);
+    body.append(layout, actions);
   });
 }
 

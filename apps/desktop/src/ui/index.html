@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="/styles/workbench.css" />
     <link rel="stylesheet" href="/styles/views.css" />
     <link rel="stylesheet" href="/styles/harness.css" />
+    <link rel="stylesheet" href="/styles/review-diff.css" />
     <link rel="stylesheet" href="/styles/harness-panes.css" />
     <link rel="stylesheet" href="/styles/harness-nav.css" />
     <link rel="stylesheet" href="/styles/harness-tasks.css" />
@@ -41,6 +42,7 @@
     <link rel="stylesheet" href="/styles/chat.css" />
     <link rel="stylesheet" href="/styles/chat-inspector.css" />
     <link rel="stylesheet" href="/styles/chat-inspector-cards.css" />
+    <link rel="stylesheet" href="/styles/inspector-file-tree.css" />
     <link rel="stylesheet" href="/styles/settings.css" />
     <link rel="stylesheet" href="/styles/keys-tools.css" />
     <link rel="stylesheet" href="/styles/notifications.css" />
@@ -72,6 +74,10 @@
           <button type="button" class="mx-rail-btn" data-view="launchpad" data-active="true" title="Home (Ctrl+0)" aria-label="Home (Ctrl+0)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-home" /></svg>
           </button>
+          <button id="chats-rail-btn" type="button" class="mx-rail-btn" data-view="harness" title="Chats (Ctrl+Shift+C)" aria-label="Chats (Ctrl+Shift+C)">
+            <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-chat" /></svg>
+            <span id="chats-rail-badge" class="mx-rail-badge" hidden></span>
+          </button>
           <button type="button" class="mx-rail-btn" data-view="dag" title="Graph (Ctrl+1)" aria-label="Graph (Ctrl+1)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-graph" /></svg>
           </button>
@@ -87,6 +93,7 @@
           <button type="button" class="mx-rail-btn" data-view="finops" title="Usage (Ctrl+3)" aria-label="Usage (Ctrl+3)">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-usage" /></svg>
           </button>
+          <span class="mx-rail-sep" aria-hidden="true"></span>
           <button id="sidebar-collapse-btn" type="button" class="mx-rail-btn" title="Toggle conversations panel (Ctrl+B)" aria-label="Toggle conversations panel" aria-expanded="true">
             <svg class="mx-icon" data-size="20" aria-hidden="true"><use href="/assets/icons.svg#mx-panel-toggle" /></svg>
           </button>
@@ -140,12 +147,21 @@
         <div class="mx-stage-col">
           <header class="mx-main-header">
             <div class="mx-mh-left">
+              <div class="mx-nav-history" role="group" aria-label="Navigation history">
+                <button id="nav-back-btn" type="button" class="mx-nav-btn" title="Back (Alt+Left)" aria-label="Navigate back" disabled>
+                  <svg class="mx-icon" data-size="16" aria-hidden="true"><use href="/assets/icons.svg#mx-chevron-left" /></svg>
+                </button>
+                <button id="nav-forward-btn" type="button" class="mx-nav-btn" title="Forward (Alt+Right)" aria-label="Navigate forward" disabled>
+                  <svg class="mx-icon" data-size="16" aria-hidden="true"><use href="/assets/icons.svg#mx-chevron-right" /></svg>
+                </button>
+              </div>
               <div class="mx-crumb">
                 <span id="crumb-workspace" class="mx-crumb-ws">Matrix</span>
                 <span class="mx-crumb-sep" aria-hidden="true">/</span>
                 <span id="crumb-node" class="mx-crumb-node">Home</span>
               </div>
               <span id="crumb-phase" class="mx-vcs-tag mx-mono">IDLE</span>
+              <div id="return-chat-wrap" class="mx-return-chat-wrap" hidden></div>
             </div>
             <div class="mx-mh-right">
               <button id="notification-bell-btn" type="button" class="mx-notif-btn" title="Notifications" aria-label="Notifications">

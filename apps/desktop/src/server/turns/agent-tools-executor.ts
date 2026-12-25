@@ -136,15 +136,21 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
   if (call.name === 'search_chat_history') return scrub({ output: runSearchChatHistory({ turnStore: ctx.turnStore, query: String(args.query ?? ''), limit: typeof args.limit === 'number' ? args.limit : undefined, role: args.role === 'user' || args.role === 'assistant' || args.role === 'system' ? args.role : undefined }) });
   if (call.name === 'read_turn') return scrub({ output: runReadTurn({ turnStore: ctx.turnStore, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, turnId: typeof args.turnId === 'string' ? args.turnId : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined, maxChars: typeof args.maxChars === 'number' ? args.maxChars : undefined }) });
   if (call.name === 'load_skill') {
-    const q = String(args.name ?? args.slug ?? '').trim().toLowerCase(), list = scanner.scanSkills();
+    const q = String(args.name ?? args.slug ?? '').trim().toLowerCase();
+    const list = scanner.scanSkills().filter((s) => ctx.mode !== 'impromptu' || s.source !== 'workspace');
     const match = list.find((s) => s.name.toLowerCase() === q) ?? list.find((s) => s.name.toLowerCase().includes(q));
     if (!match) throw new Error(`Skill "${args.name ?? ''}" not found.`);
-    if (ctx.mode === 'project' && match.enabled === false) throw new Error(`Skill "${match.name}" is disabled in Workspace Settings.`);
+    const disabledSkills = new Set(liveWs?.disabledSkills ?? []);
+    if (ctx.mode === 'project' && (match.enabled === false || disabledSkills.has(`${match.source}:${match.name}`))) throw new Error(`Skill "${match.name}" is disabled in Workspace Settings.`);
     const loaded = skillsMgr.readSkill({ skillPath: match.skillPath });
-    return scrub({ output: capSkillBody(`# Skill: ${loaded.name} (${loaded.source})\n${loaded.description}\n\n${loaded.body}`) });
+    return scrub({ output: capSkillBody(`# Skill: ${loaded.name} (${loaded.source})\n${loaded.description}\n\n${loaded.body}`, undefined, match.skillPath) });
   }
   if (call.name === 'list_capabilities') {
-    const skills = scanner.scanSkills().filter((s) => ctx.mode !== 'project' || s.enabled !== false).map((s) => ({ name: s.name, description: s.description, source: s.source }));
+    const disabledSkills = new Set(liveWs?.disabledSkills ?? []);
+    const skills = scanner.scanSkills()
+      .filter((s) => ctx.mode !== 'impromptu' || s.source !== 'workspace')
+      .filter((s) => ctx.mode !== 'project' || (s.enabled !== false && !disabledSkills.has(`${s.source}:${s.name}`)))
+      .map((s) => ({ name: s.name, description: s.description, source: s.source }));
     const mcpServers = formatCapabilitiesMcpServers(ctx.mcpRegistry, ctx.mode, liveWs);
     return scrub({ output: buildCompactCapabilitiesJson({ mode: ctx.mode, tools: getModeToolDefinitions(ctx.mode).map((t) => t.name), skills, mcpServers, query: typeof args.query === 'string' ? args.query : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }) });
   }

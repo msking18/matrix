@@ -109,7 +109,9 @@ export class SkillsManagerService {
 
     const roots: Array<{ root: string; source: ScannedSkillItem['source']; editable: boolean }> = [
       ...(this.workspaceDir ? [{ root: join(this.workspaceDir, '.matrix', 'skills'), source: 'workspace' as const, editable: true }] : []),
+      ...(this.workspaceDir ? [{ root: join(this.workspaceDir, '.matrix', 'plugins'), source: 'plugin' as const, editable: false }] : []),
       { root: this.skillsGlobalDir, source: 'global', editable: true },
+      { root: join(this.homeDir, '.matrix', 'plugins'), source: 'plugin', editable: false },
       { root: join(this.homeDir, '.gemini', 'config', 'skills'), source: 'global', editable: false },
       { root: join(this.homeDir, '.gemini', 'config', 'plugins'), source: 'plugin', editable: false },
       { root: join(this.homeDir, '.matrix', 'builtin-skills'), source: 'builtin', editable: false },

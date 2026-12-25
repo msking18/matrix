@@ -54,6 +54,14 @@ export async function mountDagCanvasView(container, ctx) {
   floatBar.append(mkBtn('btn btn-sm btn-ghost', '−', () => zoomAt(view.scale / 1.18, (viewport.clientWidth || 760) / 2, (viewport.clientHeight || 520) / 2), 'Zoom out'), zPill, mkBtn('btn btn-sm btn-ghost', '+', () => zoomAt(view.scale * 1.18, (viewport.clientWidth || 760) / 2, (viewport.clientHeight || 520) / 2), 'Zoom in'), mkBtn('btn btn-sm', 'Fit', () => { uiState.autoFit = true; fitToView(); }, 'Fit to view'));
   const onArchiveNode = (node) => promptArchiveNode(ctx, node, refresh);
   const onDeleteNode = (node) => promptDeleteNode(ctx, node, refresh);
+  const onToggleComplete = async (node) => {
+    const next = node.data?.status === 'COMPLETED' ? 'IDLE' : 'COMPLETED';
+    try {
+      await ctx.invokeIpc('conversation:updateNode', { nodeId: node.id, status: next });
+      ctx?.showToast?.(next === 'COMPLETED' ? 'Conversation marked completed' : 'Conversation reopened');
+      await refresh();
+    } catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
+  };
   const onOpenHarness = (node) => { ctx?.setSelectedNodeInfo?.({ id: node.id, label: node.data?.label || node.id, phase: node.data?.phase, provider: node.data?.provider, modelId: node.data?.modelId }); void ctx?.openNodeHarness?.(node.id); };
   const onUnlinkEdge = async (edge) => { await ctx.invokeIpc('conversation:unlinkNodes', { sourceNodeId: edge.source, targetNodeId: edge.target }); uiState.selectedEdge = null; ctx?.showToast?.('Unlinked conversation edge'); await refresh(); };
   const onSelectEdge = (edge) => { uiState.selectedEdge = { source: edge.source, target: edge.target, edgeKind: edge.edgeKind }; draw(); };
@@ -77,13 +85,22 @@ export async function mountDagCanvasView(container, ctx) {
   };
   const onSortLayout = async (mode) => { const positions = computeNodeLayout(mode, lastGraph); await ctx.invokeIpc('conversation:saveLayout', { positions, reset: mode === 'reset' }); if (mode === 'reset') { uiState.autoFit = true; await refresh(); return; } for (const n of lastGraph.nodes || []) if (positions[n.id]) n.position = { ...positions[n.id] }; uiState.autoFit = true; draw(); };
 
+  const measureSizes = () => {
+    const sizes = new Map();
+    for (const el of nodeLayer.querySelectorAll('.dag-node')) {
+      const id = el.dataset?.nodeId;
+      if (id && el.offsetWidth > 0 && el.offsetHeight > 0) sizes.set(id, { w: el.offsetWidth, h: el.offsetHeight });
+    }
+    return sizes;
+  };
   const redrawLive = () => {
     for (const el of nodeLayer.querySelectorAll('.dag-node')) { const p = posMap.get(el.dataset.nodeId); if (p) { el.style.left = `${p.x}px`; el.style.top = `${p.y}px`; } }
+    const sizeMap = measureSizes();
     renderGroupFrames(groupLayer, lastGraph.groups || [], visible.nodes, posMap, async (patch) => {
       try { await ctx.invokeIpc('conversation:upsertGroup', patch); await refresh(); }
       catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-    }, uiState.groupDrag);
-    renderEdges(svg, edgeOverlay, visible.edges, posMap, uiState, onSelectEdge, onUnlinkEdge);
+    }, uiState.groupDrag, sizeMap);
+    renderEdges(svg, edgeOverlay, visible.edges, posMap, uiState, onSelectEdge, onUnlinkEdge, sizeMap);
     paintMinimapDots();
   };
   const draw = () => {
@@ -95,13 +112,14 @@ export async function mountDagCanvasView(container, ctx) {
     Object.assign(world.style, { width: `${view.w}px`, height: `${view.h}px` });
     svg.setAttribute('width', String(view.w)); svg.setAttribute('height', String(view.h));
     posMap = new Map(visible.nodes.map((n) => [n.id, { x: (n.position?.x ?? 0) - minX + PAD, y: (n.position?.y ?? 0) - minY + PAD }]));
+    renderNodeCards(nodeLayer, visible.nodes, posMap, uiState, { onQuickAdd, onOpenHarness, onToggleComplete, onArchiveNode, onDeleteNode });
+    for (const el of nodeLayer.children) el.style.pointerEvents = 'auto';
+    const sizeMap = measureSizes();
     renderGroupFrames(groupLayer, lastGraph.groups || [], visible.nodes, posMap, async (patch) => {
       try { await ctx.invokeIpc('conversation:upsertGroup', patch); await refresh(); }
       catch (err) { ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error'); }
-    }, uiState.groupDrag);
-    renderEdges(svg, edgeOverlay, visible.edges, posMap, uiState, onSelectEdge, onUnlinkEdge);
-    renderNodeCards(nodeLayer, visible.nodes, posMap, uiState, { onQuickAdd, onOpenHarness, onArchiveNode, onDeleteNode });
-    for (const el of nodeLayer.children) el.style.pointerEvents = 'auto';
+    }, uiState.groupDrag, sizeMap);
+    renderEdges(svg, edgeOverlay, visible.edges, posMap, uiState, onSelectEdge, onUnlinkEdge, sizeMap);
     paintMinimapDots(); emptyEl.style.display = visible.nodes.length ? 'none' : 'flex';
     const sel = visible.nodes.find((n) => n.id === uiState.selectedId) || null;
     ctx?.setSelectedNodeInfo?.(sel ? { id: sel.id, label: sel.data?.label || sel.id, phase: sel.data?.phase, provider: sel.data?.provider, modelId: sel.data?.modelId } : null);
@@ -113,7 +131,7 @@ export async function mountDagCanvasView(container, ctx) {
   const refresh = async () => {
     try {
       lastGraph = await ctx.invokeIpc('dag:getWorkspaceGraph', { filter: { zoomMode: uiState.zoomMode, searchQuery: uiState.search.trim() || undefined } });
-      if (ctx?.state) ctx.state.groups = lastGraph.groups || [];
+      if (ctx?.state) { ctx.state.groups = lastGraph.groups || []; ctx.state.customPhases = Array.isArray(lastGraph.customPhases) ? lastGraph.customPhases : []; }
       tb.groupSel.replaceChildren(); addOpts(tb.groupSel, [['all', 'Group: all'], ...(lastGraph.groups || []).map((g) => [g.id, `Group: ${g.name}`])]);
       uiState.group = (lastGraph.groups || []).some((g) => g.id === uiState.group) ? uiState.group : 'all'; tb.groupSel.value = uiState.group;
       const hasTemp = (lastGraph.nodes || []).some((n) => n.data?.isTemporary); tb.purgeBtn.style.display = hasTemp ? '' : 'none'; tb.purgeBtn.disabled = !hasTemp;
@@ -137,5 +155,5 @@ export async function mountDagCanvasView(container, ctx) {
   attachCanvasInteractions({ viewport, world, svg, nodeLayer, ctx, uiState, view, getState: () => ({ nodes: visible.nodes, edges: visible.edges, groups: lastGraph.groups || [], posMap }), callbacks: { applyTransform, redrawLive, onDraw: draw, onRefresh: refresh, onOpenHarness, onUnlinkEdge } });
   viewport.addEventListener('wheel', (ev) => { ev.preventDefault(); const r = viewport.getBoundingClientRect(); zoomAt(view.scale * (ev.deltaY < 0 ? 1.1 : 0.9), ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
   await refresh();
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (uiState.autoFit) fitToView(); });
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (visible.nodes.length && lastGraph.groups?.length) redrawLive(); if (uiState.autoFit) fitToView(); });
 }

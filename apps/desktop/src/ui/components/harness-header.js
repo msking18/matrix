@@ -3,8 +3,10 @@ import { h } from './dom.js';
 import { icon } from './icon.js';
 import { mxButton, mxOverflowMenu, mxProviderChip, mxSandboxBadge, mxStatus } from './mx-primitives.js';
 import { openPromoteProjectModal } from './promote-project-modal.js';
+import { mountModal } from './workspace-modals.js';
 
 const PHASES = ['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW'];
+const normTag = (raw) => String(raw || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 24);
 
 const fmtStats = (costUsd, tokens, extra) => {
   if (extra?.inputTokens || extra?.outputTokens) {
@@ -22,7 +24,8 @@ export function buildHarnessHeader(opts) {
   const d = node?.data || {};
   let savedTitle = String(title || (isProj ? d.label || d.title || node?.id : conv?.title) || 'Untitled');
   let savingTitle = null;
-  let curPhase = d.phase || node?.phase || 'DESIGN';
+  let curPhase = normTag(d.phase || node?.phase || 'DESIGN') || 'DESIGN';
+  let curStatus = String(d.status || node?.status || 'IDLE').toUpperCase();
   let isTemp = Boolean(d.isTemporary ?? node?.isTemporary);
   let isArchived = Boolean(d.archivedAt || conv?.archivedAt);
 
@@ -77,7 +80,53 @@ export function buildHarnessHeader(opts) {
   if (folderChip && conv?.workingDir) syncWorkingDir(conv.workingDir);
 
   const statsEl = h('span', { className: 'harness-stats', title: 'Turn cost and tokens' }, fmtStats(costUsd, totalTokens, opts));
-  const left = h('div', { className: 'harness-header-left' }, backBtn, titleIn, modelChip, orchBadge, folderChip, mxSandboxBadge(ctx?.state?.settings?.sandboxMode === 'TIER2_CONTAINER' ? 'container' : 'kernel'));
+  let phaseSel = null;
+  if (isProj && !isSub) {
+    const rebuildPhaseOpts = () => {
+      const custom = Array.isArray(ctx?.state?.customPhases) ? ctx.state.customPhases : [];
+      const allTags = [...new Set([...PHASES, ...custom, curPhase].filter(Boolean))];
+      phaseSel.replaceChildren(
+        ...allTags.map((t) => h('option', { value: t }, t)),
+        h('option', { value: '__add__' }, '+ Custom tag…'),
+      );
+      phaseSel.value = curPhase;
+    };
+    phaseSel = h('select', { className: 'mx-select harness-phase-select', 'aria-label': 'Conversation tag', title: 'Conversation tag' });
+    rebuildPhaseOpts();
+    phaseSel.addEventListener('change', () => {
+      if (phaseSel.value === '__add__') {
+        phaseSel.value = curPhase;
+        mountModal('New Custom Tag', false, (mBody, close) => {
+          const inp = h('input', { className: 'mx-input', type: 'text', placeholder: 'e.g. SPIKE, BUGFIX, DOCS', maxLength: 24 });
+          const form = h('form', { className: 'view-stack' },
+            h('label', { className: 'mx-field-label' }, 'Tag name (max 24 chars)'), inp,
+            h('div', { className: 'mx-dialog-foot' },
+              h('button', { className: 'mx-btn mx-btn--ghost', type: 'button', onClick: close }, 'Cancel'),
+              h('button', { className: 'mx-btn mx-btn--primary', type: 'submit' }, 'Add tag'),
+            ),
+          );
+          form.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const tag = normTag(inp.value);
+            if (!tag) return;
+            if (ctx?.state) {
+              const cur = Array.isArray(ctx.state.customPhases) ? ctx.state.customPhases : [];
+              if (!PHASES.includes(tag) && !cur.includes(tag)) ctx.state.customPhases = [...cur, tag];
+            }
+            curPhase = tag;
+            rebuildPhaseOpts();
+            close();
+            void applyPatch({ phase: tag });
+          });
+          mBody.append(form);
+        });
+        return;
+      }
+      curPhase = normTag(phaseSel.value) || 'DESIGN';
+      void applyPatch({ phase: curPhase });
+    });
+  }
+  const left = h('div', { className: 'harness-header-left' }, backBtn, titleIn, modelChip, orchBadge, phaseSel, folderChip, mxSandboxBadge(ctx?.state?.settings?.sandboxMode === 'TIER2_CONTAINER' ? 'container' : 'kernel'));
   const right = h('div', { className: 'harness-header-right' }, statsEl);
 
   let drawerBtn = null, browserOpen = false;
@@ -130,7 +179,7 @@ export function buildHarnessHeader(opts) {
     items: [
       { label: browserOpen ? 'Hide browser preview' : 'Browser preview', icon: 'browser', onSelect: () => onToggleBrowser?.() },
       isProj ? { label: 'Automations', icon: 'automation', onSelect: () => ctx?.openAutomationsModal?.(node?.id) } : null,
-      isProj ? { label: `Phase: ${curPhase} (cycle)`, icon: 'layout', onSelect: () => { curPhase = PHASES[(PHASES.indexOf(curPhase) + 1) % PHASES.length]; void applyPatch({ phase: curPhase }); } } : null,
+      isProj ? { label: curStatus === 'COMPLETED' ? 'Reopen conversation' : 'Mark completed', icon: 'done', onSelect: () => { curStatus = curStatus === 'COMPLETED' ? 'IDLE' : 'COMPLETED'; void applyPatch({ status: curStatus }); } } : null,
       isProj ? { label: isTemp ? 'Mark permanent' : 'Mark temporary', icon: 'pin', onSelect: () => { isTemp = !isTemp; void applyPatch({ isTemporary: isTemp }); } } : null,
       { label: isArchived ? 'Restore' : 'Archive', icon: 'archive-action', onSelect: () => { void onToggleArchive?.(); } },
       { label: 'Delete', icon: 'delete', danger: true, onSelect: () => { void onDelete?.(); } },

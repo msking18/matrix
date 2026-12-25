@@ -108,6 +108,19 @@ export class ImpromptuTasksStore {
     const now = new Date().toISOString();
     return this.runInTx(() => {
       this.#db.prepare('DELETE FROM impromptu_tasks WHERE conversation_id = ?').run(conversationId);
+      const taken = new Set((this.#db.prepare('SELECT id FROM impromptu_tasks').all() as Array<{ id: string }>).map((r) => String(r.id)));
+      const scopePrefix = conversationId.replace(/^(?:imp-|conv-|chat-)/i, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 8) || 'chat';
+      const resolveId = (rawId: string | undefined): string => {
+        const raw = rawId?.trim() || '';
+        if (!raw) { const u = randomUUID(); taken.add(u); return u; }
+        let cand = raw;
+        if (taken.has(cand)) {
+          cand = `${scopePrefix}:${raw}`;
+          for (let n = 2; taken.has(cand); n += 1) cand = `${scopePrefix}:${raw}-${n}`;
+        }
+        taken.add(cand);
+        return cand;
+      };
       const stmt = this.#db.prepare(
         'INSERT INTO impromptu_tasks (id, conversation_id, title, description, status, sort_order, result_summary, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       );
@@ -115,7 +128,7 @@ export class ImpromptuTasksStore {
         const status: ImpromptuTaskStatus = item.status ?? 'pending';
         const completedAt = TERMINAL_STATUSES.has(status) ? now : null;
         stmt.run(
-          item.id?.trim() || randomUUID(), conversationId, item.title.trim(), item.description ?? '',
+          resolveId(item.id), conversationId, item.title.trim(), item.description ?? '',
           status, item.sortOrder ?? idx, item.resultSummary ?? null, now, now, completedAt,
         );
       });

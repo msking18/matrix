@@ -20,11 +20,11 @@
 <!-- Batch 1: States (12) -->
 <symbol id="mx-queued" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.8 1.8"/></symbol>
 <symbol id="mx-running" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke-dasharray="2.2 3"/><circle cx="10" cy="10" r="2.2" fill="currentColor" stroke="none"/></symbol>
-<symbol id="mx-needs-you" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.2v4.5"/><circle cx="10" cy="13.8" r="1.3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-needs-you" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.2"/><circle cx="10" cy="13.9" r="1.4" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-gated" viewBox="0 0 20 20"><rect x="5" y="9" width="10" height="7.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/><circle cx="10" cy="12.7" r="1.5" fill="currentColor" stroke="none"/></symbol>
-<symbol id="mx-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m6.7 10.4 2.2 2.2 4.4-4.9"/></symbol>
+<symbol id="mx-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M6.8 10.3 9 12.5 13.5 7.5"/></symbol>
 <symbol id="mx-dead-end" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m5.5 14.5 9-9"/></symbol>
-<symbol id="mx-failed" viewBox="0 0 20 20"><path d="M10 3.5 17 16H3z"/><path d="M10 8.5v3.2"/><circle cx="10" cy="13.9" r="1.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-failed" viewBox="0 0 20 20"><path d="M10 3.5 17 16H3z"/><path d="M10 8v3"/><circle cx="10" cy="13.9" r="1.4" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-archived" viewBox="0 0 20 20"><rect x="3.5" y="4.5" width="13" height="3.5" rx="1.5"/><path d="M4.5 8v7.5A1.5 1.5 0 0 0 6 17h8a1.5 1.5 0 0 0 1.5-1.5V8M8 11.5h4"/></symbol>
 <symbol id="mx-skipped" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m7.2 7.2 3.3 2.8-3.3 2.8M13 7.2v5.6"/></symbol>
 <symbol id="mx-blocked" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M6.5 10h7"/></symbol>
@@ -67,24 +67,24 @@
 <symbol id="mx-group" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="2.5 2"/><rect x="6.5" y="6.5" width="3" height="3" rx="1"/><rect x="10.5" y="10.5" width="3" height="3" rx="1"/></symbol>
 <symbol id="mx-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v6.5A1.5 1.5 0 0 0 5 13h2"/></symbol>
 <symbol id="mx-edit" viewBox="0 0 20 20"><path d="M12.8 4.2 15.8 7.2 7.2 15.8H4.2v-3zM11 6l3 3"/></symbol>
-<symbol id="mx-delete" viewBox="0 0 20 20"><path d="M4 5.5h12M7.5 5.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.5M5.5 5.5l.8 10A1.5 1.5 0 0 0 7.8 17h4.4a1.5 1.5 0 0 0 1.5-1.5l.8-10M8.5 8.5v5.5M11.5 8.5v5.5"/></symbol>
-<symbol id="mx-archive-action" viewBox="0 0 20 20"><rect x="3.5" y="4" width="13" height="3.5" rx="1.5"/><path d="M4.5 7.5v7.5A1.5 1.5 0 0 0 6 16.5h8a1.5 1.5 0 0 0 1.5-1.5V7.5M10 9.5v4.5M8 12l2 2 2-2"/></symbol>
+<symbol id="mx-delete" viewBox="0 0 20 20"><path d="M3.5 5.5h13M7.5 5.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.5M5 5.5l.8 10a1.5 1.5 0 0 0 1.5 1.5h5.4a1.5 1.5 0 0 0 1.5-1.5l.8-10M8.2 9v5M11.8 9v5"/></symbol>
+<symbol id="mx-archive-action" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="3.5" rx="1"/><path d="M4 7v8a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 15V7M10 9.5v4.5M7.5 12l2.5 2.5 2.5-2.5"/></symbol>
 <symbol id="mx-pin" viewBox="0 0 20 20"><path d="M7 4h6l-1 4.5 2 2v1.5H6v-1.5l2-2zM10 12v5"/><circle cx="10" cy="4" r="1.4" fill="currentColor" stroke="none"/></symbol>
-<symbol id="mx-open-external" viewBox="0 0 20 20"><path d="M11 4h5v5M16 4l-6.5 6.5M14 11.5v3a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 4 14.5v-7A1.5 1.5 0 0 1 5.5 6h3"/></symbol>
+<symbol id="mx-open-external" viewBox="0 0 20 20"><path d="M11.5 3.5h5v5M16.5 3.5 9.5 10.5M14.5 11.5v3.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5h3.5"/></symbol>
 <symbol id="mx-refresh" viewBox="0 0 20 20"><path d="M15.8 10a5.8 5.8 0 1 1-1.7-4.1M16 3.8v3.6h-3.6"/></symbol>
 <symbol id="mx-export" viewBox="0 0 20 20"><path d="M4 12.5v2.5A1.5 1.5 0 0 0 5.5 16.5h9A1.5 1.5 0 0 0 16 15v-2.5M10 12.5V4M7 7l3-3 3 3"/></symbol>
 <symbol id="mx-import" viewBox="0 0 20 20"><path d="M4 12.5v2.5A1.5 1.5 0 0 0 5.5 16.5h9A1.5 1.5 0 0 0 16 15v-2.5M10 4v8.5M7 9.5l3 3 3-3"/></symbol>
 <symbol id="mx-play" viewBox="0 0 20 20"><path d="M6 4.5 16 10 6 15.5z"/></symbol>
 <symbol id="mx-pause" viewBox="0 0 20 20"><rect x="5.5" y="4.5" width="3" height="11" rx="1"/><rect x="11.5" y="4.5" width="3" height="11" rx="1"/></symbol>
 <symbol id="mx-unload" viewBox="0 0 20 20"><path d="M5 14.5h10M10 11.5V4M6.8 7.2 10 4l3.2 3.2"/><circle cx="10" cy="14.5" r="1.4" fill="currentColor" stroke="none"/></symbol>
-<symbol id="mx-drag-handle" viewBox="0 0 20 20"><circle cx="7.5" cy="5.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="5.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="7.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="7.5" cy="14.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="14.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-drag-handle" viewBox="0 0 20 20"><circle cx="7.5" cy="5.5" r="1.35" fill="currentColor" stroke="none"/><circle cx="12.5" cy="5.5" r="1.35" fill="currentColor" stroke="none"/><circle cx="7.5" cy="10" r="1.35" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10" r="1.35" fill="currentColor" stroke="none"/><circle cx="7.5" cy="14.5" r="1.35" fill="currentColor" stroke="none"/><circle cx="12.5" cy="14.5" r="1.35" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-zoom-in" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 4 4M9 6.8v4.4M6.8 9h4.4"/></symbol>
 <symbol id="mx-zoom-out" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 4 4M6.8 9h4.4"/></symbol>
 <symbol id="mx-fit" viewBox="0 0 20 20"><path d="M4 7.5V4h3.5M12.5 4H16v3.5M16 12.5V16h-3.5M7.5 16H4v-3.5"/><circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none"/></symbol>
 <!-- Batch 2: Objects (25) -->
 <symbol id="mx-file" viewBox="0 0 20 20"><path d="M5 3.5h6.5L15 7v9.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM11.5 3.5V7H15"/></symbol>
 <symbol id="mx-folder" viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h3.2l1.6 2H15.5A1.5 1.5 0 0 1 17 8.5v6A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z"/></symbol>
-<symbol id="mx-diff" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2"/><path d="M7.5 7.5h5M10 5v5M7.5 13.5h5"/></symbol>
+<symbol id="mx-diff" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7.5 7.5h5M10 5v5M7.5 14h5"/></symbol>
 <symbol id="mx-branch" viewBox="0 0 20 20"><circle cx="6" cy="4.5" r="1.8"/><circle cx="6" cy="15.5" r="1.8"/><circle cx="14" cy="6.5" r="1.8"/><path d="M6 6.3v7.4M14 8.3a3.5 3.5 0 0 1-3.5 3.5H6"/></symbol>
 <symbol id="mx-merge" viewBox="0 0 20 20"><circle cx="6" cy="4.5" r="1.8"/><circle cx="6" cy="15.5" r="1.8"/><circle cx="14" cy="13.5" r="1.8" fill="currentColor" stroke="none"/><path d="M6 6.3v7.4M6 6.5a4 4 0 0 0 4 4h2.5"/></symbol>
 <symbol id="mx-terminal" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8l2.8 2L6 12M10 12.5h4"/></symbol>
@@ -125,7 +125,7 @@
 <symbol id="mx-openai" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2.2" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-openrouter" viewBox="0 0 20 20"><circle cx="5.5" cy="10" r="2" fill="currentColor" stroke="none"/><circle cx="14.5" cy="5.5" r="2"/><circle cx="14.5" cy="14.5" r="2"/><path d="M7.5 9.2 12.5 6.3M7.5 10.8l5 2.9"/></symbol>
 <symbol id="mx-groq" viewBox="0 0 20 20"><path d="M14.5 6.8a5.8 5.8 0 1 0 1.3 4.2H11"/><circle cx="11" cy="11" r="1.4" fill="currentColor" stroke="none"/></symbol>
-<symbol id="mx-deepseek" viewBox="0 0 20 20"><path d="M5 4.5h4.5a5.5 5.5 0 0 1 0 11H5z"/><circle cx="9.5" cy="10" r="1.4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="mx-deepseek" viewBox="0 0 20 20"><path d="M4.5 4h5a6 6 0 0 1 0 12h-5z"/><circle cx="9.5" cy="10" r="1.6" fill="currentColor" stroke="none"/></symbol>
 <symbol id="mx-xai" viewBox="0 0 20 20"><path d="M5 4.5 15 15.5M15 4.5 5 15.5"/></symbol>
 <symbol id="mx-mistral" viewBox="0 0 20 20"><path d="M4.5 15.5V4.5L10 10.5l5.5-6v11"/></symbol>
 <symbol id="mx-together" viewBox="0 0 20 20"><path d="M4.5 5.5h11M10 5.5v10"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor" stroke="none"/></symbol>

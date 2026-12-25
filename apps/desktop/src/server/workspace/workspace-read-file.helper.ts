@@ -10,7 +10,12 @@ import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const MAX_BYTES = 512 * 1024;
 const MAX_LINES = 2500;
-const IGNORED_SEGMENTS = new Set(['.git', 'node_modules', '.matrix']);
+const IGNORED_SEGMENTS = new Set(['.git', 'node_modules']);
+const isBlockedMatrixRel = (segments: string[]): boolean => {
+  if (segments[0] !== '.matrix') return false;
+  const sub = (segments[1] || '').toLowerCase();
+  return sub === 'checkpoints' || sub === 'matrix.db' || sub.startsWith('matrix.db-');
+};
 
 /**
  * Safely reads a UTF-8 text file contained within `workspaceDir` (or attached `@ext/` external folders),
@@ -62,12 +67,13 @@ export function readContainedWorkspaceFile(
     if (realRel.startsWith('..') || isAbsolute(realRel)) {
       throw new Error('Access denied: symlink escapes workspace root');
     }
-    if (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked) {
-      throw new Error('Access denied for protected path');
-    }
     const segments = realRel.split(sep).filter(Boolean);
-    if (segments.some((seg) => IGNORED_SEGMENTS.has(seg))) {
+    if (segments.some((seg) => IGNORED_SEGMENTS.has(seg)) || isBlockedMatrixRel(segments)) {
       throw new Error('Access denied for ignored directory');
+    }
+    const isSafeMatrix = segments[0] === '.matrix' && !isBlockedMatrixRel(segments);
+    if (!isSafeMatrix && (isProtectedPathOrCommand(abs).blocked || isProtectedPathOrCommand(realTarget).blocked)) {
+      throw new Error('Access denied for protected path');
     }
     resultFilePath = realRel.split(sep).join('/');
   }

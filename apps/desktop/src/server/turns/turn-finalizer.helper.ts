@@ -213,7 +213,7 @@ export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeMode
     const upstreamProvider = (p.usageAcc as TurnUsageAccumulator & { upstreamProvider?: string | null }).upstreamProvider ?? null;
     p.target.ws.provRepo.backfillTurnSpanMetadata(p.turnId, { totalCostUsd: summary.costUsd, resolvedModelId: summary.resolvedModel, upstreamProvider });
   }
-  if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'IDLE' : 'COMPLETED', { activeProvider: p.nodeModel?.provider ?? p.target.provider, activeModelId: p.nodeModel?.modelId ?? p.target.modelId, ...(p.ckptId ? { checkpointTreeHash: p.ckptId } : {}) });
+  if (p.mode === 'project' && p.target.ws && p.target.node && !p.target.isTemporary) p.target.ws.dagRepo.updateNodeStatus(p.target.node.id, p.pausedGate ? 'PAUSED_GATE' : 'IDLE', { activeProvider: p.nodeModel?.provider ?? p.target.provider, activeModelId: p.nodeModel?.modelId ?? p.target.modelId, ...(p.ckptId ? { checkpointTreeHash: p.ckptId } : {}) });
   if (p.mode === 'project' && p.target.ws && !p.target.isTemporary && finalStatus === 'COMPLETED') {
     const wsSettings = p.target.ws.getSettings?.();
     if ((wsSettings?.memoryBackend ?? 'builtin') === 'builtin' && (wsSettings?.agMemoryAutoHydrate ?? true)) {

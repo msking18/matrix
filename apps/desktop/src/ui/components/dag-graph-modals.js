@@ -48,7 +48,9 @@ export function openCreateConversationModal(ctx, graph, onCreated, defaultTemp =
   mountModal(defaultTemp ? 'New Temporary Conversation' : 'New Conversation Node', (body, close) => {
     const form = mk('form', 'view-stack');
     const nameIn = mk('input', 'input', null, null, { type: 'text', required: true, placeholder: 'e.g. Auth Middleware Design' });
-    const phaseSel = selOpts(['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW'].map((p) => [p, p]), 'DESIGN');
+    const allPhases = [...new Set(['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW', ...(Array.isArray(graph?.customPhases) ? graph.customPhases : [])])];
+    const phaseSel = selOpts(allPhases.map((p) => [p, p]), 'DESIGN');
+    const customTagIn = mk('input', 'input', null, null, { type: 'text', placeholder: 'Or custom tag (e.g. SPIKE)', maxLength: 24 });
     const groupSel = selOpts([['', 'No Group'], ...(graph?.groups || []).map((g) => [g.id, g.name])], '');
     const parentSel = selOpts([['', 'None (Standalone)'], ...primaryNodes(graph).map((n) => [n.id, n.data?.label || n.id])], '');
     const modelPicker = buildUnifiedModelPicker(ctx);
@@ -56,17 +58,18 @@ export function openCreateConversationModal(ctx, graph, onCreated, defaultTemp =
     const tempCb = mk('input', null, null, null, { type: 'checkbox', checked: Boolean(defaultTemp) });
     tempRow.append(mk('span', null, 'Temporary Conversation (Do not save to .ag-memory-mcp)'), tempCb);
     const grid1 = mk('div', 'form-grid');
-    grid1.append(field('Lifecycle Phase', phaseSel), field('Conversation Group', groupSel));
+    grid1.append(field('Tag / Phase', phaseSel), field('Conversation Group', groupSel));
     const { actions, submitBtn } = mkSubmitRow('Create Conversation', 'Cancel', close);
-    form.append(field('Conversation Name', nameIn), grid1, field('Link From Upstream Conversation', parentSel), modelPicker.el, tempRow, actions);
+    form.append(field('Conversation Name', nameIn), grid1, field('Custom Tag (optional)', customTagIn), field('Link From Upstream Conversation', parentSel), modelPicker.el, tempRow, actions);
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const title = nameIn.value.trim();
       if (!title) return;
+      const chosenPhase = customTagIn.value.trim().toUpperCase().slice(0, 24) || phaseSel.value;
       const { provider, modelId, apiKeyId } = modelPicker.getSelection();
       void runAsync(ctx, submitBtn, async () => {
         const res = await ctx.invokeIpc('conversation:createNode', {
-          title, phase: phaseSel.value, groupId: groupSel.value || null,
+          title, phase: chosenPhase, groupId: groupSel.value || null,
           parentNodeId: parentSel.value || null, provider, modelId, apiKeyId: apiKeyId ?? null, isTemporary: tempCb.checked,
         });
         close(); ctx?.showToast?.(`Created ${tempCb.checked ? 'temporary ' : ''}conversation "${title}"`);

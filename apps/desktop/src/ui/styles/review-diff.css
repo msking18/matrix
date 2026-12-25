@@ -1,0 +1,163 @@
+/** @fileoverview Master-detail Review Changes diff modal styles using Matrix design tokens. */
+
+.review-diff-layout {
+  display: grid;
+  grid-template-columns: minmax(210px, 270px) minmax(0, 1fr);
+  gap: 12px;
+  height: 68vh;
+  min-height: 360px;
+}
+
+.review-diff-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.review-diff-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  border-right: 1px solid var(--mx-line-subtle);
+  padding-right: 8px;
+  min-height: 0;
+}
+
+.review-diff-file-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: var(--mx-r-data);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mx-ink-2);
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.review-diff-file-btn:hover {
+  background: var(--mx-raised);
+  border-color: var(--mx-line-subtle);
+}
+
+.review-diff-file-btn.is-active {
+  background: var(--mx-sel);
+  border-color: var(--mx-line-strong);
+  color: var(--mx-ink-1);
+}
+
+.review-diff-file-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.review-diff-file-name {
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-small);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-diff-file-dir {
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-micro);
+  color: var(--mx-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.review-diff-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mx-font-mono);
+  font-size: var(--mx-fs-micro);
+  flex-shrink: 0;
+}
+
+.review-stat-add { color: var(--mx-ok); }
+.review-stat-del { color: var(--mx-danger); }
+
+.review-diff-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--mx-line-subtle);
+  border-radius: var(--mx-r-data);
+  overflow: hidden;
+  background: var(--mx-canvas);
+}
+
+.review-diff-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--mx-raised);
+  border-bottom: 1px solid var(--mx-line-subtle);
+  flex-shrink: 0;
+}
+
+.review-diff-hdr-left,
+.review-diff-hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-diff-hdr-left .md-file-pill {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-diff-hdr-right { flex-shrink: 0; }
+
+.review-diff-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.review-diff-body .diff-pre {
+  max-height: none;
+  min-height: 100%;
+  overflow: visible;
+}
+
+.review-diff-body.is-wrapped .diff-add,
+.review-diff-body.is-wrapped .diff-del,
+.review-diff-body.is-wrapped .diff-ctx {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-diff-empty {
+  padding: 12px;
+  font-size: var(--mx-fs-small);
+}
+
+@media (max-width: 720px) {
+  .review-diff-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(90px, 160px) minmax(0, 1fr);
+  }
+  .review-diff-sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--mx-line-subtle);
+    padding-right: 0;
+    padding-bottom: 8px;
+  }
+}

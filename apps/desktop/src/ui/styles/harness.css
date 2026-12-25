@@ -158,10 +158,6 @@ h3.md-h { font-size: 13.5px; color: var(--mx-ink-1); }
   position: absolute; border: 1.5px dashed var(--mx-ink-1); background: var(--mx-sel);
   border-radius: 4px; pointer-events: none; z-index: 15;
 }
-.dag-holster-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px; border-bottom: 1px solid var(--mx-line-subtle); background: var(--mx-panel); flex-shrink: 0;
-}
 .dag-edge-hit { fill: none; stroke: transparent; stroke-width: 14px; cursor: pointer; pointer-events: stroke; }
 .dag-edge-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
@@ -264,10 +260,7 @@ h3.md-h { font-size: 13.5px; color: var(--mx-ink-1); }
 }
 .turn-summary-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 .turn-review-diff-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; }
-.review-diff-list { display: flex; flex-direction: column; gap: 10px; max-height: 68vh; overflow-y: auto; }
-.review-diff-item { border: 1px solid var(--mx-line-subtle); border-radius: var(--mx-r-data); overflow: hidden; }
-.review-diff-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--mx-raised); border-bottom: 1px solid var(--mx-line-subtle); }
-.review-diff-empty { padding: 8px 10px; font-size: var(--mx-fs-small); }
+.harness-phase-select { height: 24px; padding: 0 6px; font-size: var(--mx-fs-micro); max-width: 128px; }
 
 /* Terminal Pop-up Modal & Inspector Processes / Agents filter */
 .term-popup-layout { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 10px; min-height: 300px; max-height: 62vh; }

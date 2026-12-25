@@ -14,6 +14,7 @@ import { recomputeImpromptuUsageCosts, recomputeWorkspaceUsageCosts } from '../r
 import { cleanupRegisteredProjectCheckpoints } from '../workspace/checkpoint-cleanup.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { detectDirectoryStack } from '../workspace/workspace-service.ts';
+import { listWorkspaceTree } from '../workspace/workspace-tree.helper.ts';
 import { buildCompactedHistoryBlock } from '../turns/context-window.helper.ts';
 import { selectEligibleHistory } from '../turns/prompt-budget.ts';
 
@@ -135,6 +136,16 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
       if (!rt.hasWorkspace) return req?.includeFolders ? { files: [], folders: [] } : { files: [] };
       if (req?.includeFolders) return rt.workspaceService.searchFiles(req.query, req.limit ?? 40, true);
       return { files: rt.workspaceService.searchFiles(req?.query, req?.limit ?? 40) };
+    },
+    'workspace:listTree': async (req) => {
+      const rt = getRuntime();
+      if (req?.conversationId) {
+        const rootDir = globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '';
+        return listWorkspaceTree(rootDir, { dirPath: req.dirPath, showHidden: req.showHidden, compact: req.compact });
+      }
+      if (!rt.hasWorkspace || !rt.workspaceDir) return { roots: [], path: '', entries: [] };
+      const folders = rt.workspaceSettingsStore.getSettings().folders;
+      return listWorkspaceTree(rt.workspaceDir, { dirPath: req?.dirPath, showHidden: req?.showHidden, compact: req?.compact }, folders);
     },
     'workspace:detectStack': async (req) => {
       const dirPath = req?.dirPath?.trim() || getRuntime().workspaceDir;

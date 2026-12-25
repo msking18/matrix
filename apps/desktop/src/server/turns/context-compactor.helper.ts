@@ -37,7 +37,7 @@ export function applySmallWindowCompaction(
 }
 
 const IMAGE_MASK_NOTE = '\n[Earlier image attachment(s) omitted from subsequent tool steps to save bandwidth]';
-const NEVER_MASK_TOOLS = new Set<string>();
+const NEVER_MASK_TOOLS = new Set<string>(['load_skill']);
 
 interface WireAttachmentLike {
   kind?: string;

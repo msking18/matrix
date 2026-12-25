@@ -3,8 +3,9 @@ import { h } from '../components/dom.js';
 import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus } from '../components/mx-primitives.js';
 import {
   compactModel, populateFileSelect, renderInspector,
-  renderSpanSummary, shortCost, spineVar,
+  renderSpanSummary, spineVar,
 } from '../components/provenance-inspector.js';
+import { collectOrderedSpans, renderBlameReader } from '../components/provenance-blame-reader.js';
 
 const fetchJson = async (url, fetcher = fetch) => {
   const r = await fetcher(url, { headers: { Accept: 'application/json' } });
@@ -71,52 +72,6 @@ function renderTreemap(host, treemap, selectedFile, onSelectFile, onReconcile, r
   ));
 }
 
-function renderGutter(host, blame, activeSpanId, onSelectSpan) {
-  const decByLine = new Map();
-  for (const dec of blame.decorations || []) {
-    for (let ln = dec.startLine; ln <= dec.endLine; ln += 1) decByLine.set(ln, dec);
-  }
-  const total = Math.max(1, Number(blame.totalLines || blame.lines?.length || 0));
-  const rows = [];
-
-  for (let ln = 1; ln <= total; ln += 1) {
-    const dec = decByLine.get(ln);
-    const pop = dec?.spanId ? blame.popovers?.[dec.spanId] : null;
-    const isT = Boolean(dec?.spanId);
-    const isAct = isT && dec.spanId === activeSpanId;
-    const realSt = pop?.status || dec?.status || null;
-    const lowConf = typeof dec?.confidence === 'number' && dec.confidence < 0.7;
-    const tip = dec?.hoverLabel || (isT ? `${dec.provider || 'llm'} · ${dec.modelId || 'llm'} · $${Number(pop?.costUsd || 0).toFixed(4)}` : 'Human (untracked)');
-
-    const pillKids = [];
-    if (ln === dec?.startLine) {
-      pillKids.push(h('span', { className: 'mx-mono' }, isT ? compactModel(dec.modelId, dec.provider, dec.authorType) : 'human'));
-      if (isT && realSt) pillKids.push(mxStatus(realSt === 'COMMITTED' ? 'done' : realSt === 'DIRTY' ? 'needs-you' : 'active', { text: realSt }));
-      if (isT) pillKids.push(h('span', { className: 'mx-tag mx-tabular' }, shortCost(pop?.costUsd)));
-    } else if (isT) {
-      pillKids.push(h('span', { className: 'mx-meta-line' }, '│'));
-    }
-
-    rows.push(h('div', {
-      className: 'mx-blame-row',
-      dataset: {
-        line: String(ln),
-        active: isAct ? 'true' : undefined,
-        clickable: isT ? 'true' : undefined,
-        lowConf: lowConf ? 'true' : undefined,
-      },
-      vars: { 'mx-spine': isT ? spineVar(dec?.provider, dec?.authorType) : 'transparent' },
-      onClick: isT ? () => onSelectSpan(dec.spanId, dec) : undefined,
-    },
-      h('span', { className: 'mx-blame-ln' }, String(ln)),
-      h('span', { className: 'mx-blame-gutter-pill', title: realSt ? `${tip} [${realSt}]` : tip }, pillKids),
-      h('span', { className: 'mx-blame-code' }, blame.lines?.[ln - 1] ?? ''),
-    ));
-  }
-
-  host.replaceChildren(h('div', { className: 'mx-blame-pane' }, h('div', { className: 'mx-blame-rows' }, rows)));
-}
-
 /** Mounts Perspective 2 (Repository Provenance Treemap, Blame Gutter, AST Span Summary & Inspector). */
 export async function mountProvenanceBlameView(container, ctx = {}) {
   if (!ctx?.state?.workspaceDir) {
@@ -129,8 +84,9 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
   }
 
   let treemapData = null, blameData = null, activeSpanId = null, activeDec = null, viewMode = 'blame', reconciling = false;
+  let wrapped = false, aiOnly = false;
   const treemapHost = h('div'), mainHost = h('div'), inspectorHost = h('div');
-  const select = h('select', { className: 'mx-select mx-mono' });
+  const select = h('select', { className: 'mx-select mx-mono', 'aria-label': 'Blame file' });
   const statusEl = h('span', { className: 'mx-meta-line' }, 'Loading provenance...');
 
   const modeSeg = mxSegmented({
@@ -140,10 +96,30 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
     onChange: (m) => { viewMode = m; if (blameData) paintBlame(activeSpanId, activeDec); },
   });
 
+  const stepSpan = (dir) => {
+    const spans = collectOrderedSpans(blameData);
+    if (!spans.length) return;
+    const idx = spans.findIndex((s) => s.spanId === activeSpanId);
+    const next = idx < 0 ? spans[0] : spans[(idx + dir + spans.length) % spans.length];
+    jumpToLine(next.spanId, next.dec, next.startLine);
+  };
+  const aiOnlyBtn = h('button', {
+    className: 'mx-btn mx-btn--sm mx-btn--ghost', type: 'button', 'aria-pressed': 'false',
+    onClick: () => { aiOnly = !aiOnly; aiOnlyBtn.setAttribute('aria-pressed', String(aiOnly)); aiOnlyBtn.classList.toggle('is-active', aiOnly); if (blameData) paintBlame(activeSpanId, activeDec); },
+  }, 'AI only');
+  const wrapBtn = h('button', {
+    className: 'mx-btn mx-btn--sm mx-btn--ghost', type: 'button', 'aria-pressed': 'false',
+    onClick: () => { wrapped = !wrapped; wrapBtn.setAttribute('aria-pressed', String(wrapped)); wrapBtn.classList.toggle('is-active', wrapped); if (blameData) paintBlame(activeSpanId, activeDec); },
+  }, 'Wrap');
+
   const controls = h('div', { className: 'mx-tool-card' },
     h('div', { className: 'mx-tool-head' },
       h('div', { className: 'mx-tool-meta' }, h('label', { className: 'mx-field-label' }, 'Blame File'), select, modeSeg),
-      statusEl,
+      h('div', { className: 'mx-tool-actions' },
+        mxButton({ label: 'Prev span', size: 'sm', variant: 'ghost', onClick: () => stepSpan(-1) }),
+        mxButton({ label: 'Next span', size: 'sm', variant: 'ghost', onClick: () => stepSpan(1) }),
+        aiOnlyBtn, wrapBtn, statusEl,
+      ),
     ),
   );
 
@@ -171,7 +147,7 @@ export async function mountProvenanceBlameView(container, ctx = {}) {
   const paintBlame = (spanId, dec) => {
     activeSpanId = spanId; activeDec = dec || null;
     if (viewMode === 'summary') renderSpanSummary(mainHost, blameData, activeSpanId, paintBlame, jumpToLine);
-    else renderGutter(mainHost, blameData, activeSpanId, paintBlame);
+    else renderBlameReader(mainHost, blameData, activeSpanId, paintBlame, { wrapped, aiOnly });
     renderInspector(inspectorHost, activeSpanId ? blameData.popovers?.[activeSpanId] : null, activeDec, ctx);
   };
 

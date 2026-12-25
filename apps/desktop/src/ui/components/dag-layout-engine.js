@@ -4,7 +4,7 @@
  */
 
 export const NODE_W = 288;
-export const NODE_H = 124;
+export const NODE_H = 156;
 
 const PHASE_X = { DESIGN: 0, PLAN: 350, EXECUTE: 700, REVIEW: 1050 };
 const LANE_ORDER = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'cerebras', 'ollama', 'other'];
@@ -52,11 +52,17 @@ function layoutTopology(nodes, edges) {
 }
 
 function layoutPhase(nodes) {
-  const counts = { DESIGN: 0, PLAN: 0, EXECUTE: 0, REVIEW: 0 }, out = {};
+  const colX = new Map(Object.entries(PHASE_X));
+  const counts = new Map();
+  let customIdx = 0;
+  const out = {};
   for (const n of nodes) {
-    const p = PHASE_X[n.data?.phase] !== undefined ? n.data.phase : 'DESIGN';
-    out[n.id] = { x: PHASE_X[p], y: counts[p] * (NODE_H + 52) };
-    counts[p] += 1;
+    const raw = String(n.data?.phase || 'DESIGN').trim().toUpperCase();
+    const p = raw || 'DESIGN';
+    if (!colX.has(p)) { colX.set(p, 1400 + customIdx * 350); customIdx += 1; }
+    const row = counts.get(p) ?? 0;
+    out[n.id] = { x: colX.get(p), y: row * (NODE_H + 52) };
+    counts.set(p, row + 1);
   }
   return out;
 }

@@ -3,16 +3,10 @@ import { h } from './dom.js';
 import { mxButton, mxEmptyState, mxSwitch } from './mx-primitives.js';
 import { openMxConfirmDialog } from './mx-overlays.js';
 import { attachBrowseButton } from './folder-picker-modal.js';
-
-const SHORTCUT_LABELS = [
-  ['launchpad', 'Home & Projects'],
-  ['dag', 'Conversation Graph'],
-  ['provenance', 'Code Provenance'],
-  ['finops', 'Usage & Hardware'],
-  ['vault', 'Tools & Customizations'],
-  ['settings', 'Settings'],
-  ['palette', 'Command Palette'],
-];
+import {
+  DEFAULT_SHORTCUTS, findShortcutConflicts, formatKeyEventChord,
+  normalizeChord, resolveShortcuts, SHORTCUT_META,
+} from './keyboard-shortcuts.js';
 
 function mkField(lbl, ctrl, path, fieldCtx) {
   const showOv = fieldCtx?.getScope?.() === 'project' && Array.isArray(path);
@@ -83,35 +77,90 @@ export function renderAppearanceTab(host, draft, setField, ctx, fieldCtx = null)
     mkField('Default New-Project Parent Directory', attachBrowseButton(ctx, dirIn, { title: 'Default Projects Folder' }), ['defaultProjectsDir'], fieldCtx),
   );
 
+  const autoHydrateWrap = h('div', null,
+    mxSwitch({ label: 'Auto-Hydrate Built-in Project Context', checked: draft.agMemoryAutoHydrate ?? true, onChange: (v) => setField(['agMemoryAutoHydrate'], v) }),
+  );
+  autoHydrateWrap.hidden = (draft.memoryBackend || 'builtin') !== 'builtin';
   const memoryCard = h('section', { className: 'mx-settings-card' },
     h('h3', { className: 'mx-sec-title' }, 'Project Memory'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Memory Backend', mkSel([['builtin', 'Built-in (.ag-memory-mcp SQLite)'], ['mcp', 'External Memory MCP (BYO)'], ['none', 'Disabled']], draft.memoryBackend || 'builtin', (v) => setField(['memoryBackend'], v)), ['memoryBackend'], fieldCtx),
+      mkField('Memory Backend', mkSel([['builtin', 'Built-in (.ag-memory-mcp SQLite)'], ['mcp', 'External Memory MCP (BYO)'], ['none', 'Disabled']], draft.memoryBackend || 'builtin', (v) => {
+        autoHydrateWrap.hidden = v !== 'builtin';
+        setField(['memoryBackend'], v);
+      }), ['memoryBackend'], fieldCtx),
     ),
-    mxSwitch({ label: 'Auto-Hydrate Built-in Project Context', checked: draft.agMemoryAutoHydrate ?? true, onChange: (v) => setField(['agMemoryAutoHydrate'], v) }),
+    autoHydrateWrap,
   );
 
   host.replaceChildren(appearanceCard, workspaceCard, memoryCard);
 }
 
-/** Renders Tab 5: Keyboard Shortcuts Reference & Custom Bindings. */
+/** Renders Tab 5: Keyboard Shortcuts Reference, Click-to-Record Rebinding, Conflict Warnings & Reset. */
 export function renderShortcutsTab(host, draft, setField, fieldCtx = null) {
-  const card = h('section', { className: 'mx-settings-card' },
-    h('h3', { className: 'mx-sec-title' }, 'Global Keyboard Shortcuts'),
-    h('div', { className: 'mx-small' }, 'Edit shortcut chords (e.g. Ctrl+1, Ctrl+K, Ctrl+,); changes save automatically.'),
-    h('div', { className: 'mx-form-grid' },
-      SHORTCUT_LABELS.map(([key, lbl]) => {
-        const inp = h('input', {
-          className: 'mx-input mx-mono',
-          type: 'text',
-          value: draft.shortcuts?.[key] || '',
-          onInput: () => setField(['shortcuts', key], inp.value, { debounce: true }),
-        });
-        return mkField(lbl, inp, ['shortcuts', key], fieldCtx);
-      }),
-    ),
-  );
-  host.replaceChildren(card);
+  let stopRecording = null;
+  const cleanupRec = () => {
+    stopRecording?.();
+    stopRecording = null;
+    if (typeof document !== 'undefined' && document.body?.dataset) delete document.body.dataset.recordingShortcut;
+  };
+  const labelById = new Map(SHORTCUT_META);
+
+  const paint = () => {
+    const current = resolveShortcuts(draft);
+    const conflicts = findShortcutConflicts(current);
+    const grid = h('div', { className: 'mx-form-grid' }, SHORTCUT_META.map(([key, lbl]) => {
+      const inp = h('input', {
+        className: 'mx-input mx-mono', type: 'text', value: current[key] || '', 'aria-label': `${lbl} shortcut`,
+        onInput: () => setField(['shortcuts', key], normalizeChord(inp.value) || inp.value, { debounce: true }),
+      });
+      const recBtn = h('button', {
+        className: 'mx-btn mx-btn--sm', type: 'button', textContent: 'Record',
+        onClick: () => {
+          cleanupRec();
+          if (typeof document !== 'undefined' && document.body?.dataset) document.body.dataset.recordingShortcut = 'true';
+          recBtn.textContent = 'Press keys…';
+          const onKey = (ev) => {
+            if (ev.key === 'Escape') { ev.preventDefault(); cleanupRec(); recBtn.textContent = 'Record'; return; }
+            const chord = formatKeyEventChord(ev);
+            if (!chord) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            cleanupRec();
+            draft.shortcuts = { ...(draft.shortcuts || {}), [key]: chord };
+            setField(['shortcuts', key], chord);
+            paint();
+          };
+          window.addEventListener('keydown', onKey, true);
+          stopRecording = () => window.removeEventListener('keydown', onKey, true);
+        },
+      });
+      const conflictIds = conflicts[key];
+      const warn = conflictIds?.length
+        ? h('span', { className: 'mx-tag', dataset: { tone: 'warn' } }, `Conflicts with ${conflictIds.map((c) => labelById.get(c) || c).join(', ')}`)
+        : null;
+      return mkField(lbl, h('div', { className: 'mx-field' }, h('div', { className: 'mx-inline-actions' }, inp, recBtn), warn), ['shortcuts', key], fieldCtx);
+    }));
+    const resetBtn = mxButton({
+      label: 'Reset to Defaults', size: 'sm',
+      onClick: () => {
+        cleanupRec();
+        draft.shortcuts = { ...DEFAULT_SHORTCUTS };
+        setField(['shortcuts'], { ...DEFAULT_SHORTCUTS });
+        paint();
+      },
+    });
+    host.replaceChildren(h('section', { className: 'mx-settings-card' },
+      h('div', { className: 'mx-tool-head' },
+        h('div', { className: 'mx-field' },
+          h('h3', { className: 'mx-sec-title' }, 'Global Keyboard Shortcuts'),
+          h('div', { className: 'mx-small' }, 'Click Record and press a key chord (Esc to cancel), or edit chords directly.'),
+        ),
+        resetBtn,
+      ),
+      grid,
+    ));
+  };
+  paint();
 }
 
 /** Renders Tab 6: Unified Archive Manager (Workspaces, Impromptu, DAG Nodes) + Export/Import. */

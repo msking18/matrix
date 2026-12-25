@@ -2,25 +2,28 @@
 import { h } from './dom.js';
 import { icon } from './icon.js';
 import { openAddProjectModal } from './add-project-modal.js';
+import { resolveShortcuts } from './keyboard-shortcuts.js';
 
 const NAV_ITEMS = [
-  ['launchpad', 'Home', 'home', 'Ctrl+0'],
-  ['dag', 'Graph', 'graph', 'Ctrl+1'],
-  ['swarms', 'Swarms', 'swarm', 'Ctrl+5'],
-  ['automations', 'Automations', 'automation', 'Ctrl+6'],
-  ['provenance', 'Provenance', 'provenance', 'Ctrl+2'],
-  ['finops', 'Usage', 'usage', 'Ctrl+3'],
-  ['vault', 'Tools & MCP', 'tools', 'Ctrl+4'],
-  ['keys', 'Keys', 'keys', 'Ctrl+7'],
-  ['settings', 'Settings', 'settings', 'Ctrl+,'],
+  ['launchpad', 'Home', 'home'],
+  ['chats', 'Chats', 'chat'],
+  ['dag', 'Graph', 'graph'],
+  ['swarms', 'Swarms', 'swarm'],
+  ['automations', 'Automations', 'automation'],
+  ['provenance', 'Provenance', 'provenance'],
+  ['finops', 'Usage', 'usage'],
+  ['vault', 'Tools & MCP', 'tools'],
+  ['keys', 'Keys', 'keys'],
+  ['settings', 'Settings', 'settings'],
 ];
 
 async function collectItems(ctx) {
+  const sc = resolveShortcuts(ctx?.state?.settings);
   const items = [];
-  for (const [view, label, ic, kbd] of NAV_ITEMS) {
+  for (const [view, label, ic] of NAV_ITEMS) {
     items.push({
-      group: 'Navigate', prefix: '', title: label, ic, kbd,
-      run: () => void (view === 'keys' ? ctx.openVaultTab?.('vault') : view === 'vault' ? ctx.openVaultTab?.('mcp') : ctx.switchView?.(view)),
+      group: 'Navigate', prefix: '', title: label, ic, kbd: sc[view] || '',
+      run: () => void (view === 'chats' ? ctx.openChatsView?.() : view === 'keys' ? ctx.openVaultTab?.('vault') : view === 'vault' ? ctx.openVaultTab?.('mcp') : ctx.switchView?.(view)),
     });
   }
   try {
@@ -57,8 +60,10 @@ async function collectItems(ctx) {
     { group: 'Actions', prefix: '>', title: 'New conversation', ic: 'add', run: () => void ctx.createNewConversation?.() },
     { group: 'Actions', prefix: '>', title: 'New quick chat', ic: 'chat', run: () => void ctx.createQuickChat?.() },
     { group: 'Actions', prefix: '>', title: 'Add or open project', ic: 'folder', run: () => openAddProjectModal(ctx) },
-    { group: 'Actions', prefix: '>', title: 'Toggle bottom dock', ic: 'dock-toggle', kbd: 'Ctrl+`', run: () => ctx.toggleDock?.() },
-    { group: 'Actions', prefix: '>', title: 'Toggle conversations panel', ic: 'panel-toggle', kbd: 'Ctrl+B', run: () => ctx.toggleConvPanel?.() },
+    { group: 'Actions', prefix: '>', title: 'Toggle bottom dock', ic: 'dock-toggle', kbd: sc.terminal || '', run: () => ctx.toggleDock?.() },
+    { group: 'Actions', prefix: '>', title: 'Toggle conversations panel', ic: 'panel-toggle', kbd: sc.sidebar || '', run: () => ctx.toggleConvPanel?.() },
+    { group: 'Actions', prefix: '>', title: 'Navigate back', ic: 'chevron-left', kbd: sc.navBack || '', run: () => void ctx.navBack?.() },
+    { group: 'Actions', prefix: '>', title: 'Navigate forward', ic: 'chevron-right', kbd: sc.navForward || '', run: () => void ctx.navForward?.() },
     { group: 'Actions', prefix: '>', title: 'Refresh telemetry', ic: 'refresh', run: () => void ctx.refreshTopTelemetry?.() },
   );
   return items;

@@ -194,7 +194,7 @@ export async function mountNodeHarnessView(container, ctx) {
   });
 
   browserPane = buildHarnessBrowserPane({ ctx, onVisibilityChange: (open) => header.setBrowserOpen(open) });
-  drawer = buildHarnessSideDrawer({ mode, node, conv, handoffMd, ctx, deferInitialRefresh: true, onReload: reloadTx, onVisibilityChange: (open) => header.setDrawerOpen(open), onTaskMutated: () => { void taskBar?.refresh?.(); }, onSubAgentMutated: (id, patch) => trail?.syncSubAgentStatus?.(id, patch), onSyncSubAgents: (items) => { for (const it of items) if (it.subagentId) trail?.syncSubAgentStatus?.(it.subagentId, it); } });
+  drawer = buildHarnessSideDrawer({ mode, node, conv, handoffMd, ctx, deferInitialRefresh: true, onReload: reloadTx, onMentionPath: (p, isDir) => composer?.insertMention?.(p, isDir), onVisibilityChange: (open) => header.setDrawerOpen(open), onTaskMutated: () => { void taskBar?.refresh?.(); }, onSubAgentMutated: (id, patch) => trail?.syncSubAgentStatus?.(id, patch), onSyncSubAgents: (items) => { for (const it of items) if (it.subagentId) trail?.syncSubAgentStatus?.(it.subagentId, it); } });
   drawer.seedConversationFiles(hydrateTranscriptFolders(transcript));
   header.setDrawerOpen(drawer.isOpen());
 
@@ -264,9 +264,12 @@ export async function mountNodeHarnessView(container, ctx) {
     else if (mode === 'project' && node?.id) { nodeEventsEs = attachNodeContinuationStream({ nodeId: node.id, isDisposed: () => disposed, getActiveRunId: (k) => (k === 'es' ? activeEs : activeRunId), setActiveRun: (r, es) => { activeRunId = r; activeEs = es; isStreamingRef.current = true; }, trail, composer, curProvider, curModelId, ctx, drawer, onStop: stopStream }); }
     footerEl = composer.el;
   }
+  let savedScroll = null, wasNearBottom = true;
   const snapBottom = () => { trailNav.scrollToBottom(false); trailNav.sync(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (!disposed) { trailNav.scrollToBottom(false); trailNav.sync(); } }); };
+  const restoreScroll = () => { if (wasNearBottom || savedScroll === null) { snapBottom(); return; } trailEl.scrollTop = savedScroll; trailNav.sync(); if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (!disposed && savedScroll !== null) { trailEl.scrollTop = savedScroll; trailNav.sync(); } }); };
   if (ctx?.state) {
-    ctx.state.onPaneAttach = snapBottom;
+    ctx.state.onPaneDetach = () => { wasNearBottom = trailNav.isNearBottom(); savedScroll = trailEl.scrollTop; };
+    ctx.state.onPaneAttach = restoreScroll;
     const initThink = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking);
     ctx.state.persistChatOrchestration = (roleTarget, nextCfg) => {
       const cur = (mode === 'project' ? node?.data?.orchestrationOverride : conv?.orchestrationOverride) || {};

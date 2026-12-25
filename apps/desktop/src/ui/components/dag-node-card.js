@@ -47,7 +47,13 @@ export function renderNodeCards(layer, nodes, posMap, uiState, handlers) {
       }, icon('open-external', { size: 16 })),
     );
     if (node.type !== 'MemoryADRNode' && node.type !== 'CommitProvenanceNode') {
+      const doneLbl = d.status === 'COMPLETED' ? 'Reopen conversation' : 'Mark completed';
       actWrap.append(
+        h('button', {
+          className: 'mx-icon-btn', type: 'button', title: doneLbl, 'aria-label': doneLbl,
+          onPointerdown: (e) => e.stopPropagation(),
+          onClick: (e) => { e.stopPropagation(); handlers?.onToggleComplete?.(node); },
+        }, icon('done', { size: 16 })),
         h('button', {
           className: 'mx-icon-btn', type: 'button', title: 'Archive node', 'aria-label': 'Archive node',
           onPointerdown: (e) => e.stopPropagation(),

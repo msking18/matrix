@@ -6,7 +6,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { ChatMessage, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { HarnessAttachmentInput, PersistedTurnView, StartTurnInput, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
-import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
+import { collectTriggeredRuleSkills, formatMatchedGlobRulesContext, formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import type { McpRegistryService, McpServerCatalogItem } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import { listExternalFolderEntries, resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
@@ -16,6 +16,7 @@ import { buildEpochManagedHistory, estimateTokens, type EffectiveContextBudget }
 import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
 import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
 import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
+import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from './capabilities-prompt.helper.ts';
 import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
 import { STRICT_COORDINATOR_SYSTEM_DIRECTIVE } from './strict-coordinator.helper.ts';
 import { formatTaskTurnContext, type TurnTaskSummaryItem } from './turn-tasks-sync.helper.ts';
@@ -57,6 +58,7 @@ export interface MessageContextDeps {
 
 /** Returns the static prompt directive for optional phase markers and proportionate summaries. */
 const PHASE_AND_SUMMARY_DIRECTIVE = 'Phase markers & summaries: Before a logical group of tool calls, you may emit `<phase>Short title</phase>` (e.g. `<phase>Inspecting auth flow</phase>`). Keep closing summaries proportionate: a 1-line confirmation for trivial tasks, or a concise bulleted summary highlighting key files for multi-step work.';
+const TOOL_BATCHING_DIRECTIVE = 'Efficiency: Batch independent tool calls in a single response (multiple read_file/search_files/list_files calls run in parallel). Combine multiple edits to one file with multi_edit, and chain dependent shell checks with && instead of issuing one tiny tool call per step.';
 
 /** Returns the system prompt directive controlling internal reasoning verbosity (`concise` vs `verbose`). */
 export function formatThinkingVerbosityDirective(verbosity?: 'concise' | 'verbose'): string {
@@ -83,13 +85,13 @@ function hydrateMentionedSkills(deps: MessageContextDeps, skillNames: string[] |
   if (!skillNames?.length || !deps.scanner || !deps.skillsManager) return '';
   const disabled = new Set(deps.workspaceSettings?.disabledSkills ?? []);
   const all = deps.scanner.scanSkills().filter((s) => s.enabled !== false && !disabled.has(`${s.source}:${s.name}`)), blocks: string[] = [];
-  for (const name of skillNames.slice(0, 4)) {
+  for (const name of skillNames.slice(0, 6)) {
     const q = name.toLowerCase();
     const hit = all.find((s) => s.name.toLowerCase() === q) ?? all.find((s) => s.name.toLowerCase().includes(q));
     if (!hit) continue;
     try {
       const loaded = deps.skillsManager.readSkill({ skillPath: hit.skillPath });
-      blocks.push(`### @skill ${loaded.name}\n${loaded.description}\n${loaded.body.slice(0, 4096)}`);
+      blocks.push(`### @skill ${loaded.name}\n${loaded.description}\n${loaded.body.slice(0, 16_000)}`);
     } catch { /* skip unreadable skill */ }
   }
   return blocks.join('\n\n');
@@ -97,19 +99,6 @@ function hydrateMentionedSkills(deps: MessageContextDeps, skillNames: string[] |
 
 function hydrateMentionedMcp(deps: MessageContextDeps, mcpIds: string[] | undefined): string {
   return formatHydratedMentionedMcp(deps.mcpRegistry, mcpIds, deps.workspaceSettings);
-}
-
-function formatRulesContext(rules: ReturnType<CustomizationsScanner['scanRules']>, maxChars = 6000): string {
-  const parts: string[] = [];
-  let total = 0;
-  for (const r of rules.slice(0, 12)) {
-    const body = (r.content || r.preview).trim().slice(0, Math.min(800, maxChars));
-    const entry = `[${r.scope}:${r.sourceName}]\n${body}`;
-    if (total + entry.length > maxChars && parts.length > 0) break;
-    parts.push(entry);
-    total += entry.length;
-  }
-  return parts.join('\n\n');
 }
 
 /** Builds system rules, hydrated `@file`/`@skill`/`@mcp` context, and bounded conversation history. */
@@ -125,16 +114,37 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     : { files: input.filePaths ?? [], folders: input.folderPaths ?? [] };
   const rules = formatScopedRulesContext(filteredRules, {
     mode: input.mode,
-    activePaths: [...partitioned.files, ...partitioned.folders],
-    maxChars: ctx.maxRulesChars ?? 12000,
+    activePaths: [],
+    maxChars: ctx.maxRulesChars ?? 24_000,
+  });
+  const activePaths = [...partitioned.files, ...partitioned.folders];
+  const matchedGlobRules = formatMatchedGlobRulesContext(filteredRules, {
+    mode: input.mode,
+    activePaths,
   });
   const filesCtx = input.mode === 'project' ? hydrateMentionedFiles(ctx.workspaceDir, partitioned.files, ctx.workspaceSettings?.folders) : '';
   const foldersCtx = input.mode === 'project'
     ? hydrateMentionedFolders(ctx.workspaceDir ?? '', partitioned.folders, ctx.workspaceSettings?.folders, ctx.maxFolderContextChars !== undefined ? { maxTotalChars: ctx.maxFolderContextChars } : undefined).join('\n\n')
     : '';
-  const skillsCtx = hydrateMentionedSkills(ctx, input.skillNames);
+  const ruleTriggeredSkills = collectTriggeredRuleSkills(filteredRules, { mode: input.mode, activePaths });
+  const mergedSkillNames: string[] = [];
+  const seenSkillKeys = new Set<string>();
+  for (const s of [...(input.skillNames ?? []), ...ruleTriggeredSkills]) {
+    const trimmed = s.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seenSkillKeys.has(key)) continue;
+    seenSkillKeys.add(key);
+    mergedSkillNames.push(trimmed);
+  }
+  const skillsCtx = hydrateMentionedSkills(ctx, mergedSkillNames);
   const mcpCtx = hydrateMentionedMcp(ctx, input.mcpServerIds);
   const mcpInstr = formatActiveMcpInstructions(ctx.mcpRegistry, ctx.workspaceSettings, input.mcpServerIds);
+  const availableSkills = ctx.toolsEnabled !== false
+    ? formatAvailableSkillsIndex(ctx.scanner, { mode: input.mode, disabledSkills: ctx.workspaceSettings?.disabledSkills })
+    : '';
+  const availableMcp = ctx.toolsEnabled !== false
+    ? formatAvailableMcpIndex(ctx.mcpRegistry, { mode: input.mode, workspaceSettings: ctx.workspaceSettings })
+    : '';
   const extEntries = input.mode === 'project' ? listExternalFolderEntries(ctx.workspaceSettings?.folders) : [];
   const projectToolGuide = [
     'Tools: inspect with read_file, list_files, search_files; mutate with edit_file (targeted unique-match patch), multi_edit (atomic multi-hunk patch), write_file (new files or full rewrites), move_file, and delete_file (all capture fail-closed pre-edit snapshots).',
@@ -150,7 +160,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent'
     : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent';
   const sys = [
-    `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and prefer one command per run_shell call)' : ''}.`,
+    `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and chain dependent commands with && instead of ;)' : ''}.`,
     input.mode === 'project'
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
@@ -160,6 +170,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ctx.toolsEnabled === false || !ctx.isStrictCoordinator ? '' : STRICT_COORDINATOR_SYSTEM_DIRECTIVE,
     ctx.toolsEnabled === false ? '' : formatThinkingVerbosityDirective(ctx.thinkingVerbosity),
     ctx.toolsEnabled === false ? '' : PHASE_AND_SUMMARY_DIRECTIVE,
+    ctx.toolsEnabled === false ? '' : TOOL_BATCHING_DIRECTIVE,
+    availableSkills,
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
   let past: ChatMessage[];
@@ -198,8 +210,10 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     filesCtx ? `File Context:\n${filesCtx}` : '',
     partitioned.folders.length ? `Mentioned folders: ${partitioned.folders.map((f) => `${f}/`).join(', ')}` : '',
     foldersCtx ? `Folder Context (structure only; use read_file to inspect file contents):\n${foldersCtx}` : '',
+    matchedGlobRules ? `Active Scoped Rules (matched by mentioned files/folders):\n${matchedGlobRules}` : '',
     mcpCtx ? `Attached MCP Servers:\n${mcpCtx}` : '',
     mcpInstr ? `MCP Server Instructions:\n${mcpInstr}` : '',
+    availableMcp,
     formatTaskTurnContext(ctx.activeTasks),
     input.attachments?.length ? `Attachments: ${input.attachments.map((a) => `${a.name} (${a.kind}, ${a.sizeBytes}B)`).join(', ')}` : '',
   ].filter(Boolean).join('\n\n');

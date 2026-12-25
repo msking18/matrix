@@ -47,13 +47,33 @@ export class WorkspaceTasksRepository {
     const nodeId = input.nodeId ?? null, now = new Date().toISOString();
     return this.#db.transaction(() => {
       this.#db.raw.prepare('DELETE FROM workspace_tasks WHERE project_id = ? AND node_id IS ?').run(input.projectId, nodeId);
+      const taken = new Set((this.#db.raw.prepare('SELECT id FROM workspace_tasks').all() as Array<{ id: string }>).map((r) => String(r.id)));
+      const idMap = new Map<string, string>();
+      const scopePrefix = (nodeId ?? input.projectId).replace(/^(?:node-conv-|node-|proj-)/i, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 8) || 'node';
+      const resolveId = (rawId: string | undefined): string => {
+        const raw = rawId?.trim() || '';
+        if (!raw) { const u = randomUUID(); taken.add(u); return u; }
+        let cand = raw;
+        if (taken.has(cand)) {
+          cand = `${scopePrefix}:${raw}`;
+          for (let n = 2; taken.has(cand); n += 1) cand = `${scopePrefix}:${raw}-${n}`;
+        }
+        taken.add(cand);
+        if (!idMap.has(raw)) idMap.set(raw, cand);
+        return cand;
+      };
+      const resolvedIds = input.tasks.map((item) => resolveId(item.id));
+      const mapRef = (ref: string | null | undefined): string | null => {
+        const clean = ref?.trim() || '';
+        return clean ? (idMap.get(clean) ?? clean) : null;
+      };
       const prepared = input.tasks.map((item, idx) => ({
-        id: item.id?.trim() || randomUUID(), parentTaskId: item.parentTaskId ?? null,
+        id: resolvedIds[idx]!, parentTaskId: mapRef(item.parentTaskId),
         title: item.title.trim(), description: item.description ?? '',
         status: (item.status ?? 'pending') as TaskStatus, ownerKind: item.ownerKind ?? 'node',
         ownerId: item.ownerId !== undefined ? item.ownerId : nodeId, sortOrder: item.sortOrder ?? idx,
         resultSummary: item.resultSummary ?? null, sourceKind: item.sourceKind ?? null,
-        sourceId: item.sourceId ?? null, blockedBy: uniqueIds(item.blockedBy),
+        sourceId: item.sourceId ?? null, blockedBy: uniqueIds(item.blockedBy?.map((b) => mapRef(b) ?? b)),
       }));
       const stmt = this.#db.raw.prepare(INSERT_TASK_SQL);
       for (const t of prepared) {

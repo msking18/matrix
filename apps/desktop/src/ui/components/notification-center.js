@@ -22,6 +22,35 @@ function toastKindFor(severity) {
   return 'info';
 }
 
+const ACTIVE_CHAT_SUPPRESSED_TOPICS = new Set([
+  'turn.completed',
+  'turn.failed',
+  'subagent.failed',
+  'approval.required',
+  'file_lease.conflict',
+  'file_lease.shell_collision',
+]);
+
+/** Returns true when the user currently has the notification's chat open (including split-view panes). */
+export function isViewingNotificationChat(notif, state) {
+  if (!notif || state?.activeView !== 'harness') return false;
+  const targets = [];
+  if (Array.isArray(state.visibleHarnessTargets)) targets.push(...state.visibleHarnessTargets);
+  if (state.harnessTarget) targets.push({ ...state.harnessTarget, workspaceId: state.harnessTarget.workspaceId || state.workspaceId || '' });
+  return targets.some((t) => {
+    if (!t) return false;
+    if (notif.conversationId && t.mode === 'impromptu' && t.conversationId === notif.conversationId) return true;
+    const tWs = t.workspaceId || state.workspaceId || '';
+    if (notif.nodeId && t.mode === 'project' && t.nodeId === notif.nodeId && (!notif.workspaceId || !tWs || notif.workspaceId === tWs)) return true;
+    return false;
+  });
+}
+
+/** Returns true when a chat-scoped notification should be suppressed because the user is actively viewing that chat. */
+export function shouldSuppressActiveChatNotification(notif, { winFocused, state }) {
+  return Boolean(winFocused && notif && ACTIVE_CHAT_SUPPRESSED_TOPICS.has(notif.topic) && isViewingNotificationChat(notif, state));
+}
+
 /** Navigates the app shell to the target associated with a notification. */
 export async function navigateNotificationTarget(ctx, navTarget) {
   if (!navTarget || !ctx) return;
@@ -175,14 +204,6 @@ export function mountNotificationCenter(anchorBtn, ctx) {
     void refresh();
   };
 
-  const isViewingTarget = (notif) => {
-    const ht = ctx?.state?.harnessTarget;
-    if (ctx?.state?.activeView !== 'harness' || !ht) return false;
-    if (notif.conversationId && ht.mode === 'impromptu' && ht.conversationId === notif.conversationId) return true;
-    if (notif.nodeId && ht.mode === 'project' && ht.nodeId === notif.nodeId) return true;
-    return false;
-  };
-
   const handleEvent = async (evt) => {
     const topic = evt?.topic;
     if (topic === 'notification.updated') {
@@ -202,16 +223,20 @@ export function mountNotificationCenter(anchorBtn, ctx) {
     if (topic !== 'notification.created') return;
     const notif = evt?.payload?.notification;
     if (!notif) return;
+
+    const winFocused = typeof window !== 'undefined' && typeof window.matrixDesktop?.isWindowFocused === 'function'
+      ? await window.matrixDesktop.isWindowFocused().catch(() => true)
+      : (typeof document !== 'undefined' ? !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus()) : true);
+
+    if (shouldSuppressActiveChatNotification(notif, { winFocused, state: ctx?.state })) {
+      void ctx?.invokeIpc?.('notifications:dismiss', { id: notif.id })?.catch?.(() => {});
+      return;
+    }
+
     notifications = [notif, ...notifications.filter((n) => n.id !== notif.id)].slice(0, 200);
     unreadCount = typeof evt?.payload?.unreadCount === 'number' ? evt.payload.unreadCount : unreadCount + 1;
     syncBadge();
     renderList();
-
-    const winFocused = typeof window !== 'undefined' && typeof window.matrixDesktop?.isWindowFocused === 'function'
-      ? await window.matrixDesktop.isWindowFocused().catch(() => true)
-      : (typeof document !== 'undefined' ? !document.hidden : true);
-
-    if (notif.topic === 'turn.completed' && winFocused && isViewingTarget(notif)) return;
 
     showMxToast(notif.title, {
       kind: toastKindFor(notif.severity),

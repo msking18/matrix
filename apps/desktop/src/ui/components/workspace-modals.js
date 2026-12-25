@@ -48,11 +48,21 @@ export function mountModal(title, isDrawer, renderBody) {
     onClick: (ev) => { if (ev.target === bd) close(); },
   }, dlg);
 
-  const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+  const opener = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') { close(); return; }
+    if (ev.key !== 'Tab' || typeof dlg.querySelectorAll !== 'function') return;
+    const focusables = [...dlg.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    if (!focusables.length) return;
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus?.(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus?.(); }
+  };
   const close = () => {
     window.removeEventListener('keydown', onKey);
     if (activeClose === close) activeClose = null;
     bd.remove();
+    opener?.focus?.();
   };
   activeClose = close;
   closeBtn.addEventListener('click', close);

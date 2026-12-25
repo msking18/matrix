@@ -1,0 +1,197 @@
+/* inspector-file-tree.css: Collapsible multi-root file tree & fuzzy search list for the Inspector Files tab. */
+.ft-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ft-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--mx-s2);
+  font-size: var(--mx-fs-small);
+}
+.ft-tool-btn {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  background: var(--mx-raised);
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-caption);
+  cursor: pointer;
+  padding: 0;
+}
+.ft-tool-btn:hover { color: var(--mx-ink-1); border-color: var(--mx-line-control); background: var(--mx-sel); }
+.ft-tool-btn[aria-pressed="true"] {
+  color: var(--mx-ink-1);
+  background: var(--mx-sel);
+  border-color: var(--mx-line-strong);
+  font-weight: 600;
+}
+
+.ft-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s1);
+  min-width: 0;
+  min-height: 0;
+}
+.ft-tree, .ft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ft-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  padding: 0 6px;
+  border-radius: var(--mx-r-data);
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-small);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  min-width: 0;
+}
+.ft-row:hover, .ft-row.is-focused, .ft-row:focus-visible {
+  background: var(--mx-sel);
+  color: var(--mx-ink-1);
+}
+.ft-row.is-dim { opacity: 0.62; }
+.ft-root-hdr {
+  font-weight: 600;
+  color: var(--mx-ink-1);
+  margin-top: 2px;
+  padding-left: 2px;
+}
+.ft-root-tag {
+  padding: 0 4px;
+  border-radius: var(--mx-r-data);
+  border: 1px solid var(--mx-line);
+  background: var(--mx-raised);
+  color: var(--mx-ink-3);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  flex: none;
+}
+
+.ft-guide {
+  width: 11px;
+  align-self: stretch;
+  flex: none;
+  border-left: 1px solid var(--mx-line-subtle);
+  margin-left: 5px;
+}
+.ft-chev {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mx-ink-3);
+  transition: transform 0.12s ease;
+}
+.ft-chev.is-open { transform: rotate(90deg); }
+.ft-chev.is-empty { visibility: hidden; }
+
+.ft-ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mx-ink-3);
+}
+.ft-ic.is-dir { color: var(--mx-ink-2); }
+.ft-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-sep { color: var(--mx-ink-3); margin: 0 2px; }
+
+.ft-flat-row {
+  min-height: 30px;
+  padding: 3px 6px;
+  gap: 6px;
+}
+.ft-flat-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.ft-parent {
+  font-size: 10px;
+  color: var(--mx-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ft-status {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.ft-status.is-created { color: var(--mx-ok); }
+.ft-status.is-edited { color: var(--mx-warn); }
+.ft-status.is-deleted { color: var(--mx-danger); }
+.ft-status.is-read { color: var(--mx-prov-gemini); }
+.ft-status.is-attached { color: var(--mx-ink-3); }
+
+.ft-dir-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mx-warn);
+  flex: none;
+}
+
+.ft-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.ft-row:hover .ft-row-actions,
+.ft-row:focus-within .ft-row-actions { display: inline-flex; }
+.ft-act-btn {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--mx-r-data);
+  background: transparent;
+  color: var(--mx-ink-3);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+.ft-act-btn:hover { background: var(--mx-raised); color: var(--mx-ink-1); }
+
+.ft-empty, .ft-loading {
+  padding: 8px 4px;
+  font-size: var(--mx-fs-caption);
+  color: var(--mx-ink-3);
+  line-height: 1.45;
+}

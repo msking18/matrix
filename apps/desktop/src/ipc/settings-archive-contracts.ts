@@ -10,8 +10,9 @@ import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
 import type { ProviderId } from '../../../../packages/shared-types/src/index.ts';
 import type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig } from '../server/registry/global-settings-store.ts';
 import type { CrossProjectCheckpointCleanupResult } from '../server/workspace/checkpoint-cleanup.helper.ts';
+import type { WorkspaceTreeResult } from '../server/workspace/workspace-tree.helper.ts';
 
-export type { CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig };
+export type { CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig, WorkspaceTreeResult };
 
 /** Live host sandbox capabilities and effective containment tier surfaced in Settings. */
 export interface SandboxStatusSnapshot {
@@ -64,6 +65,10 @@ export interface SettingsArchiveIpcChannelMap {
   'workspace:searchFiles': {
     req: { query?: string; limit?: number; includeFolders?: boolean } | undefined;
     res: { files: string[]; folders?: string[] };
+  };
+  'workspace:listTree': {
+    req: { dirPath?: string; showHidden?: boolean; compact?: boolean; conversationId?: string } | undefined;
+    res: WorkspaceTreeResult;
   };
   'workspace:detectStack': { req: { dirPath?: string } | undefined; res: { dirPath: string; tags: string[] } };
   'finops:updateModelPricing': {

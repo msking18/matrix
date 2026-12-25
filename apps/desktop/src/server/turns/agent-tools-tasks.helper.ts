@@ -35,7 +35,7 @@ const CHECKLIST_UPDATE_PROPS = {
 };
 
 export const PROJECT_TASK_TOOLS: NormalizedToolDefinition[] = [
-  def('set_tasks', 'Create or replace the ordered task graph for this conversation node (use upfront for 3+ step tasks).', { tasks: { type: 'array', description: 'Ordered list of tasks to persist.', items: { type: 'object', properties: GRAPH_ITEM_PROPS, required: ['title'] } } }, ['tasks']),
+  def('set_tasks', 'Create or replace the ordered task graph for this conversation node (replaces all existing tasks for this node; call list_tasks first and include existing tasks if appending).', { tasks: { type: 'array', description: 'Ordered list of tasks to persist.', items: { type: 'object', properties: GRAPH_ITEM_PROPS, required: ['title'] } } }, ['tasks']),
   def('update_task', 'Update status, summary, hierarchy, owner, or blockers of an existing task by taskId.', {
     ...CHECKLIST_UPDATE_PROPS, parentTaskId: { type: 'string', description: 'Updated parent task ID (or empty string to clear).' },
     ownerKind: { type: 'string', enum: [...OWNER_ENUM], description: 'Updated owner kind.' }, ownerId: { type: 'string', description: 'Updated owner ID.' },
@@ -48,7 +48,7 @@ export const PROJECT_TASK_TOOLS: NormalizedToolDefinition[] = [
 ];
 
 export const IMPROMPTU_TASK_TOOLS: NormalizedToolDefinition[] = [
-  def('set_tasks', 'Create or replace the ordered checklist tasks for this impromptu chat (use upfront for 3+ step tasks).', { tasks: { type: 'array', description: 'Ordered checklist items to persist.', items: { type: 'object', properties: CHECKLIST_ITEM_PROPS, required: ['title'] } } }, ['tasks']),
+  def('set_tasks', 'Create or replace the ordered checklist tasks for this impromptu chat (replaces all existing tasks for this chat; call list_tasks first and include existing tasks if appending).', { tasks: { type: 'array', description: 'Ordered checklist items to persist.', items: { type: 'object', properties: CHECKLIST_ITEM_PROPS, required: ['title'] } } }, ['tasks']),
   def('update_task', 'Update status, title, description, sortOrder, or resultSummary of an existing impromptu checklist task.', CHECKLIST_UPDATE_PROPS, ['taskId']),
   def('list_tasks', 'List checklist tasks for the current impromptu conversation.', { status: { type: 'string', enum: [...STATUS_ENUM], description: 'Optional status filter.' } }),
 ];

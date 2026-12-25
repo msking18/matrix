@@ -14,11 +14,13 @@ import {
   assertTemporaryLinkAllowed, compileParentDigestBody, mergeHandoffPackets, pruneTargetNodeHandoffDb, wouldCreateCycle,
 } from './cognitive-handoff.helper.ts';
 import {
-  applyLayoutToState, deleteGroupFromState, enrichFlowGraph,
-  loadGraphOverlayState, removeOverlayNodes, resolveNodeOverlay, saveGraphOverlayState, upsertGroupInState,
+  applyLayoutToState, BUILTIN_PHASES, deleteGroupFromState, enrichFlowGraph,
+  loadGraphOverlayState, normalizePhaseTag, registerCustomPhase, removeOverlayNodes, resolveNodeOverlay, saveGraphOverlayState, upsertGroupInState,
   type ConversationGroupRecord, type ConversationNodeOverlay, type ConversationPhase,
   type GraphOverlayState, type GroupColor, type ProjectSummaryCard,
 } from './project-graph-overlay.helper.ts';
+
+export { BUILTIN_PHASES, normalizePhaseTag };
 
 export type {
   ConversationGroupRecord, ConversationNodeOverlay, ConversationPhase,
@@ -32,7 +34,7 @@ export class ProjectGraphService {
   private readonly seedDemo: boolean;
   private readonly defaultDagRepo?: DagRepository;
   private readonly defaultProjectId?: string;
-  private state: GraphOverlayState = { groups: [], nodeMeta: {}, nodePositions: {} };
+  private state: GraphOverlayState = { groups: [], nodeMeta: {}, nodePositions: {}, customPhases: [] };
   private seq = 0;
 
   /** @param workspaceDir Initial workspace directory path. */
@@ -51,8 +53,10 @@ export class ProjectGraphService {
   isTemporaryNode(nodeId: string): boolean { return Boolean(this.getNodeOverlay(nodeId).isTemporary); }
   /** Lists all conversation groups configured for the active project workspace. */
   listGroups(): ConversationGroupRecord[] { return this.state.groups.map((g) => ({ ...g })); }
-  /** Enriches a React Flow graph payload with phase, group metadata, saved coordinates, and temporary flags. */
-  enrichFlowGraph(graph: ReactFlowGraphPayload): ReactFlowGraphPayload & { groups: ConversationGroupRecord[] } { return enrichFlowGraph(graph, this.state, this.seedDemo); }
+  /** Lists all per-project custom phase tags configured in `.matrix/conversation-graph.json`. */
+  listCustomPhases(): string[] { return [...this.state.customPhases]; }
+  /** Enriches a React Flow graph payload with phase, group metadata, custom tags, saved coordinates, and temporary flags. */
+  enrichFlowGraph(graph: ReactFlowGraphPayload): ReactFlowGraphPayload & { groups: ConversationGroupRecord[]; customPhases: string[] } { return enrichFlowGraph(graph, this.state, this.seedDemo); }
   /** Creates a new conversation node, persists its phase/group/ephemeral overlay, and optionally links a parent node. */
   createConversationNode(dagRepo: DagRepository, projectId: string, input: { title: string; phase?: ConversationPhase; role?: AgentRole; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: import('../../../../packages/shared-types/src/index.ts').ThinkingLevel; orchestrateEnabled?: boolean; groupId?: string | null; parentNodeId?: string | null; isTemporary?: boolean; nodeType?: ConversationNodeRecord['nodeType'] }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript'>): { node: ConversationNodeRecord; overlay: ConversationNodeOverlay; edge?: ConversationEdgeRecord; handoffMarkdown?: string } {
     const title = input?.title?.trim() ?? '';
@@ -68,17 +72,19 @@ export class ProjectGraphService {
       activeModelId: input.modelId?.trim() || 'gemini-2.5-pro', activeApiKeyId: input.apiKeyId ?? null, activeThinkingLevel: input.thinkingLevel ?? 'auto', orchestrateEnabled: Boolean(input.orchestrateEnabled), memoryNodeIds: [], status: 'IDLE', createdAt: new Date().toISOString(),
     };
     dagRepo.createNode(node);
-    const overlay: ConversationNodeOverlay = { phase: input.phase ?? 'DESIGN', groupId: input.groupId ?? null, isTemporary: Boolean(input.isTemporary) };
+    const overlay: ConversationNodeOverlay = { phase: registerCustomPhase(this.state, input.phase ?? 'DESIGN'), groupId: input.groupId ?? null, isTemporary: Boolean(input.isTemporary) };
     this.state.nodeMeta[node.id] = overlay; this.saveState();
     if (!input.parentNodeId) return { node, overlay };
     const linked = this.linkConversationNodes(dagRepo, projectId, { sourceNodeId: input.parentNodeId, targetNodeId: node.id, reason: 'Parent conversation branch handoff' }, turnsRepo);
     return { node: { ...node, cognitiveHandoffMd: linked.handoffMarkdown }, overlay, edge: linked.edge, handoffMarkdown: linked.handoffMarkdown };
   }
-  /** Updates a conversation node's SQLite title/provider/model and/or its persisted phase, group, and temporary overlay. */
-  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }): { nodeId: string; title?: string; overlay: ConversationNodeOverlay } {
+  /** Updates a conversation node's SQLite title/status/provider/model and/or its persisted phase, group, and temporary overlay. */
+  updateConversationNode(db: MatrixDatabase, input: { nodeId: string; title?: string; status?: 'IDLE' | 'COMPLETED'; phase?: ConversationPhase; groupId?: string | null; isTemporary?: boolean; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }): { nodeId: string; title?: string; status?: 'IDLE' | 'COMPLETED'; overlay: ConversationNodeOverlay; customPhases: string[] } {
     const cur = this.getNodeOverlay(input.nodeId), nextTitle = input.title?.trim(), nextModelId = input.modelId?.trim();
+    const nextStatus = input.status === 'IDLE' || input.status === 'COMPLETED' ? input.status : undefined;
     const sets: string[] = [], params: Array<string | number | null> = [];
     if (nextTitle) { sets.push('title = ?'); params.push(nextTitle); }
+    if (nextStatus) { sets.push('status = ?'); params.push(nextStatus); }
     if (input.provider) { sets.push('active_provider = ?'); params.push(input.provider); }
     if (nextModelId) { sets.push('active_model_id = ?'); params.push(nextModelId); }
     if (input.apiKeyId !== undefined) { sets.push('active_api_key_id = ?'); params.push(input.apiKeyId ?? null); }
@@ -86,12 +92,13 @@ export class ProjectGraphService {
     if (input.orchestrateEnabled !== undefined) { sets.push('orchestrate_enabled = ?'); params.push(input.orchestrateEnabled ? 1 : 0); }
     if (input.orchestrationOverride !== undefined) { sets.push('orchestration_json = ?'); params.push(input.orchestrationOverride ? JSON.stringify(input.orchestrationOverride) : null); }
     if (sets.length > 0) db.raw.prepare(`UPDATE conversation_nodes SET ${sets.join(', ')} WHERE id = ?`).run(...params, input.nodeId);
+    const nextPhase = input.phase !== undefined ? registerCustomPhase(this.state, input.phase) : cur.phase;
     const overlay: ConversationNodeOverlay = {
-      phase: input.phase ?? cur.phase, groupId: input.groupId !== undefined ? input.groupId : cur.groupId,
+      phase: nextPhase, groupId: input.groupId !== undefined ? input.groupId : cur.groupId,
       isTemporary: input.isTemporary !== undefined ? Boolean(input.isTemporary) : cur.isTemporary,
     };
     this.state.nodeMeta[input.nodeId] = overlay; this.saveState();
-    return { nodeId: input.nodeId, ...(nextTitle ? { title: nextTitle } : {}), overlay };
+    return { nodeId: input.nodeId, ...(nextTitle ? { title: nextTitle } : {}), ...(nextStatus ? { status: nextStatus } : {}), overlay, customPhases: [...this.state.customPhases] };
   }
   /** Connects two conversation nodes with a `HOT_SWAP_HANDOFF` edge and synthesizes a compact `<MATRIX_COGNITIVE_HANDOFF>` digest. */
   linkConversationNodes(dagRepo: DagRepository, projectId: string, input: { sourceNodeId: string; targetNodeId: string; reason?: string; handoffMode?: 'merge' | 'overwrite' }, turnsRepo?: Pick<TurnsRepository, 'listNodeTranscript' | 'createTurn'>, db?: MatrixDatabase): { edge: ConversationEdgeRecord; handoffMarkdown: string; unlinkedSourceIds?: string[] } {

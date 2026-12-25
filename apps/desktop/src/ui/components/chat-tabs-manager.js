@@ -13,7 +13,7 @@ const wsKeyOf = (wsId) => String(wsId || '').trim() || '__global__';
  * Creates a per-project multi-chat tab + cross-project 2-pane split view controller.
  * Each pane mounts an independent `mountHarness` instance with isolated cleanup and SSE streams.
  */
-export function createChatTabsManager(container, { ctx, mountHarness }) {
+export function createChatTabsManager(container, { ctx, mountHarness, onTabsChanged, onTabActivated }) {
   const tabsByProject = new Map();
   const stateByProject = new Map();
   const paneCache = new Map();
@@ -50,9 +50,35 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     }
   };
 
+  const notifyDetach = () => {
+    for (const entry of paneCache.values()) {
+      if (entry.bodyEl?.isConnected) {
+        try { entry.paneState?.onPaneDetach?.(); } catch { /* ignore */ }
+      }
+    }
+  };
+
+  const detach = () => {
+    notifyDetach();
+    if (ctx?.state) ctx.state.visibleHarnessTargets = [];
+  };
+
   const cleanupPanes = () => {
     renderSeq += 1;
     for (const key of [...paneCache.keys()]) evictPane(key);
+    if (ctx?.state) ctx.state.visibleHarnessTargets = [];
+  };
+
+  const emitTabsChanged = () => {
+    try { onTabsChanged?.(); } catch { /* ignore */ }
+  };
+
+  const syncTargetFromTab = (tab) => {
+    if (!tab || !ctx?.state) return;
+    ctx.state.harnessTarget = tab.mode === 'impromptu'
+      ? { mode: 'impromptu', conversationId: tab.conversationId }
+      : { mode: 'project', nodeId: tab.nodeId };
+    if (tab.nodeId) ctx.state.selectedNodeId = tab.nodeId;
   };
 
   const resolveTabMeta = (spec) => {
@@ -102,6 +128,8 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
           }
         }
         void renderTabs(wsKey);
+        emitTabsChanged();
+        if (!shift && picked) onTabActivated?.(picked);
       },
       onOpenExisting: (spec) => openTab(spec),
       onOpenInSplit: (spec) => openInSplit(wsKey, spec),
@@ -112,7 +140,16 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     const grid = mk('div', `chat-panes-grid${ps.split ? ' is-split' : ''}`);
     const primTab = tabs.find((t) => t.key === ps.primaryKey) || tabs[0] || null;
     const paneSpecs = ps.split ? [primTab, ps.secondaryTab || null] : [primTab];
+    if (ctx?.state) {
+      ctx.state.visibleHarnessTargets = paneSpecs.filter(Boolean).map((t) => ({
+        mode: t.mode,
+        workspaceId: t.workspaceId || ctx.state.workspaceId || '',
+        nodeId: t.nodeId,
+        conversationId: t.conversationId,
+      }));
+    }
 
+    notifyDetach();
     shell.append(strip, grid);
     container?.replaceChildren?.(shell);
 
@@ -132,6 +169,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     if (ps.split && ps.primaryKey && ps.primaryKey !== key && !ps.secondaryTab) ps.secondaryTab = tab;
     else ps.primaryKey = key;
     await renderTabs(wsKey);
+    emitTabsChanged();
     return tab;
   }
 
@@ -142,16 +180,18 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     if (wsKeyOf(tab.workspaceId) === wsKey && !tabs.some((t) => t.key === tab.key)) tabs.push(tab);
     ps.secondaryTab = tab;
     await renderTabs(wsKey);
+    emitTabsChanged();
   }
 
   async function pickCrossProjectChat(paneIdx, meta) {
     const { tabs, ps } = ensureProjectState(activeWsKey);
     const tab = makeTab(meta);
-    if (paneIdx === 1) { ps.secondaryTab = tab; await renderTabs(activeWsKey); return; }
+    if (paneIdx === 1) { ps.secondaryTab = tab; await renderTabs(activeWsKey); emitTabsChanged(); return; }
     if (wsKeyOf(tab.workspaceId) === activeWsKey) {
       if (!tabs.some((t) => t.key === tab.key)) tabs.push(tab);
       ps.primaryKey = tab.key;
       await renderTabs(activeWsKey);
+      emitTabsChanged();
       return;
     }
     await ctx?.switchWorkspace?.(tab.workspaceId, { nodeId: tab.nodeId });
@@ -167,6 +207,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     if (ps.secondaryTab?.key === key && wsKeyOf(ps.secondaryTab?.workspaceId) === wsKey) {
       ps.secondaryTab = tabs.find((t) => t.key !== ps.primaryKey) ?? null;
     }
+    emitTabsChanged();
     if (tabs.length === 0) { cleanupPanes(); await ctx?.switchView?.(ctx?.state?.workspaceDir ? 'dag' : 'launchpad'); return; }
     await renderTabs(wsKey);
   }
@@ -187,6 +228,7 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
       }
     }
     await renderTabs(wsKey);
+    emitTabsChanged();
   }
 
   async function toggleWorktree(workspaceId, nodeId) {
@@ -219,9 +261,36 @@ export function createChatTabsManager(container, { ctx, mountHarness }) {
     }
   }
 
+  const getOpenTabs = (wsId = activeWsKey) => {
+    const { tabs, ps } = ensureProjectState(wsKeyOf(wsId));
+    const activeTab = tabs.find((t) => t.key === ps.primaryKey) || tabs[0] || null;
+    return { tabs: [...tabs], primaryKey: ps.primaryKey, split: ps.split, secondaryTab: ps.secondaryTab, activeTab };
+  };
+
+  async function restoreActiveTabs(wsId) {
+    const wsKey = wsKeyOf(wsId ?? ctx?.state?.workspaceId);
+    const { tabs, ps } = ensureProjectState(wsKey);
+    if (tabs.length === 0) return false;
+    syncTargetFromTab(tabs.find((t) => t.key === ps.primaryKey) || tabs[0]);
+    await renderTabs(wsKey);
+    return true;
+  }
+
+  async function selectTabByKey(wsId, key) {
+    const wsKey = wsKeyOf(wsId ?? ctx?.state?.workspaceId);
+    const { tabs, ps } = ensureProjectState(wsKey);
+    const picked = tabs.find((t) => t.key === key);
+    if (!picked) return false;
+    ps.primaryKey = key;
+    syncTargetFromTab(picked);
+    await renderTabs(wsKey);
+    emitTabsChanged();
+    return true;
+  }
+
   return {
-    openTab, closeTab, toggleSplit, toggleWorktree,
-    clearProject: (wsId) => { const k = wsKeyOf(wsId); evictProjectPanes(k); tabsByProject.delete(k); stateByProject.delete(k); },
+    openTab, closeTab, toggleSplit, toggleWorktree, detach, getOpenTabs, restoreActiveTabs, selectTabByKey,
+    clearProject: (wsId) => { const k = wsKeyOf(wsId); evictProjectPanes(k); tabsByProject.delete(k); stateByProject.delete(k); emitTabsChanged(); },
     render: (wsId) => renderTabs(wsKeyOf(wsId ?? activeWsKey)),
     dispose: cleanupPanes,
   };

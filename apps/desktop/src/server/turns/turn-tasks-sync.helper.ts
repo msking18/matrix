@@ -12,6 +12,7 @@ import type { ImpromptuTasksStore } from '../registry/impromptu-tasks-store.ts';
 export interface TurnTaskSummaryItem {
   id: string;
   title: string;
+  description?: string;
   status: string;
   isReady?: boolean;
   blockedBy?: readonly string[];
@@ -61,7 +62,9 @@ export function formatTaskTurnContext(tasks: readonly TurnTaskSummaryItem[] | un
     const meta = [`id:${t.id}`];
     if (t.status === 'pending' && t.isReady) meta.push('ready');
     if (t.blockedBy?.length) meta.push(`blockedBy:${t.blockedBy.join(',')}`);
-    const line = `- [${t.status}] ${t.title} (${meta.join(', ')})`;
+    const descFlat = (t.description ?? '').replace(/\s+/g, ' ').trim();
+    const descSuffix = descFlat ? ` — ${descFlat.length > 80 ? `${descFlat.slice(0, 79)}…` : descFlat}` : '';
+    const line = `- [${t.status}] ${t.title} (${meta.join(', ')})${descSuffix}`;
     const suffix = i < active.length - 1 ? `\n... (+${active.length - i} more)` : '';
     if (total + 1 + line.length + suffix.length > maxChars && lines.length > 1) {
       lines.push(`... (+${active.length - i} more)`);
@@ -72,6 +75,21 @@ export function formatTaskTurnContext(tasks: readonly TurnTaskSummaryItem[] | un
   }
   const out = lines.join('\n');
   return out.length > maxChars ? out.slice(0, maxChars) : out;
+}
+
+/** Builds a one-shot `<system_reminder>` when a turn tries to exit with `in_progress` tasks left open. */
+export function buildPreExitTaskUpdateNudge(tasks: readonly TurnTaskSummaryItem[] | undefined): string | null {
+  const active = (tasks ?? []).filter((t) => t.status === 'in_progress');
+  if (active.length === 0) return null;
+  const shown = active.slice(0, 6).map((t) => `- [id:${t.id}] ${t.title}`);
+  if (active.length > 6) shown.push(`- … (+${active.length - 6} more)`);
+  return [
+    '<system_reminder>',
+    `You still have ${active.length} task(s) marked in_progress:`,
+    ...shown,
+    'Before concluding, call update_task to mark each finished/failed/blocked task accurately (with a brief resultSummary), then provide your final response.',
+    '</system_reminder>',
+  ].join('\n');
 }
 
 /** Loads current tasks for the active Project node or Impromptu conversation scope. */

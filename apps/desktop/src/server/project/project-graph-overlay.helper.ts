@@ -7,8 +7,16 @@ import type { ReactFlowGraphPayload } from '../../ipc/ipc-contracts.ts';
 import { compileParentDigestBody, mergeHandoffPackets } from './cognitive-handoff.helper.ts';
 import { sanitizeNodePositions } from './project-init-helper.ts';
 
-/** Lifecycle phase assigned to a conversation node inside a project workflow. */
-export type ConversationPhase = 'DESIGN' | 'PLAN' | 'EXECUTE' | 'REVIEW';
+/** Built-in lifecycle phase tags available on every project graph. */
+export const BUILTIN_PHASES = ['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW'] as const;
+const BUILTIN_PHASE_SET = new Set<string>(BUILTIN_PHASES);
+/** Lifecycle phase/tag assigned to a conversation node inside a project workflow (built-in or per-project custom). */
+export type ConversationPhase = string;
+/** Normalizes a phase tag (trimmed, collapsed whitespace, uppercase, max 24 chars). */
+export function normalizePhaseTag(raw: unknown): string {
+  const s = String(raw ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 24);
+  return s || 'DESIGN';
+}
 /** Accent color palette token for conversation grouping clusters. */
 export type GroupColor = 'indigo' | 'emerald' | 'violet' | 'amber' | 'cyan';
 /** Logical conversation group cluster uniting related design, plan, or execution nodes. */
@@ -23,6 +31,16 @@ export interface GraphOverlayState {
   groups: ConversationGroupRecord[];
   nodeMeta: Record<string, ConversationNodeOverlay>;
   nodePositions: Record<string, { x: number; y: number }>;
+  customPhases: string[];
+}
+
+/** Normalizes and registers a custom phase tag into `state.customPhases` if not built-in (max 24 custom tags). */
+export function registerCustomPhase(state: GraphOverlayState, rawPhase: unknown): string {
+  const tag = normalizePhaseTag(rawPhase);
+  if (!BUILTIN_PHASE_SET.has(tag) && !state.customPhases.includes(tag) && state.customPhases.length < 24) {
+    state.customPhases.push(tag);
+  }
+  return tag;
 }
 
 const SEEDED_NODE_OVERLAYS: Record<string, ConversationNodeOverlay> = {
@@ -43,14 +61,18 @@ export function loadGraphOverlayState(workspaceDir: string, seedDemo: boolean): 
     groups: seedDemo ? [{ id: 'grp-design-plan', name: 'Discovery, Design & Plan', color: 'indigo', createdAt: now }, { id: 'grp-exec-verify', name: 'Implementation & Verification', color: 'emerald', createdAt: now }] : [],
     nodeMeta: seedDemo ? Object.fromEntries(Object.entries(SEEDED_NODE_OVERLAYS).map(([k, v]) => [k, { ...v }])) : {},
     nodePositions: {},
+    customPhases: [],
   };
   const file = join(workspaceDir, '.matrix', 'conversation-graph.json');
   if (!existsSync(file)) return state;
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { groups?: ConversationGroupRecord[]; nodeMeta?: Record<string, ConversationNodeOverlay>; nodePositions?: unknown };
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { groups?: ConversationGroupRecord[]; nodeMeta?: Record<string, ConversationNodeOverlay>; nodePositions?: unknown; customPhases?: unknown };
     if (Array.isArray(parsed.groups)) state.groups = parsed.groups;
     if (parsed.nodeMeta && typeof parsed.nodeMeta === 'object') state.nodeMeta = { ...state.nodeMeta, ...parsed.nodeMeta };
     state.nodePositions = sanitizeNodePositions(parsed.nodePositions);
+    if (Array.isArray(parsed.customPhases)) {
+      for (const cp of parsed.customPhases) registerCustomPhase(state, cp);
+    }
   } catch { /* fallback to defaults */ }
   return state;
 }
@@ -59,17 +81,17 @@ export function loadGraphOverlayState(workspaceDir: string, seedDemo: boolean): 
 export function saveGraphOverlayState(workspaceDir: string, state: GraphOverlayState): void {
   const dir = join(workspaceDir, '.matrix');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'conversation-graph.json'), JSON.stringify({ groups: state.groups, nodeMeta: state.nodeMeta, nodePositions: state.nodePositions }, null, 2), 'utf8');
+  writeFileSync(join(dir, 'conversation-graph.json'), JSON.stringify({ groups: state.groups, nodeMeta: state.nodeMeta, nodePositions: state.nodePositions, customPhases: state.customPhases }, null, 2), 'utf8');
 }
 
-/** Enriches a React Flow graph payload with phase, group metadata, saved coordinates, and temporary flags. */
-export function enrichFlowGraph(graph: ReactFlowGraphPayload, state: GraphOverlayState, seedDemo: boolean): ReactFlowGraphPayload & { groups: ConversationGroupRecord[] } {
+/** Enriches a React Flow graph payload with phase, group metadata, custom tags, saved coordinates, and temporary flags. */
+export function enrichFlowGraph(graph: ReactFlowGraphPayload, state: GraphOverlayState, seedDemo: boolean): ReactFlowGraphPayload & { groups: ConversationGroupRecord[]; customPhases: string[] } {
   const groups = state.groups.map((g) => ({ ...g })), byId = new Map(groups.map((g) => [g.id, g]));
   const nodes = graph.nodes.map((n) => {
     const ov = resolveNodeOverlay(state, seedDemo, n.id), grp = ov.groupId ? byId.get(ov.groupId) : undefined, pos = state.nodePositions[n.id];
     return { ...n, ...(pos ? { position: { ...pos } } : {}), data: { ...n.data, phase: ov.phase, groupId: ov.groupId, groupName: grp?.name ?? null, groupColor: grp?.color ?? null, isTemporary: ov.isTemporary } };
   });
-  return { ...graph, groups, nodes };
+  return { ...graph, groups, customPhases: [...state.customPhases], nodes };
 }
 
 /** Synthesizes a compact `<MATRIX_COGNITIVE_HANDOFF>` digest when linking two conversation nodes. */

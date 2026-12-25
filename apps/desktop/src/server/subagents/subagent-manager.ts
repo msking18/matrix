@@ -157,7 +157,7 @@ export class SubAgentManager {
     const resolved = resolveSubAgentModel(params.settings, role, { provider: params.parentTarget.provider, modelId: params.parentTarget.modelId, apiKeyId: params.parentTarget.apiKeyId, thinkingLevel: params.thinkingLevel }, params.projectOverrides);
     const batchId = params.batchId?.trim() || `batch-${subagentId}`, isBackground = Boolean(params.background), parentNodeId = params.parentTarget.nodeId ?? 'root';
     const run: SubAgentRunView = {
-      subagentId, parentNodeId, role, provider: resolved.provider, modelId: resolved.modelId, apiKeyId: resolved.apiKeyId ?? params.parentTarget.apiKeyId ?? null,
+      subagentId, parentNodeId, role, provider: resolved.provider, modelId: resolved.modelId, apiKeyId: resolved.apiKeyId ?? (resolved.provider === params.parentTarget.provider ? params.parentTarget.apiKeyId : null) ?? null,
       task: params.task.trim(), status: 'RUNNING', checkpointId, editedFiles: [], totalTokens: 0, costUsd: 0,
       summary: '', reasoningText: '', reverted: false, steps: [], messages: [{ role: 'user', content: params.task.trim(), createdAt }], createdAt,
       isolation: params.isolation ?? 'shared',

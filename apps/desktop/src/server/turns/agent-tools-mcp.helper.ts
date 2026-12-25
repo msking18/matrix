@@ -170,7 +170,10 @@ export async function runGetMcpPrompt(p: McpExecParams): Promise<string> {
 /** Formats enabled MCP servers & 1-line enabled tool descriptions for `list_capabilities`. */
 export function formatCapabilitiesMcpServers(reg: McpToolRegistryLike | undefined, mode: 'project' | 'impromptu', ws?: McpWsSettings): Array<{ serverId: string; transport: string; pinnedTools: string[] }> {
   const effWs = mode === 'project' ? ws : undefined;
-  return (reg?.listCatalog() ?? []).filter((m) => !isMcpServerDisabled(m, effWs)).map((m) => {
+  return (reg?.listCatalog() ?? [])
+    .filter((m) => mode !== 'impromptu' || m.scope !== 'workspace')
+    .filter((m) => !isMcpServerDisabled(m, effWs))
+    .map((m) => {
     const manuals = manualMap(reg, m);
     return { serverId: m.serverId, transport: m.transport, pinnedTools: m.pinnedTools.filter((t) => !isMcpToolDisabled(m.serverId, t, effWs)).map((t) => { const d = oneLine(t.description ?? manuals.get(t.name)?.description); return d ? `${t.name} — ${d}` : t.name; }) };
   });

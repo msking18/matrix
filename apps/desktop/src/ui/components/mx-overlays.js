@@ -115,7 +115,9 @@ export function showMxToast(message, { kind = 'info', actionLabel = '', onAction
   const root = document.getElementById('toast-root');
   if (!root) return;
   root.className = 'mx-toast-stack';
-  const toast = h('div', { className: 'mx-toast', dataset: { kind, ...(entityId ? { entityId } : {}) } },
+  root.setAttribute?.('aria-live', 'polite');
+  root.setAttribute?.('aria-atomic', 'false');
+  const toast = h('div', { className: 'mx-toast', role: kind === 'error' ? 'alert' : 'status', dataset: { kind, ...(entityId ? { entityId } : {}) } },
     kind === 'error' ? icon('failed', { size: 16 }) : null,
     h('span', null, String(message)),
     actionLabel ? h('button', { className: 'mx-btn mx-btn--sm', type: 'button', onClick: () => { toast.remove(); onAction?.(); } }, actionLabel) : null,

@@ -87,9 +87,13 @@ export function formatBoundedReadFile(
 }
 
 /** Caps `load_skill` markdown output so giant skill manifests don't bloat multi-step loops. */
-export function capSkillBody(markdown: string, maxChars = 8_000): string {
+export function capSkillBody(markdown: string, maxChars = 24_000, skillPath?: string): string {
   if (markdown.length <= maxChars) return markdown;
-  return `${markdown.slice(0, maxChars).trimEnd()}\n\n…[skill truncated ${markdown.length - maxChars} chars for token budget]`;
+  const omitted = markdown.length - maxChars;
+  const hint = skillPath
+    ? `; call read_file("${skillPath}") if you need the remaining sections`
+    : '';
+  return `${markdown.slice(0, maxChars).trimEnd()}\n\n…[skill truncated ${omitted} chars for token budget${hint}]`;
 }
 
 /** Builds a filtered, description-capped JSON payload for `list_capabilities`. */

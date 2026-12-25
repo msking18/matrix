@@ -10,6 +10,7 @@ import { applyAppearanceSettings, mountSettingsView } from './views/settings.vie
 import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
 import { mountAutomationsStudioView } from './views/automations-studio.view.js';
 import { openCommandPalette } from './components/command-palette.js';
+import { matchesShortcut, resolveShortcuts } from './components/keyboard-shortcuts.js';
 import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
 import { renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
 import { openAddProjectModal } from './components/workspace-modals.js';
@@ -20,6 +21,7 @@ import { loadLastModelSelection } from './components/harness-draft-store.js';
 import { createChatTabsManager } from './components/chat-tabs-manager.js';
 import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
 import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
+import { createShellNavHistory } from './components/shell-nav-history.js';
 import { openTerminalPopupModal } from './components/terminal-popup-modal.js';
 import { mountNotificationCenter } from './components/notification-center.js';
 
@@ -47,11 +49,12 @@ export function createAppController() {
     settings: null, highlightedNodeId: null, hardware: null, finops: null, activeProvider: lastSel?.provider || 'gemini', activeModelId: lastSel?.modelId || 'gemini-2.5-pro', activeModel: lastSel?.activeModel || 'Gemini 2.5 Pro', thinkingLevel: lastSel?.thinkingLevel || 'auto', orchestration: null,
     selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null, vaultTab: null,
   };
-  let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null, dockCtrl = null, manualPanelOverride = null;
+  let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null, navHistory = null, manualPanelOverride = null, explicitHarnessTarget = false, pendingTabSelect = null;
   const els = Object.fromEntries([
     'main-view', 'project-bar', 'hardware-pill', 'spend-ticker', 'workspace-badge', 'vcs-badge', 'sidebar-conversations',
     'sidebar-quick-chats', 'new-quick-chat-btn', 'automations-rail-btn', 'refresh-telemetry-btn', 'workspace-switcher-btn', 'workspace-settings-btn', 'new-conversation-btn',
     'settings-btn', 'keys-rail-btn', 'dock-toggle-btn', 'sidebar-rail', 'sidebar-collapse-btn', 'conversations-panel', 'cmdk-btn', 'crumb-workspace', 'crumb-node', 'crumb-phase',
+    'chats-rail-btn', 'chats-rail-badge', 'nav-back-btn', 'nav-forward-btn', 'return-chat-wrap',
     'sidebar-runtime-label', 'os-latency', 'os-engine-status', 'os-engine-dot', 'sb-engine-btn', 'sb-hw-btn', 'sb-spend-btn',
   ].map((id) => [id, document.getElementById(id)]));
   const railButtons = Array.from(document.querySelectorAll('#sidebar-rail [data-view]'));
@@ -72,7 +75,7 @@ export function createAppController() {
     const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'impromptu';
     const conv = isImp ? state.impromptuConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
     setText('crumb-workspace', state.workspaceName || parts[parts.length - 1] || 'No Project');
-    const nodeText = state.activeView === 'harness' ? (isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || state.selectedNodeId || 'Chat')) : state.activeView === 'vault' && state.vaultTab === 'vault' ? 'Keys' : (VIEW_TITLES[state.activeView] || 'Home');
+    const nodeText = state.activeView === 'harness' ? (isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || chatTabs?.getOpenTabs?.(state.workspaceId)?.activeTab?.title || state.selectedNodeId || 'Chat')) : state.activeView === 'vault' && state.vaultTab === 'vault' ? 'Keys' : (VIEW_TITLES[state.activeView] || 'Home');
     setText('crumb-node', nodeText);
     setText('crumb-phase', (state.activeView === 'settings' || state.activeView === 'workspace-settings') ? 'CONFIG' : state.activeView === 'swarms' ? 'SWARM' : state.activeView === 'automations' ? 'STUDIO' : isImp ? 'ISOLATED' : (state.selectedNodePhase || 'IDLE'));
   }
@@ -92,7 +95,7 @@ export function createAppController() {
     if (els['workspace-badge']) { const p = String(state.workspaceDir || '').split(/[\\/]/).filter(Boolean); els['workspace-badge'].textContent = state.workspaceName || p[p.length - 1] || 'No Project'; els['workspace-badge'].title = state.workspaceDir || 'No project workspace open'; }
     if (els['workspace-settings-btn']) els['workspace-settings-btn'].disabled = !state.workspaceDir;
     setText('vcs-badge', state.workspaceDir ? state.vcsKind : '—');
-    syncCrumbs(); projectBar?.render?.();
+    syncCrumbs(); projectBar?.render?.(); navHistory?.syncUi?.();
   }
 
   const refreshTopTelemetry = () => refreshShellTelemetry(ctx, els, setText);
@@ -101,29 +104,59 @@ export function createAppController() {
     telemetryTimer = setInterval(() => { void refreshTopTelemetry(); void syncPooledActivity(ctx, projectBar); }, Math.max(1000, Number(state.settings?.telemetryPollIntervalMs ?? 10000)));
   }
 
+  const syncHarnessHeaderFromActiveTab = () => {
+    const tab = chatTabs?.getOpenTabs?.(state.workspaceId)?.activeTab;
+    if (!tab) return;
+    const conv = tab.mode === 'project' ? state.conversations.find((n) => n.id === tab.nodeId) : null;
+    if (tab.mode === 'project') Object.assign(state, { selectedNodeId: tab.nodeId, selectedNodeLabel: conv?.data?.label || tab.title || tab.nodeId, selectedNodePhase: conv?.data?.phase || state.selectedNodePhase || 'EXECUTE' });
+    else Object.assign(state, { selectedNodeId: null, selectedNodeLabel: tab.title || tab.conversationId || 'Quick Chat', selectedNodePhase: 'ISOLATED' });
+  };
   async function switchView(viewName) {
     if (state.activeView === 'harness' || state.activeHarnessCleanup) { state.activeHarnessCleanup?.(); state.activeHarnessCleanup = null; }
-    if (viewName !== 'harness') chatTabs?.dispose?.();
+    if (viewName !== 'harness') chatTabs?.detach?.();
     if (state.activeViewCleanup) { state.activeViewCleanup(); state.activeViewCleanup = null; }
     const targetView = VIEW_MOUNTERS[viewName] ? viewName : 'launchpad';
     state.activeView = targetView;
     const isKeys = targetView === 'vault' && state.vaultTab === 'vault';
-    for (const btn of railButtons) {
-      const dv = btn.dataset.view;
-      btn.dataset.active = String(isKeys ? dv === 'keys' : (dv === targetView && !isKeys));
-    }
+    for (const btn of railButtons) { const dv = btn.dataset.view; btn.dataset.active = String(isKeys ? dv === 'keys' : (dv === targetView && !isKeys)); }
     syncConvPanelVisibility(targetView); renderSidebarQuickChats(); syncCrumbs();
-    if (!els['main-view']) return;
-    if (targetView === 'harness' && chatTabs && state.harnessTarget) { await chatTabs.openTab({ workspaceId: state.workspaceId, ...state.harnessTarget }); return; }
-    els['main-view'].replaceChildren();
-    await VIEW_MOUNTERS[targetView](els['main-view'], ctx);
+    if (els['main-view']) {
+      if (targetView === 'harness' && chatTabs) {
+        let opened = false;
+        if (pendingTabSelect) {
+          const sel = pendingTabSelect; pendingTabSelect = null; explicitHarnessTarget = false;
+          opened = sel.key ? await chatTabs.selectTabByKey(sel.wsId || state.workspaceId, sel.key) : false;
+          if (!opened && sel.harnessTarget) { state.harnessTarget = { ...sel.harnessTarget }; if (sel.harnessTarget.nodeId) state.selectedNodeId = sel.harnessTarget.nodeId; await chatTabs.openTab({ workspaceId: state.workspaceId || sel.wsId, ...sel.harnessTarget }); opened = true; }
+          if (!opened) opened = await chatTabs.restoreActiveTabs(state.workspaceId);
+        } else if (explicitHarnessTarget && state.harnessTarget) {
+          explicitHarnessTarget = false; await chatTabs.openTab({ workspaceId: state.workspaceId, ...state.harnessTarget }); opened = true;
+        } else {
+          opened = await chatTabs.restoreActiveTabs(state.workspaceId);
+          if (!opened && state.harnessTarget) { await chatTabs.openTab({ workspaceId: state.workspaceId, ...state.harnessTarget }); opened = true; }
+        }
+        if (!opened) return switchView(state.workspaceDir ? 'dag' : 'launchpad');
+        syncHarnessHeaderFromActiveTab(); syncCrumbs();
+      } else { els['main-view'].replaceChildren(); await VIEW_MOUNTERS[targetView](els['main-view'], ctx); }
+    }
+    const tabKey = targetView === 'harness' ? (chatTabs?.getOpenTabs?.(state.workspaceId)?.primaryKey || null) : null;
+    navHistory?.record({ view: targetView, vaultTab: targetView === 'vault' ? state.vaultTab : null, workspaceId: state.workspaceId, harnessTarget: targetView === 'harness' ? state.harnessTarget : null, tabKey });
+    navHistory?.syncUi?.();
   }
 
   const openVaultTab = (tabId) => { state.vaultTab = tabId || 'mcp'; return switchView('vault'); };
-  const setSelectedNodeInfo = (info) => { Object.assign(state, { selectedNodeId: info?.id || null, selectedNodeLabel: info?.label || info?.title || '', selectedNodePhase: info?.phase || 'IDLE' }); syncCrumbs(); };
+  const setSelectedNodeInfo = (info) => { Object.assign(state, { selectedNodeId: info?.id || null, selectedNodeLabel: info?.label || info?.title || '', selectedNodePhase: info?.phase || 'IDLE' }); syncCrumbs(); navHistory?.syncUi?.(); };
   const jumpToDagNode = (nodeId) => { state.highlightedNodeId = nodeId || null; void switchView('dag'); };
-  const openNodeHarness = (nodeId) => { if (state.selectedNodeId !== nodeId) Object.assign(state, { selectedNodeLabel: '', selectedNodePhase: 'EXECUTE' }); Object.assign(state, { harnessTarget: { mode: 'project', nodeId }, selectedNodeId: nodeId }); renderSidebarConversations(); return switchView('harness'); };
-  const openImpromptuHarness = (conversationId) => { state.harnessTarget = { mode: 'impromptu', conversationId }; return switchView('harness'); };
+  const openNodeHarness = (nodeId) => { if (state.selectedNodeId !== nodeId) Object.assign(state, { selectedNodeLabel: '', selectedNodePhase: 'EXECUTE' }); Object.assign(state, { harnessTarget: { mode: 'project', nodeId }, selectedNodeId: nodeId }); explicitHarnessTarget = true; renderSidebarConversations(); return switchView('harness'); };
+  const openImpromptuHarness = (conversationId) => { state.harnessTarget = { mode: 'impromptu', conversationId }; explicitHarnessTarget = true; return switchView('harness'); };
+  const selectChatTab = (wsId, key, harnessTarget = null) => { pendingTabSelect = { wsId, key, harnessTarget }; return switchView('harness'); };
+  const openChatsView = () => {
+    if (chatTabs?.getOpenTabs?.(state.workspaceId)?.tabs?.length > 0) { explicitHarnessTarget = false; return switchView('harness'); }
+    if (state.harnessTarget) return switchView('harness');
+    if (state.conversations.length > 0) return openNodeHarness(state.conversations[0].id);
+    if (state.impromptuConversations.length > 0) return openImpromptuHarness(state.impromptuConversations[0].id);
+    showToast('No open chats yet — start a conversation or quick chat');
+    manualPanelOverride = true; syncConvPanelVisibility(state.activeView);
+  };
 
   const loadHealth = () => safe(async () => {
     if (!state.workspaceDir) {
@@ -157,13 +190,18 @@ export function createAppController() {
   const ctx = {
     invokeIpc: scopedIpc, authedFetch, state, jumpToDagNode, refreshTopTelemetry, syncTelemetryInterval, showToast, switchView, switchWorkspace, setSelectedNodeInfo,
     applyWorkspaceContext, loadWorkspaceContext, refreshWorkspaceHealth: () => Promise.all([loadHealth(), syncPooledActivity(ctx, projectBar)]),
-    openSettingsDrawer, openNodeHarness, openImpromptuHarness, createNewConversation, createQuickChat, openVaultTab,
+    openSettingsDrawer, openNodeHarness, openImpromptuHarness, openChatsView, navBack: () => navHistory?.goBack(), navForward: () => navHistory?.goForward(), createNewConversation, createQuickChat, openVaultTab,
     toggleDock: () => openTerminalPopupModal(ctx), toggleConvPanel,
     openAutomationsModal: (nodeId) => openAutomationsDialog(ctx, nodeId ?? state.selectedNodeId, () => (state.activeView === 'dag' ? switchView('dag') : undefined)), refreshQuickChats,
   };
 
   mountWindowControls();
-  chatTabs = createChatTabsManager(els['main-view'], { ctx, mountHarness: mountNodeHarnessView });
+  chatTabs = createChatTabsManager(els['main-view'], {
+    ctx, mountHarness: mountNodeHarnessView,
+    onTabsChanged: () => navHistory?.syncUi?.(),
+    onTabActivated: (tab) => { syncHarnessHeaderFromActiveTab(); syncCrumbs(); navHistory?.record({ view: 'harness', workspaceId: state.workspaceId, harnessTarget: tab.mode === 'impromptu' ? { mode: 'impromptu', conversationId: tab.conversationId } : { mode: 'project', nodeId: tab.nodeId }, tabKey: tab.key }); navHistory?.syncUi?.(); },
+  });
+  navHistory = createShellNavHistory({ state, els, chatTabs, switchView, openVaultTab, openChatsView, selectChatTab, switchWorkspace });
   workspaceNav = createWorkspaceNavController({
     state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
     syncActivity: () => syncPooledActivity(ctx, projectBar),
@@ -177,6 +215,7 @@ export function createAppController() {
 
   for (const btn of railButtons) btn.addEventListener('click', () => {
     const v = btn.dataset.view || 'launchpad';
+    if (v === 'harness') { void openChatsView(); return; }
     if (v === 'keys') { void openVaultTab('vault'); return; }
     if (v === 'vault') { state.vaultTab = 'mcp'; }
     void switchView(v);
@@ -190,15 +229,23 @@ export function createAppController() {
   ]) els[id]?.addEventListener('click', () => { void fn(); });
 
   window.addEventListener('keydown', (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'k') { ev.preventDefault(); void openCommandPalette(ctx); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'b') { ev.preventDefault(); toggleConvPanel(); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === '`') { ev.preventDefault(); openTerminalPopupModal(ctx); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key === ',') { ev.preventDefault(); void switchView('settings'); return; }
-    if (!ev.ctrlKey || ev.altKey || ev.shiftKey) return;
-    if (ev.key === '0') { ev.preventDefault(); void switchView('launchpad'); return; }
-    if (ev.key === '7') { ev.preventDefault(); void openVaultTab('vault'); return; }
-    const idx = Number(ev.key) - 1;
-    if (idx >= 0 && idx < VIEW_ORDER.length) { ev.preventDefault(); if (VIEW_ORDER[idx] === 'vault') state.vaultTab = 'mcp'; void switchView(VIEW_ORDER[idx]); }
+    if (typeof document !== 'undefined' && document.body?.dataset?.recordingShortcut === 'true') return;
+    const sc = resolveShortcuts(state.settings);
+    if (matchesShortcut(ev, sc.palette)) { ev.preventDefault(); void openCommandPalette(ctx); return; }
+    if (matchesShortcut(ev, sc.sidebar)) { ev.preventDefault(); toggleConvPanel(); return; }
+    if (matchesShortcut(ev, sc.terminal)) { ev.preventDefault(); openTerminalPopupModal(ctx); return; }
+    if (matchesShortcut(ev, sc.settings)) { ev.preventDefault(); void switchView('settings'); return; }
+    if (matchesShortcut(ev, sc.launchpad)) { ev.preventDefault(); void switchView('launchpad'); return; }
+    if (matchesShortcut(ev, sc.chats)) { ev.preventDefault(); void openChatsView(); return; }
+    if (matchesShortcut(ev, sc.navBack)) { ev.preventDefault(); void navHistory?.goBack(); return; }
+    if (matchesShortcut(ev, sc.navForward)) { ev.preventDefault(); void navHistory?.goForward(); return; }
+    if (matchesShortcut(ev, sc.keys)) { ev.preventDefault(); void openVaultTab('vault'); return; }
+    if (matchesShortcut(ev, sc.dag)) { ev.preventDefault(); void switchView('dag'); return; }
+    if (matchesShortcut(ev, sc.provenance)) { ev.preventDefault(); void switchView('provenance'); return; }
+    if (matchesShortcut(ev, sc.finops)) { ev.preventDefault(); void switchView('finops'); return; }
+    if (matchesShortcut(ev, sc.vault)) { ev.preventDefault(); state.vaultTab = 'mcp'; void switchView('vault'); return; }
+    if (matchesShortcut(ev, sc.swarms)) { ev.preventDefault(); void switchView('swarms'); return; }
+    if (matchesShortcut(ev, sc.automations)) { ev.preventDefault(); void switchView('automations'); }
   });
 
   let pooledActivityTimer = null;
@@ -232,6 +279,6 @@ export function createAppController() {
     console.error('[app-shell] initAuthClient failed:', err);
     showToast(err instanceof Error ? err.message : String(err), 'error');
   });
-  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); notifCenter.dispose(); } };
+  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); notifCenter.dispose(); navHistory?.dispose?.(); chatTabs?.dispose?.(); } };
 }
 if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { createAppController(); });

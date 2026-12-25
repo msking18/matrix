@@ -9,7 +9,7 @@ import { applySwarmEventToMap, getSwarmBadgeState, renderInspectorSwarmSection, 
 import { countActiveTasks, renderInspectorTasksTab } from './inspector-tasks-tab.js';
 
 /** Builds the collapsible Project & Quick Chat right Inspector sidebar. */
-export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd, ctx, deferInitialRefresh = false, onReload, onVisibilityChange, onTaskMutated, onSubAgentMutated, onSyncSubAgents }) {
+export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd, ctx, deferInitialRefresh = false, onReload, onMentionPath, onVisibilityChange, onTaskMutated, onSubAgentMutated, onSyncSubAgents }) {
   const isProj = mode === 'project';
   const defaultOpen = typeof window !== 'undefined' ? window.innerWidth >= 1200 : false;
   const drawer = h('aside', {
@@ -63,6 +63,7 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   let showAllProcesses = false;
   let showAllAgents = false;
   const modifiedFiles = new Map();
+  const filesTreeState = { expanded: new Set(), cache: new Map(), showHidden: true, initializedRoots: false };
   const liveSubAgents = [];
   const liveSwarms = new Map();
 
@@ -137,7 +138,7 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
 
   const refresh = () => {
     syncTabs(); syncAgentsBadge(); syncSwarmBadge();
-    if (activeTab === 'files') renderInspectorFilesTab(body, { ctx, modifiedFiles, scope: filesScope, onScopeChange: (next) => { filesScope = next; refresh(); } });
+    if (activeTab === 'files') renderInspectorFilesTab(body, { ctx, modifiedFiles, scope: filesScope, treeState: filesTreeState, onMentionPath, conversationId: mode === 'impromptu' ? conv?.id : undefined, onScopeChange: (next) => { filesScope = next; refresh(); } });
     else if (activeTab === 'tasks') renderTasksTab();
     else if (activeTab === 'processes') renderInspectorProcessesTab(body, { ctx, nodeId: isProj ? node?.id : conv?.id, showAll: showAllProcesses, onToggleShowAll: (v) => { showAllProcesses = v; refresh(); }, onOpenTerminal: (taskId) => openTerminalPopupModal(ctx, { taskId, onMutated: refresh }), onSyncCount: setProcessesCount });
     else if (activeTab === 'swarm' && isProj) renderInspectorSwarmSection(body, { node, ctx, onRefresh: refresh, onSwarmsLoaded: syncSwarmList });
@@ -157,7 +158,7 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   };
 
   for (const [b, id] of tabDefs) b.addEventListener('click', () => { activeTab = id; refresh(); });
-  refBtn.addEventListener('click', () => { refresh(); });
+  refBtn.addEventListener('click', () => { if (activeTab === 'files') filesTreeState.cache.clear(); refresh(); });
 
   const seedConversationFiles = (transcript) => {
     modifiedFiles.clear();
