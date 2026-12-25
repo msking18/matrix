@@ -23,7 +23,7 @@ interface AnthropicEvent {
 interface OpenAIChunk {
   id?: string; model?: string; provider?: string;
   choices?: Array<{ delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; completion_tokens_details?: { reasoning_tokens?: number } };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number; cache_discount?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }; completion_tokens_details?: { reasoning_tokens?: number } };
   x_groq?: { usage?: OpenAIChunk['usage'] };
 }
 
@@ -212,8 +212,12 @@ export async function* streamOpenAICompatChat(opts: {
   }
   if (tools.size > 0) { timer.markTtft(); yield* flushTools(finishReason); }
   const rawIn = usageMeta?.prompt_tokens ?? 0, rawOut = usageMeta?.completion_tokens ?? 0;
-  const [inT, cRead] = subtractIncluded(rawIn, usageMeta?.prompt_tokens_details?.cached_tokens ?? usageMeta?.prompt_cache_hit_tokens ?? 0);
+  const rawCachedRead = usageMeta?.prompt_tokens_details?.cached_tokens ?? usageMeta?.prompt_cache_hit_tokens ?? 0;
+  const rawCachedWrite = usageMeta?.prompt_tokens_details?.cache_write_tokens ?? 0;
+  const [afterRead, cRead] = subtractIncluded(rawIn, rawCachedRead);
+  const [inT, cWrite] = subtractIncluded(afterRead, rawCachedWrite);
   const [outT, rTok] = subtractIncluded(rawOut, usageMeta?.completion_tokens_details?.reasoning_tokens ?? 0);
-  yield { type: 'usage', usage: buildNormalizedUsage({ requestedModelId: opts.request.modelId, resolvedModelId, upstreamProviderName: upstreamProvider, providerGenerationId: generationId, inputTokens: inT, outputTokens: outT, cachedReadTokens: cRead, reasoningTokens: rTok, totalTokens: usageMeta?.total_tokens ?? (rawIn + rawOut), exactCostUsd: opts.exactCostUsd ?? usageMeta?.cost ?? 0, ...timer.finish() }), ...(rateLimits ? { rateLimits } : {}) };
+  const cacheDiscountUsd = typeof usageMeta?.cache_discount === 'number' && Number.isFinite(usageMeta.cache_discount) ? usageMeta.cache_discount : undefined;
+  yield { type: 'usage', usage: buildNormalizedUsage({ requestedModelId: opts.request.modelId, resolvedModelId, upstreamProviderName: upstreamProvider, providerGenerationId: generationId, inputTokens: inT, outputTokens: outT, cachedReadTokens: cRead, cachedWriteTokens: cWrite, reasoningTokens: rTok, totalTokens: usageMeta?.total_tokens ?? (rawIn + rawOut), exactCostUsd: opts.exactCostUsd ?? usageMeta?.cost ?? 0, ...(cacheDiscountUsd !== undefined ? { cacheDiscountUsd } : {}), ...timer.finish() }), ...(rateLimits ? { rateLimits } : {}) };
   yield { type: 'done', ...(finishReason ? { finishReason } : {}) };
 }

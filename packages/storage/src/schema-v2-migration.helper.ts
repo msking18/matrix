@@ -12,6 +12,7 @@ const LEGACY_COLUMNS: ReadonlyArray<[string, string, string]> = [
   ['usage_ledger', 'provider_generation_id', 'TEXT'],
   ['usage_ledger', 'input_cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['usage_ledger', 'output_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['usage_ledger', 'cache_discount_usd', 'REAL NOT NULL DEFAULT 0'],
   ['node_turns', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['node_turns', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['node_turns', 'input_cost_usd', 'REAL NOT NULL DEFAULT 0'],

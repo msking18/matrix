@@ -172,7 +172,10 @@ export function buildSubAgentTranscript(run) {
       if (isFollowUp && prev?.role === 'user' && ((stepSegments[segIdx]?.length || 0) > 0 || isRunning)) {
         const st = isConsumed || !isRunning ? 'COMPLETED' : 'STREAMING';
         if (st === 'STREAMING') hasStreamingAsst = true;
-        entries.push({ id: `${run.subagentId}-seg-${segIdx}`, turnIndex: entries.length, role: 'assistant', content: '', reasoningText: '', provider: run.provider, modelId: run.modelId, status: st, checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(stepSegments[segIdx] || []), createdAt: m.createdAt || run.createdAt });
+        const segSteps = stepSegments[segIdx] || [];
+        const segStartAt = prev?.createdAt || segSteps[0]?.createdAt || run.createdAt;
+        const segEndAt = st === 'STREAMING' ? null : (segSteps.at(-1)?.createdAt || m.createdAt || run.completedAt || null);
+        entries.push({ id: `${run.subagentId}-seg-${segIdx}`, turnIndex: entries.length, role: 'assistant', content: '', reasoningText: '', provider: run.provider, modelId: run.modelId, status: st, checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(segSteps), createdAt: segStartAt, ...(segEndAt ? { completedAt: segEndAt } : {}) });
         segIdx++;
       }
       entries.push({ id: `${run.subagentId}-m-${i}`, turnIndex: entries.length, role: 'user', content: m.content || '', provider: run.provider, modelId: run.modelId, createdAt: m.createdAt || run.createdAt });
@@ -182,20 +185,28 @@ export function buildSubAgentTranscript(run) {
         entries.push({ id: `${run.subagentId}-q-${i}`, turnIndex: entries.length, role: 'system', status: 'STEERED', content: 'Queued for sub-agent — will be delivered as soon as the current tool step finishes.', createdAt: m.createdAt || run.createdAt });
       }
     } else {
-      entries.push({ id: `${run.subagentId}-m-${i}`, turnIndex: entries.length, role: 'assistant', content: m.content || '', reasoningText: m.reasoningText || '', provider: run.provider, modelId: run.modelId, status: 'COMPLETED', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(stepSegments[segIdx] || []), createdAt: m.createdAt || run.createdAt });
+      const segSteps = stepSegments[segIdx] || [];
+      const prevUserAt = i > 0 && msgs[i - 1]?.role === 'user' ? msgs[i - 1].createdAt : null;
+      const turnStartAt = prevUserAt || segSteps[0]?.createdAt || run.createdAt;
+      const turnEndAt = m.createdAt || (segIdx === stepSegments.length - 1 ? run.completedAt : null) || segSteps.at(-1)?.createdAt || null;
+      entries.push({ id: `${run.subagentId}-m-${i}`, turnIndex: entries.length, role: 'assistant', content: m.content || '', reasoningText: m.reasoningText || '', provider: run.provider, modelId: run.modelId, status: 'COMPLETED', checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(segSteps), createdAt: turnStartAt, ...(turnEndAt ? { completedAt: turnEndAt } : {}) });
       segIdx++;
     }
   }
   const remSteps = stepSegments[segIdx] || [];
   const needTrailAsst = remSteps.length > 0 || (isRunning && !hasStreamingAsst) || (!entries.some((e) => e.role === 'assistant') && (run.summary || run.error || run.reasoningText));
   if (needTrailAsst && !(isRunning && hasStreamingAsst)) {
-    entries.push({ id: `${run.subagentId}-live`, turnIndex: entries.length, role: 'assistant', content: run.summary || '', reasoningText: run.reasoningText || '', provider: run.provider, modelId: run.modelId, status: isRunning ? 'STREAMING' : (run.status || 'COMPLETED'), checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(remSteps), createdAt: run.createdAt });
+    const prevEntry = entries[entries.length - 1];
+    const liveStartAt = (prevEntry?.role === 'user' ? prevEntry.createdAt : null) || remSteps[0]?.createdAt || run.createdAt;
+    entries.push({ id: `${run.subagentId}-live`, turnIndex: entries.length, role: 'assistant', content: run.summary || '', reasoningText: run.reasoningText || '', provider: run.provider, modelId: run.modelId, status: isRunning ? 'STREAMING' : (run.status || 'COMPLETED'), checkpointId: run.checkpointId, costUsd: 0, tokens: 0, events: stepsToTurnEvents(remSteps), createdAt: liveStartAt, ...(!isRunning && run.completedAt ? { completedAt: run.completedAt } : {}) });
   }
   const lastAsst = [...entries].reverse().find((e) => e.role === 'assistant');
   if (lastAsst) {
     lastAsst.status = isRunning ? 'STREAMING' : (run.status || 'COMPLETED');
     lastAsst.costUsd = Number(run.costUsd || 0);
     lastAsst.tokens = Number(run.totalTokens || 0);
+    if (!isRunning && run.completedAt && !lastAsst.completedAt) lastAsst.completedAt = run.completedAt;
+    if (lastAsst.completedAt && lastAsst.createdAt === lastAsst.completedAt && run.createdAt && run.createdAt !== lastAsst.completedAt) lastAsst.createdAt = run.createdAt;
     if (!lastAsst.reasoningText && run.reasoningText) lastAsst.reasoningText = run.reasoningText;
     if (run.error && !lastAsst.content) lastAsst.content = `Error: ${run.error}`;
   }

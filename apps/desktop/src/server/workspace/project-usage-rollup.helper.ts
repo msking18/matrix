@@ -70,6 +70,7 @@ function mapUsageRow(row: SqlRow): UsageLedgerRecord {
     totalTokens: Number(row.total_tokens ?? 0),
     inputCostUsd: Number(row.input_cost_usd ?? 0),
     outputCostUsd: Number(row.output_cost_usd ?? 0),
+    cacheDiscountUsd: Number(row.cache_discount_usd ?? 0),
     costUsd: Number(row.cost_usd ?? 0),
     latencyMs: Number(row.latency_ms ?? 0),
     wasDeadEnd: Boolean(row.was_dead_end),

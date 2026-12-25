@@ -192,4 +192,28 @@ describe('survival-roi & MeteringCoordinator', () => {
     assert.equal(summary.cacheHitRatio, 0.8);
     assert.equal(summary.estimatedSavingsUsd, 0.75);
   });
+
+  it('prefers recorded cacheDiscountUsd and falls back to inputCostUsd inference for uncataloged models', () => {
+    const coordinator = new MeteringCoordinator();
+    const exact = coordinator.summarizeCacheEfficiency([{
+      provider: 'openrouter',
+      modelId: 'anthropic/claude-opus-5.6',
+      inputTokens: 100_000,
+      cachedReadTokens: 500_000,
+      cachedWriteTokens: 0,
+      inputCostUsd: 2.0,
+      cacheDiscountUsd: 0.42,
+    }]);
+    assert.equal(exact.estimatedSavingsUsd, 0.42);
+
+    const inferred = coordinator.summarizeCacheEfficiency([{
+      provider: 'openrouter',
+      modelId: 'anthropic/claude-opus-5.6',
+      inputTokens: 599_199,
+      cachedReadTokens: 2_921_236,
+      cachedWriteTokens: 0,
+      inputCostUsd: 5.796413,
+    }]);
+    assert.ok(inferred.estimatedSavingsUsd > 15, `Expected > $15 savings, got ${inferred.estimatedSavingsUsd}`);
+  });
 });

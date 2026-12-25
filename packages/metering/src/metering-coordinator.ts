@@ -60,7 +60,15 @@ export interface CacheEfficiencySummary {
 type CacheMetricsRow = Pick<
   UsageLedgerRecord,
   'provider' | 'modelId' | 'inputTokens' | 'cachedReadTokens' | 'cachedWriteTokens'
->;
+> & { inputCostUsd?: number; cacheDiscountUsd?: number };
+
+function inferCacheReadRate(provider: ProviderId, modelId: string): { readRate: number; writeRate: number } {
+  const id = modelId.toLowerCase();
+  if (id.includes('claude') || provider === 'anthropic') return { readRate: 0.10, writeRate: 1.25 };
+  if (id.includes('gemini') || provider === 'gemini') return { readRate: 0.25, writeRate: 1.0 };
+  if (id.includes('gpt-4o') || /\bo[134]\b/.test(id)) return { readRate: 0.50, writeRate: 1.0 };
+  return { readRate: 0.10, writeRate: 1.0 };
+}
 
 /**
  * Coordinates Matrix FinOps metering, quota evaluation, cache efficiency, and Code Survival ROI.
@@ -143,12 +151,25 @@ export class MeteringCoordinator {
       totalCachedReadTokens += cachedRead;
       totalCachedWriteTokens += cachedWrite;
 
-      const pricing = this.getPricing(row.provider, row.modelId);
-      const { cacheDiscountUsd } = calculateTurnCost(
-        { inputTokens: input, outputTokens: 0, cachedReadTokens: cachedRead, cachedWriteTokens: cachedWrite },
-        pricing,
-      );
-      estimatedSavingsUsd += cacheDiscountUsd;
+      if (typeof row.cacheDiscountUsd === 'number' && Number.isFinite(row.cacheDiscountUsd) && row.cacheDiscountUsd > 0) {
+        estimatedSavingsUsd += row.cacheDiscountUsd;
+      } else {
+        const pricing = this.getPricing(row.provider, row.modelId);
+        const { cacheDiscountUsd } = calculateTurnCost(
+          { inputTokens: input, outputTokens: 0, cachedReadTokens: cachedRead, cachedWriteTokens: cachedWrite },
+          pricing,
+        );
+        if (cacheDiscountUsd > 0) {
+          estimatedSavingsUsd += cacheDiscountUsd;
+        } else if (cachedRead > 0 && typeof row.inputCostUsd === 'number' && row.inputCostUsd > 0) {
+          const { readRate, writeRate } = inferCacheReadRate(row.provider, row.modelId);
+          const effDenom = input + readRate * cachedRead + writeRate * cachedWrite;
+          if (effDenom > 0) {
+            const effUnitPrice = row.inputCostUsd / effDenom;
+            estimatedSavingsUsd += effUnitPrice * cachedRead * (1 - readRate);
+          }
+        }
+      }
     }
 
     const totalPromptTokens = totalInputTokens + totalCachedReadTokens + totalCachedWriteTokens;

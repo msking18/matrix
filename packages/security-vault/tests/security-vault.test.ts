@@ -85,6 +85,78 @@ describe('DlpSecretFirewall (Layer 5)', () => {
     assert.ok(res.matchedCategories.includes('high-entropy-token'));
     assert.ok(res.sanitizedText.startsWith('ok=hello world'));
   });
+
+  it('preserves benign data URLs, SRI hashes, asset filenames, identifiers, and large blobs', () => {
+    const fw = new DlpSecretFirewall();
+    const imgUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gS==';
+    const fontUrl = 'data:font/woff2;base64,d09GMgABAAAAA9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gSAAAA';
+    const sriHtml = '<script src="app.js" integrity="sha384-a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gSa9K2mP7qX4zR8wN1"></script>';
+    const sriJson = '{"integrity": "sha512-a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gSa9K2mP7qX4zR8wN1"}';
+    const asset = 'chunk-a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gS.js';
+    const filePath = 'C:\\Users\\dev\\assets\\bundle-a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8gS.mjs';
+    const ident = 'renderWebGL2StarfieldLayer1920x1080Buffer';
+    const bigBlob = 'a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8g'.repeat(10);
+    const hexDigest = '0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789ABCDEF';
+
+    for (const sample of [imgUrl, fontUrl, sriHtml, sriJson, asset, filePath, ident, bigBlob, hexDigest]) {
+      const res = fw.scrub(sample);
+      assert.equal(res.redactedCount, 0, `Unexpected redaction for: ${sample.slice(0, 60)}`);
+      assert.equal(res.sanitizedText, sample);
+    }
+  });
+
+  it('still redacts vault secrets in data URLs, new provider prefixes, PEM keys, and secret-context tokens', () => {
+    const fw = new DlpSecretFirewall();
+    const vaultSecret = 'mtx_vault_secret_value_12345678';
+    fw.registerSecret('v1', vaultSecret);
+    assert.equal(fw.scrub(`data:text/plain;base64,${Buffer.from(vaultSecret, 'utf8').toString('base64')}`).redactedCount, 1);
+    assert.equal(fw.scrub(`C:\\tmp\\${vaultSecret}`).redactedCount, 1);
+
+    const gho = `gho_${'a1B2c3D4e5F6g7H8i9J0k1L2'}`;
+    const ghPat = `github_pat_${'a1B2c3D4e5F6g7H8i9J0k1L2M3'}`;
+    const stripe = `sk_live_${'a1B2c3D4e5F6g7H8i9J0k1L2'}`;
+    const slack = `xoxb-${'1234567890-a1B2c3D4e5F6g7H8'}`;
+    const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecret\n-----END RSA PRIVATE KEY-----';
+    const bigBearer = `Authorization: Bearer ${'a9K2mP7qX4zR8wN1vB6cT3yL5jH0dF8g'.repeat(10)}`;
+    const queryLeak = `https://example.com/?api_key=AIza${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r'}`;
+
+    for (const leaked of [gho, ghPat, stripe, slack, pem, bigBearer, queryLeak]) {
+      assert.ok(fw.scrub(leaked).redactedCount >= 1, `Expected redaction for: ${leaked.slice(0, 40)}`);
+    }
+  });
+
+  it('catches unlisted vendor secrets via context detection, JWTs, and dev prefixes without flagging placeholders', () => {
+    const fw = new DlpSecretFirewall();
+    const hexKey = '9f86d081884c7d659a2feaa0c55ad015';
+    assert.equal(fw.scrub(`MY_CUSTOM_API_KEY=${hexKey}`).sanitizedText, `MY_CUSTOM_API_KEY=${DLP_REDACTION_PLACEHOLDER}`);
+    assert.equal(fw.scrub('{"webhookSecret": "whsec_9a8b7c6d5e4f3a2b"}').sanitizedText, `{"webhookSecret": "${DLP_REDACTION_PLACEHOLDER}"}`);
+    assert.equal(fw.scrub(`x-api-key: ${hexKey}`).sanitizedText, `x-api-key: ${DLP_REDACTION_PLACEHOLDER}`);
+    assert.equal(fw.scrub(`Authorization: Bearer ${hexKey}`).sanitizedText, `Authorization: Bearer ${DLP_REDACTION_PLACEHOLDER}`);
+    assert.equal(fw.scrub(`https://api.example.com/v1?api_key=${hexKey}`).sanitizedText, `https://api.example.com/v1?api_key=${DLP_REDACTION_PLACEHOLDER}`);
+
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.a9K2mP7qX4zR8wN1vB6cT3';
+    const devTokens = [
+      jwt,
+      `hf_${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `npm_${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `pypi-${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `glpat-${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `sbp_${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `pplx-${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+      `SG.${'a1B2c3D4e5F6g7H8i9'}.${'a1B2c3D4e5F6g7H8i9J0k1L2'}`,
+    ];
+    for (const tok of devTokens) {
+      assert.ok(fw.scrub(tok).redactedCount >= 1, `Expected redaction for: ${tok.slice(0, 16)}`);
+    }
+
+    for (const benign of [
+      'API_KEY=your_api_key_here_12345',
+      '{"token": "authentication_required_error"}',
+      'SECRET_PATH=/var/run/secrets/app_token_file',
+    ]) {
+      assert.equal(fw.scrub(benign).redactedCount, 0, `Unexpected redaction for: ${benign}`);
+    }
+  });
 });
 
 describe('Clean Environment & .env Masking (Layer 3)', () => {

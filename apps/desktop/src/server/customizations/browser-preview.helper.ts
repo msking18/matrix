@@ -41,24 +41,31 @@ export function applyHeadlessBrowserArgs(
   return headless ? [...filtered, '--headless=true'] : filtered;
 }
 
-/** Extracts the first base64 image block from an MCP `tools/call` `content` payload as a `data:` URL. */
-export function extractBrowserImageFrame(rawContent: unknown): string | null {
+/** Extracts up to `maxImages` base64 image blocks from an MCP `tools/call` `content` payload as `data:` URLs. */
+export function extractAllBrowserImageFrames(rawContent: unknown, maxImages = 2): string[] {
   const items = Array.isArray(rawContent) ? rawContent : [rawContent];
+  const out: string[] = [];
   for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
+    if (out.length >= maxImages || !item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
     if (obj.type === 'image' && typeof obj.data === 'string' && obj.data.length > 0) {
       const mime = typeof obj.mimeType === 'string' && obj.mimeType.startsWith('image/') ? obj.mimeType : 'image/png';
-      return `data:${mime};base64,${obj.data}`;
+      out.push(`data:${mime};base64,${obj.data}`);
+      continue;
     }
     if (obj.type === 'resource' && obj.resource && typeof obj.resource === 'object') {
       const res = obj.resource as Record<string, unknown>;
-      if (typeof res.blob === 'string' && typeof res.mimeType === 'string' && res.mimeType.startsWith('image/')) {
-        return `data:${res.mimeType};base64,${res.blob}`;
+      if (typeof res.blob === 'string' && res.blob.length > 0 && typeof res.mimeType === 'string' && res.mimeType.startsWith('image/')) {
+        out.push(`data:${res.mimeType};base64,${res.blob}`);
       }
     }
   }
-  return null;
+  return out;
+}
+
+/** Extracts the first base64 image block from an MCP `tools/call` `content` payload as a `data:` URL. */
+export function extractBrowserImageFrame(rawContent: unknown): string | null {
+  return extractAllBrowserImageFrames(rawContent, 1)[0] ?? null;
 }
 
 class BrowserPreviewStore {

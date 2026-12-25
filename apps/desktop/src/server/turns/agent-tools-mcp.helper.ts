@@ -117,8 +117,8 @@ export async function runCallMcpToolWithImages(p: McpExecParams): Promise<{ outp
     }
     const imageAttachments = extractMcpImageAttachments(rawRes);
     const wrap = (output: string) => (imageAttachments.length ? { output, imageAttachments } : { output });
+    const rObj = rawRes && typeof rawRes === 'object' ? (rawRes as Record<string, unknown>) : null;
     if (isBrowser) {
-      const rObj = rawRes && typeof rawRes === 'object' ? (rawRes as Record<string, unknown>) : null;
       let frameDataUrl = typeof rObj?.imageDataUrl === 'string' ? rObj.imageDataUrl : null;
       let pageId = browserPreviewStore.getState().pageId;
       if (!frameDataUrl && rObj?.ok !== false && isVisualBrowserTool(toolName)) {
@@ -128,7 +128,10 @@ export async function runCallMcpToolWithImages(p: McpExecParams): Promise<{ outp
       }
       const err = rObj?.ok === false ? String(rObj?.error || 'Browser tool error') : null;
       p.onBrowserEvent?.({ state: 'BROWSER_FRAME', ...browserPreviewStore.setActionDone(serverId, { frameDataUrl, pageId, error: err }) });
-      if (rObj && 'imageDataUrl' in rObj) { const { imageDataUrl: _omit, ...rest } = rObj; return wrap(finalizeMcpOutput(rest, p.dlp)); }
+    }
+    if (rObj && ('imageDataUrl' in rObj || 'imageDataUrls' in rObj)) {
+      const { imageDataUrl: _omit, imageDataUrls: _omitAll, ...rest } = rObj;
+      return wrap(finalizeMcpOutput(rest, p.dlp));
     }
     return wrap(finalizeMcpOutput(rawRes, p.dlp));
   } catch (err) {

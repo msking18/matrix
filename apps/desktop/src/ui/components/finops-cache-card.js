@@ -2,7 +2,16 @@
 import { h } from './dom.js';
 import { mxEmptyState, mxProviderChip } from './mx-primitives.js';
 
-const fmtUsd = (n) => `$${Number(n || 0).toFixed(4)}`;
+const fmtUsd = (n) => {
+  const v = Number(n || 0);
+  if (v > 0 && v < 0.0001) return '<$0.0001';
+  return `$${v.toFixed(4)}`;
+};
+const fmtSavings = (n) => {
+  const v = Number(n || 0);
+  if (v > 0 && v < 0.0001) return '-<$0.0001';
+  return `-${fmtUsd(v)}`;
+};
 const fmtPct = (ratio) => `${(Number(ratio || 0) * 100).toFixed(1)}%`;
 
 function svgSeg(widthPct, xPct, colorVar, label) {
@@ -82,7 +91,7 @@ export function buildFinOpsCacheCard(cacheSummary, modelBreakdown) {
     ? h('div', { className: 'mx-cache-models' }, cachedModels.map((m) => h('div', { className: 'mx-cache-model-row' },
       mxProviderChip(m.provider, { showGateway: false, modelLabel: m.modelId }),
       h('span', { className: 'mx-mono mx-tabular mx-small' }, `${fmtPct(m.cacheHitRatio)} hit`),
-      h('span', { className: 'mx-mono mx-tabular mx-small mx-cache-ok' }, `-${fmtUsd(m.estimatedCacheSavingsUsd)}`),
+      h('span', { className: 'mx-mono mx-tabular mx-small mx-cache-ok' }, fmtSavings(m.estimatedCacheSavingsUsd)),
     )))
     : null;
 

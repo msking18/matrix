@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
   cached_read_tokens INTEGER NOT NULL DEFAULT 0, cached_write_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL,
   input_cost_usd REAL NOT NULL DEFAULT 0, output_cost_usd REAL NOT NULL DEFAULT 0,
+  cache_discount_usd REAL NOT NULL DEFAULT 0,
   cost_usd REAL NOT NULL, latency_ms INTEGER NOT NULL, was_dead_end INTEGER NOT NULL DEFAULT 0
 );
 

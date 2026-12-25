@@ -137,7 +137,9 @@ export function runSearchFiles(p: ScopedToolParams): { output: string } {
   const ctxLines = Math.min(3, Math.max(0, Math.floor(Number(p.args.contextLines ?? 0) || 0)));
   const dirArg = typeof p.args.dirPath === 'string' ? (p.mode === 'impromptu' ? normImpromptuRel(p.wsDir, p.args.dirPath, true) : p.args.dirPath) : '.';
   const resolved = resolveScopedReadPath(p.wsDir, dirArg, p.folders);
-  if (!resolved.externalRoot && !(p.folders?.includedSubdirs?.length) && !(p.folders?.externalFolders?.length)) {
+  let targetIsFile = false;
+  try { targetIsFile = statSync(resolved.abs).isFile(); } catch { /* handled below */ }
+  if (!targetIsFile && !resolved.externalRoot && !(p.folders?.includedSubdirs?.length) && !(p.folders?.externalFolders?.length)) {
     const rgArgs = ['--no-heading', '--line-number', '--color=never', '--no-require-git', '--max-count=10', '--glob', '!.git/**', '--glob', '!node_modules/**', '--glob', '!.matrix/**', '--glob', '!.env', '--glob', '!.env.*', '--glob', '.env.example', '--glob', '.env.sample', '--glob', '.env.template', '--glob', '!*.pem', '--glob', '!*.key', '--glob', '!*.p12', '--glob', '!*.pfx', '--glob', '!*client_secret*.json', '--glob', '!*service*account*.json', '--glob', '!*credentials*.json', '--glob', '!secrets.*'];
     for (const ex of p.folders?.excludedSubdirs ?? []) rgArgs.push('--glob', `!${normSeg(ex)}/**`);
     if (!isRegex) rgArgs.push('-F', '-i'); else if (!caseSensitive) rgArgs.push('-i');
@@ -161,7 +163,9 @@ export function runSearchFiles(p: ScopedToolParams): { output: string } {
   }
   const globRe = fileGlob ? globToRegex(fileGlob) : null;
   const startPrefix = resolved.externalRoot ? resolved.rel.split('/').slice(0, 2).join('/') : '';
-  const { entries: files } = walkGitignored({ wsDir: p.wsDir, startDirAbs: resolved.abs, folders: p.folders, limit: 400, maxDepth: Infinity, includeDirs: false, globRe, externalRoot: resolved.externalRoot, startPrefix });
+  const files = targetIsFile
+    ? [resolved.rel]
+    : walkGitignored({ wsDir: p.wsDir, startDirAbs: resolved.abs, folders: p.folders, limit: 400, maxDepth: Infinity, includeDirs: false, globRe, externalRoot: resolved.externalRoot, startPrefix }).entries;
   const matcher = isRegex ? new RegExp(query, caseSensitive ? '' : 'i') : null, needle = query.toLowerCase(), out: string[] = [];
   let matches = 0, truncated = false;
   for (const rel of files) {

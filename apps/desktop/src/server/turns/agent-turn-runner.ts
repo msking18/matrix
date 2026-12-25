@@ -161,7 +161,7 @@ export class AgentTurnRunner {
       const { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(execTarget.provider, target.ws, coord.activeApiKeyId, execTarget.modelId);
       resolvedApiKeyId = apiKeyId; resolvedIsFreeTier = Boolean(isFreeTier);
       const rawMaxSteps = Number(settings?.maxAgentSteps ?? 50);
-      const maxSteps = rawMaxSteps === 0 ? 500 : Math.max(1, Math.min(250, Math.round(rawMaxSteps)));
+      const maxSteps = rawMaxSteps === 0 ? 1000 : Math.max(1, Math.min(500, Math.round(rawMaxSteps)));
       const discModel = keysRepo.listDiscoveredModels({ provider: execTarget.provider }).find((m) => m.modelId === execTarget.modelId);
       let warningCode: string | undefined;
       if (adapter?.chatStream && !fallbackReason) {

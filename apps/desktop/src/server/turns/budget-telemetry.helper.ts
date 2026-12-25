@@ -156,7 +156,7 @@ export function resolveUserBudgetCeiling(input: {
   if (defaultSwarmBudgetTokens !== null) tokenCaps.push(defaultSwarmBudgetTokens);
   const maxRemainingTokens = tokenCaps.length > 0 ? Math.min(...tokenCaps) : null;
 
-  const maxSubAgentSteps = Math.max(1, Math.min(100, Math.floor(Number(input.maxSubAgentSteps ?? 25))));
+  const maxSubAgentSteps = Math.max(1, Math.min(250, Math.floor(Number(input.maxSubAgentSteps ?? 50))));
   const warningPct = Math.max(1, Math.min(100, Number(input.budgetWarningPct ?? 80)));
 
   return {

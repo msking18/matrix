@@ -160,4 +160,19 @@ describe('MX-131 FinOps analytics', () => {
     assert.deepEqual(m.tokensByBucket, [1000, 0, 2000]);
     assert.deepEqual(m.cacheHitByBucket, [0.2, null, 0.5]);
   });
+
+  it('computes nearest-rank p95LatencyMs so small samples report the upper tail', () => {
+    const rows: UsageLedgerRecord[] = [
+      row({ id: 'p1', latencyMs: 12 }),
+      row({ id: 'p2', latencyMs: 1420 }),
+    ];
+    const baseModels: FinOpsModelBreakdownRow[] = [{
+      provider: 'anthropic', modelId: 'claude-3-5-sonnet-20241022',
+      turns: 2, inputTokens: 200, outputTokens: 200, cachedReadTokens: 0, reasoningTokens: 0,
+      totalTokens: 400, inputCostUsd: 0.01, outputCostUsd: 0.01, totalSpendUsd: 0.02,
+    }];
+    const res = buildFinOpsAnalytics({ usageRows: rows, modelBreakdown: baseModels, timeframe: '7d' });
+    assert.equal(res.modelBreakdown[0]?.avgLatencyMs, 716);
+    assert.equal(res.modelBreakdown[0]?.p95LatencyMs, 1420);
+  });
 });

@@ -22,6 +22,7 @@ export const COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['api_keys', 'is_free_tier', 'INTEGER NOT NULL DEFAULT 0'],
   ['usage_ledger', 'input_cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['usage_ledger', 'output_cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['usage_ledger', 'cache_discount_usd', 'REAL NOT NULL DEFAULT 0'],
   ['node_turns', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['node_turns', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['node_turns', 'input_cost_usd', 'REAL NOT NULL DEFAULT 0'],

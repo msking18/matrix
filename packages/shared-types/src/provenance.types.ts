@@ -118,6 +118,8 @@ export interface UsageLedgerRecord {
   inputCostUsd?: number;
   /** Output-side USD cost (output + reasoning). */
   outputCostUsd?: number;
+  /** Provider-reported prompt cache discount/savings in USD. */
+  cacheDiscountUsd?: number;
   /** Total USD cost. */
   costUsd: number;
   /** Total latency in milliseconds. */

@@ -108,7 +108,7 @@ export async function runSubAgentDelegation(params: SubAgentDelegationParams): P
     const { tools, messages, toolCtx } = buildSubAgentContext({ childRole, task, targetFiles, priorMessages: params.priorMessages, parentTarget, rt, subId, childNodeId, turnId: provTurnId, subCkptId, provider: resolved.provider, modelId: resolved.modelId, apiKeyId, includeBuiltinMemory, thinkingVerbosity: settings?.thinkingVerbosity, workspaceSettings: params.workspaceSettings, authorizeTool: params.authorizeTool, signal, isolation: params.isolation });
     let activeAdapter = adapter, activeKeyId = apiKeyId, retried404 = false, hitMaxSteps = false;
     const drainInputs = () => { for (const msg of params.consumeUserInputs?.() ?? []) { messages.push({ role: 'user', content: msg }); pushStep({ kind: 'user', text: msg }); } };
-    const settingsMaxSteps = Math.max(1, Math.min(100, Number(settings?.orchestration?.maxSubAgentSteps ?? 25)));
+    const settingsMaxSteps = Math.max(1, Math.min(250, Number(settings?.orchestration?.maxSubAgentSteps ?? 50)));
     const initialMaxSteps = params.maxSteps !== undefined ? Math.max(1, Math.min(settingsMaxSteps, Math.floor(params.maxSteps))) : settingsMaxSteps;
     const effectiveMaxOutputTokens = resolveEffectiveMaxOutputTokens(settings?.maxOutputTokens, childThinking);
     const loopDetector = new ToolLoopDetector();

@@ -15,7 +15,8 @@ export interface TurnUsageSample {
 }
 export interface TurnUsageAccumulator {
   inTok: number; outTok: number; cRead: number; cWrite: number; rTok: number;
-  totalTok: number; exactCost: number; resolvedModel: string; samples?: TurnUsageSample[];
+  totalTok: number; exactCost: number; cacheDiscountUsd: number; lastGenerationId?: string | null;
+  llmLatencySumMs: number; llmRequestCount: number; resolvedModel: string; samples?: TurnUsageSample[];
 }
 
 export interface TurnUsageSummary {
@@ -24,7 +25,7 @@ export interface TurnUsageSummary {
 }
 
 export function createUsageAccumulator(requestedModel: string): TurnUsageAccumulator {
-  return { inTok: 0, outTok: 0, cRead: 0, cWrite: 0, rTok: 0, totalTok: 0, exactCost: 0, resolvedModel: requestedModel, samples: [] };
+  return { inTok: 0, outTok: 0, cRead: 0, cWrite: 0, rTok: 0, totalTok: 0, exactCost: 0, cacheDiscountUsd: 0, lastGenerationId: null, llmLatencySumMs: 0, llmRequestCount: 0, resolvedModel: requestedModel, samples: [] };
 }
 
 export function addUsageSample(acc: TurnUsageAccumulator, usage: Partial<NormalizedTokenUsage>): void {
@@ -36,8 +37,21 @@ export function addUsageSample(acc: TurnUsageAccumulator, usage: Partial<Normali
   acc.cRead += s.cachedReadTokens; acc.cWrite += s.cachedWriteTokens;
   acc.rTok += s.reasoningTokens; acc.totalTok += usage.totalTokens ?? 0;
   acc.exactCost += usage.exactCostUsd ?? 0;
+  acc.cacheDiscountUsd += usage.cacheDiscountUsd ?? 0;
+  if (typeof usage.latencyMs === 'number' && Number.isFinite(usage.latencyMs) && usage.latencyMs > 0) {
+    acc.llmLatencySumMs += usage.latencyMs;
+    acc.llmRequestCount += 1;
+  }
+  if (usage.providerGenerationId) acc.lastGenerationId = usage.providerGenerationId;
   (acc.samples ??= []).push(s);
   if (usage.resolvedModelId) acc.resolvedModel = usage.resolvedModelId;
+}
+
+/** Returns average per-request LLM latency in ms, falling back to wall-clock duration when unavailable. */
+export function resolveAvgLlmLatencyMs(acc: TurnUsageAccumulator, fallbackWallMs: number): number {
+  return acc.llmRequestCount > 0
+    ? Math.max(1, Math.round(acc.llmLatencySumMs / acc.llmRequestCount))
+    : Math.max(1, Math.round(fallbackWallMs));
 }
 
 export function hasRecordedUsage(acc: TurnUsageAccumulator): boolean {
@@ -93,9 +107,10 @@ export function recordTurnUsageLedger(params: {
   const base = {
     timestamp: completedAt, dateDay: completedAt.slice(0, 10), dateMonth: completedAt.slice(0, 7),
     apiKeyId, provider: target.provider, requestedModelId: target.modelId, modelId: summary.resolvedModel,
+    providerGenerationId: acc.lastGenerationId ?? null,
     inputTokens: acc.inTok, outputTokens: acc.outTok, cachedReadTokens: acc.cRead, cachedWriteTokens: acc.cWrite,
     reasoningTokens: acc.rTok, totalTokens: summary.totalTokens, inputCostUsd: summary.inputCostUsd,
-    outputCostUsd: summary.outputCostUsd, costUsd: summary.costUsd, latencyMs: Math.max(1, latencyMs), wasDeadEnd,
+    outputCostUsd: summary.outputCostUsd, cacheDiscountUsd: roundUsd(acc.cacheDiscountUsd), costUsd: summary.costUsd, latencyMs: resolveAvgLlmLatencyMs(acc, latencyMs), wasDeadEnd,
   };
   if (mode === 'project' && target.ws && target.node) {
     target.ws.usageRepo.recordUsage({

@@ -63,7 +63,7 @@ function fillContinuousBucketKeys(sortedKeys: string[], timeframe?: FinOpsTimefr
 function p95(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.floor(0.95 * (sorted.length - 1)));
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(0.95 * sorted.length) - 1));
   return Math.round(sorted[idx]!);
 }
 

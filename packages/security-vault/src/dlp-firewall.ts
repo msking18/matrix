@@ -11,6 +11,13 @@
 
 import { createHash } from 'node:crypto';
 import type { DlpRedactionResult } from '../../shared-types/src/index.ts';
+import {
+  KNOWN_SECRET_PATTERNS,
+  isBenignHighEntropyToken,
+  scanContextSecrets,
+  shannonEntropy,
+  type MatchSpan,
+} from './dlp-patterns.ts';
 
 /** Canonical placeholder replacing all redacted secret occurrences. */
 export const DLP_REDACTION_PLACEHOLDER = '[REDACTED_MATRIX_SECRET]';
@@ -20,20 +27,6 @@ const MIN_ENTROPY_LENGTH = 32;
 const MIN_SHANNON_ENTROPY = 4.6;
 
 interface FingerprintEntry { keyId: string; length: number; rollingHash: number; fullHash: string; category: string; }
-interface MatchSpan { start: number; end: number; category: string; }
-
-const KNOWN_SECRET_PATTERNS: ReadonlyArray<{ category: string; regex: RegExp }> = [
-  { category: 'pattern-google-api', regex: /AIza[0-9A-Za-z_-]{35}/g },
-  { category: 'pattern-sk-ant', regex: /sk-ant-[A-Za-z0-9_-]{20,}/g },
-  { category: 'pattern-sk-proj', regex: /sk-proj-[A-Za-z0-9_-]{20,}/g },
-  { category: 'pattern-sk-or', regex: /sk-or-v1-[A-Za-z0-9]{20,}/g },
-  { category: 'pattern-groq-key', regex: /gsk_[A-Za-z0-9]{20,}/g },
-  { category: 'pattern-xai-key', regex: /xai-[A-Za-z0-9_-]{20,}/g },
-  { category: 'pattern-cerebras-key', regex: /csk-[A-Za-z0-9_-]{20,}/g },
-  { category: 'pattern-github-pat', regex: /ghp_[A-Za-z0-9]{20,}/g },
-  { category: 'pattern-aws-akia', regex: /AKIA[0-9A-Z]{16}/g },
-  { category: 'pattern-connection-uri', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s'"`@]+:[^\s'"`@]+@[^\s'"`]+/gi },
-];
 
 const sha256Hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 
@@ -50,17 +43,6 @@ function powMod32(base: number, exp: number): number {
     factor = Math.imul(factor, factor) >>> 0;
   }
   return result;
-}
-
-function shannonEntropy(token: string): number {
-  const counts = new Map<number, number>();
-  for (let i = 0; i < token.length; i++) counts.set(token.charCodeAt(i), (counts.get(token.charCodeAt(i)) ?? 0) + 1);
-  let entropy = 0;
-  for (const count of counts.values()) {
-    const p = count / token.length;
-    entropy -= p * Math.log2(p);
-  }
-  return entropy;
 }
 
 /**
@@ -182,7 +164,7 @@ export class DlpSecretFirewall {
   }
 
   private scanRegexAndEntropy(input: string): MatchSpan[] {
-    const spans: MatchSpan[] = [];
+    const spans: MatchSpan[] = [...scanContextSecrets(input)];
     for (const { category, regex } of KNOWN_SECRET_PATTERNS) {
       regex.lastIndex = 0;
       for (let m = regex.exec(input); m !== null; m = regex.exec(input)) spans.push({ start: m.index, end: m.index + m[0].length, category });
@@ -191,17 +173,7 @@ export class DlpSecretFirewall {
     for (let m = tokenRegex.exec(input); m !== null; m = tokenRegex.exec(input)) {
       const token = m[0];
       if (/[a-z]/.test(token) && /[A-Z]/.test(token) && /\d/.test(token) && shannonEntropy(token) >= MIN_SHANNON_ENTROPY) {
-        // Avoid false positives on public http(s) URL path segments (e.g. Google News topic IDs).
-        // Query strings (?token=...), known secret prefixes, and registered Vault fingerprints still scrub.
-        const segStart = Math.max(
-          input.lastIndexOf(' ', m.index),
-          input.lastIndexOf('\n', m.index),
-          input.lastIndexOf('"', m.index),
-          input.lastIndexOf("'", m.index),
-          input.lastIndexOf('(', m.index),
-        ) + 1;
-        const prefix = input.slice(segStart, m.index);
-        if (/^https?:\/\/[^?\s"']+$/i.test(prefix)) continue;
+        if (isBenignHighEntropyToken(input, m.index, token)) continue;
         spans.push({ start: m.index, end: m.index + token.length, category: 'high-entropy-token' });
       }
     }

@@ -10,7 +10,7 @@ import { POOLED_CALL_TIMEOUT_MS, type McpSessionPool } from './mcp-session-pool.
 import type { McpHttpSessionPool } from './mcp-http-pool.helper.ts';
 import type { McpDiagnosticsService } from './mcp-diagnostics.helper.ts';
 import type { McpOAuthService } from './mcp-oauth-service.ts';
-import { applyHeadlessBrowserArgs, browserPreviewStore, extractBrowserImageFrame } from './browser-preview.helper.ts';
+import { applyHeadlessBrowserArgs, browserPreviewStore, extractAllBrowserImageFrames } from './browser-preview.helper.ts';
 import type { InternalServerRecord } from './mcp-registry.helper.ts';
 import type { GlobalVaultSecretsStore } from '../registry/global-vault-secrets.ts';
 import { resolveVaultRefsForServer } from './mcp-vault-secrets.helper.ts';
@@ -26,7 +26,7 @@ export type McpInternalExecOptions = McpExecOptions & {
   poolKey?: string; diagnostics?: McpDiagnosticsService; vaultSecrets?: GlobalVaultSecretsStore; oauthService?: McpOAuthService;
   eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown };
 };
-export interface McpCallToolResult { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string; imageDataUrl?: string; }
+export interface McpCallToolResult { ok: boolean; content: unknown; text: string; isError?: boolean; hashDrift?: boolean; error?: string; imageDataUrl?: string; imageDataUrls?: string[]; }
 export interface McpReadResourceResult { ok: boolean; contents: unknown; text: string; error?: string; }
 export interface McpGetPromptResult { ok: boolean; description?: string; messages: unknown; text: string; error?: string; }
 
@@ -52,6 +52,27 @@ export function capUtf8Bytes(input: string, maxBytes = MAX_MCP_RESULT_BYTES): st
   let end = Math.min(input.length, budget);
   while (end > 0 && Buffer.byteLength(input.slice(0, end), 'utf8') > budget) end -= Math.max(1, Math.floor((end - budget / 2) / 4));
   return `${input.slice(0, end)}${suffix}`;
+}
+
+function stripBinaryImageBlocks(raw: unknown): unknown {
+  const mapItem = (item: unknown): unknown => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    const obj = item as Record<string, unknown>;
+    if (obj.type === 'image' && typeof obj.data === 'string' && obj.data.length > 0) {
+      const mime = typeof obj.mimeType === 'string' && obj.mimeType.startsWith('image/') ? obj.mimeType : 'image/png';
+      const kb = Math.max(1, Math.round((obj.data.length * 3) / 4 / 1024));
+      return { type: 'image', mimeType: mime, omitted: true, note: `Image (${mime}, ~${kb} KB) captured and attached separately.` };
+    }
+    if (obj.type === 'resource' && obj.resource && typeof obj.resource === 'object') {
+      const res = obj.resource as Record<string, unknown>;
+      if (typeof res.blob === 'string' && res.blob.length > 0 && typeof res.mimeType === 'string' && res.mimeType.startsWith('image/')) {
+        const kb = Math.max(1, Math.round((res.blob.length * 3) / 4 / 1024));
+        return { type: 'image', mimeType: res.mimeType, omitted: true, note: `Image (${res.mimeType}, ~${kb} KB) captured and attached separately.` };
+      }
+    }
+    return item;
+  };
+  return Array.isArray(raw) ? raw.map(mapItem) : mapItem(raw);
 }
 
 const scrubValue = (v: unknown, scrub: (s: string) => string): unknown =>
@@ -171,8 +192,15 @@ export async function executeCallTool(rec: InternalServerRecord, toolName: strin
       if (checked.drifted) return { ok: false, content: null, text: '', hashDrift: true, error: HASH_DRIFT_ERROR };
       rpcRes = checked.res;
     } else rpcRes = await runSession(eff, timeoutMs, opts, (rpc) => rpc.request('tools/call', { name: toolName, arguments: args }));
-    const raw = rpcRes.content ?? rpcRes, isError = Boolean(rpcRes.isError), imageDataUrl = !isError ? (extractBrowserImageFrame(raw) ?? undefined) : undefined;
-    return { ok: !isError, isError, content: capStructured(raw, scrub), text: capUtf8Bytes(scrub(extractText(raw))), ...(imageDataUrl ? { imageDataUrl } : {}) };
+    const raw = rpcRes.content ?? rpcRes, isError = Boolean(rpcRes.isError);
+    const imageDataUrls = !isError ? extractAllBrowserImageFrames(raw, 2) : [];
+    const imageDataUrl = imageDataUrls[0];
+    const safeRaw = stripBinaryImageBlocks(raw);
+    return {
+      ok: !isError, isError, content: capStructured(safeRaw, scrub), text: capUtf8Bytes(scrub(extractText(safeRaw))),
+      ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(imageDataUrls.length > 1 ? { imageDataUrls } : {}),
+    };
   } catch (err) {
     const msg = capUtf8Bytes(scrub(err instanceof Error ? err.message : String(err)));
     recordExecErr(rec, opts, msg); return { ok: false, content: null, text: '', error: msg };

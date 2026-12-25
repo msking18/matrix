@@ -67,6 +67,7 @@ function mapUsageRow(row: SqlRow): UsageLedgerRecord {
     totalTokens: Number(row.total_tokens),
     inputCostUsd: Number(row.input_cost_usd ?? 0),
     outputCostUsd: Number(row.output_cost_usd ?? 0),
+    cacheDiscountUsd: Number(row.cache_discount_usd ?? 0),
     costUsd: Number(row.cost_usd),
     latencyMs: Number(row.latency_ms),
     wasDeadEnd: Boolean(row.was_dead_end),
@@ -94,8 +95,8 @@ export class UsageLedgerRepository {
         api_key_id, provider, requested_model_id, model_id, upstream_provider,
         provider_generation_id, was_model_swapped, role, input_tokens, output_tokens,
         cached_read_tokens, cached_write_tokens, reasoning_tokens, total_tokens,
-        input_cost_usd, output_cost_usd, cost_usd, latency_ms, was_dead_end
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        input_cost_usd, output_cost_usd, cache_discount_usd, cost_usd, latency_ms, was_dead_end
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       entry.id, entry.timestamp, entry.dateDay, entry.dateMonth,
@@ -105,7 +106,7 @@ export class UsageLedgerRepository {
       entry.wasModelSwapped ? 1 : 0, entry.role,
       entry.inputTokens, entry.outputTokens, entry.cachedReadTokens,
       entry.cachedWriteTokens, entry.reasoningTokens, entry.totalTokens,
-      entry.inputCostUsd ?? 0, entry.outputCostUsd ?? 0,
+      entry.inputCostUsd ?? 0, entry.outputCostUsd ?? 0, entry.cacheDiscountUsd ?? 0,
       entry.costUsd, entry.latencyMs, entry.wasDeadEnd ? 1 : 0
     );
   }

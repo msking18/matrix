@@ -168,10 +168,10 @@ describe('finishReason Propagation, Reasoning Truncation Auto-Resume & Step Limi
     }
   });
 
-  it('validates updated maxAgentSteps (0..250, default 50), maxSubAgentSteps (1..100, default 25), and maxOutputTokens (default 0 Auto)', () => {
+  it('validates updated maxAgentSteps (0..500, default 50), maxSubAgentSteps (1..250, default 50), and maxOutputTokens (default 0 Auto)', () => {
     assert.equal(DEFAULT_MATRIX_SETTINGS.maxAgentSteps, 50);
     assert.equal(DEFAULT_MATRIX_SETTINGS.maxOutputTokens, 0);
-    assert.equal(DEFAULT_MATRIX_SETTINGS.orchestration.maxSubAgentSteps, 25);
+    assert.equal(DEFAULT_MATRIX_SETTINGS.orchestration.maxSubAgentSteps, 50);
 
     assert.equal(resolveEffectiveMaxOutputTokens(0, 'high'), undefined);
     assert.equal(resolveEffectiveMaxOutputTokens(4096, 'high'), 16384);
@@ -181,17 +181,17 @@ describe('finishReason Propagation, Reasoning Truncation Auto-Resume & Step Limi
     assert.equal(unlimited.maxAgentSteps, 0);
     assert.equal(unlimited.maxOutputTokens, 0);
 
-    const high = applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxAgentSteps: 250, maxOutputTokens: 32768, orchestration: { maxSubAgentSteps: 100 } }, true);
-    assert.equal(high.maxAgentSteps, 250);
+    const high = applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxAgentSteps: 500, maxOutputTokens: 32768, orchestration: { maxSubAgentSteps: 250 } }, true);
+    assert.equal(high.maxAgentSteps, 500);
     assert.equal(high.maxOutputTokens, 32768);
-    assert.equal(high.orchestration.maxSubAgentSteps, 100);
+    assert.equal(high.orchestration.maxSubAgentSteps, 250);
 
-    assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxAgentSteps: 251 }, true));
+    assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxAgentSteps: 501 }, true));
     assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxAgentSteps: -1 }, true));
     assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxOutputTokens: 100 }, true));
     assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { maxOutputTokens: -1 }, true));
     assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { orchestration: { maxSubAgentSteps: 0 } }, true));
-    assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { orchestration: { maxSubAgentSteps: 101 } }, true));
+    assert.throws(() => applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { orchestration: { maxSubAgentSteps: 251 } }, true));
   });
 });
 

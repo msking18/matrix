@@ -4,7 +4,8 @@ import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus, mxSurviv
 import { buildSpendVelocityChart } from '../components/finops-charts.js';
 import { buildModelInsightsChart, buildTokenStackChart } from '../components/finops-analytics-charts.js';
 import { buildFinOpsCacheCard } from '../components/finops-cache-card.js';
-import { buildImpromptuUsageCard, buildModelUsageCard, buildProjectUsageCard, buildProviderUsageCard, buildTableCard, exportFinOpsCsv, fmtInOutCell } from '../components/finops-tables.js';
+import { buildImpromptuUsageCard, buildModelUsageCard, buildProjectUsageCard, buildProviderUsageCard, buildTableCard, fmtInOutCell } from '../components/finops-tables.js';
+import { exportFinOpsJson, exportFinOpsXlsx } from '../components/finops-export.helper.js';
 import { openEditKeyPolicyModal } from '../components/vault-key-edit-modal.js';
 import { openEditModelRateModal } from '../components/finops-rate-modal.js';
 
@@ -135,7 +136,8 @@ export async function mountFinOpsHardwareView(container, ctx) {
         ariaLabel: 'Timeframe', value: activeTf, items: TIMEFRAMES,
         onChange: (id) => { activeTf = id; syncPoll(); void fetchFinOps(false, true); },
       }),
-      mxButton({ label: 'Export CSV', size: 'sm', onClick: () => exportFinOpsCsv(ctx?.state?.finops, activeTf) }),
+      mxButton({ label: 'Export Excel', size: 'sm', onClick: () => exportFinOpsXlsx(ctx?.state?.finops, activeTf, activeScope) }),
+      mxButton({ label: 'Export JSON', size: 'sm', onClick: () => exportFinOpsJson(ctx?.state?.finops, activeTf, activeScope) }),
       mxButton({ label: 'Governor rules', iconName: 'settings', size: 'sm', onClick: () => { void ctx.openSettingsDrawer?.(); } }),
       mxButton({ label: 'Refresh', iconName: 'refresh', variant: 'primary', size: 'sm', onClick: () => { void fetchFinOps(false, false); void fetchHw(false); } }),
     ),

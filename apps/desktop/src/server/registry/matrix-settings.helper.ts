@@ -84,7 +84,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   defaultProjectsDir: '', memoryBackend: 'builtin', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'impromptu',
   shortcuts: { launchpad: 'Ctrl+0', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', settings: 'Ctrl+,', palette: 'Ctrl+K' },
   modelThinkingDefaults: {}, modelContextCaps: {}, customPricingCatalog: {},
-  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 25, defaultSwarmBudgetTokens: null },
+  orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 50, defaultSwarmBudgetTokens: null },
   browserSafety: { ...DEFAULT_BROWSER_SAFETY_SETTINGS, networkBlocklist: [], networkAllowlist: [] },
 };
 
@@ -93,7 +93,7 @@ const URL_KEYS = ['ollama', 'lm-studio', 'llama-cpp', 'vllm'] as const;
 const THINKING_LEVELS = new Set<ThinkingLevel>(['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
 const BOOL_KEYS = ['autoFallbackEnabled', 'apiRetryEnabled', 'nativeWebSearchEnabled', 'preTurnCheckpointsEnabled', 'worktreeAutoCleanup', 'zeroRetentionMode', 'threeStrikeEnabled', 'planRigidityEnabled', 'localProxyEnabled', 'daemonProxyEnabled', 'agMemoryAutoHydrate'] as const;
 const NUM_BOUNDS: ReadonlyArray<[keyof MatrixSettings, number, number]> = [
-  ['defaultTemperature', 0, 2], ['contextWindowCapTokens', 16000, 2000000], ['autoCompactTriggerPct', 50, 95], ['apiMaxRetries', 0, 10], ['maxAgentSteps', 0, 250], ['checkpointRetentionCount', 0, 1000],
+  ['defaultTemperature', 0, 2], ['contextWindowCapTokens', 16000, 2000000], ['autoCompactTriggerPct', 50, 95], ['apiMaxRetries', 0, 10], ['maxAgentSteps', 0, 500], ['checkpointRetentionCount', 0, 1000],
   ['maxVramThresholdPct', 10, 100], ['minGpuResidencyPct', 20, 100], ['telemetryPollIntervalMs', 1000, 120000], ['dailyBudgetUsd', 0, 100000],
   ['monthlyBudgetUsd', 0, 1000000], ['budgetWarningPct', 10, 100], ['localProxyPort', 1024, 65535], ['fontSizePx', 11, 18],
 ];
@@ -249,8 +249,8 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
     if (op.roleOverrides && typeof op.roleOverrides === 'object') for (const r of ROLES) if ((op.roleOverrides as Record<string, unknown>)[r] && typeof (op.roleOverrides as Record<string, unknown>)[r] === 'object') next.orchestration.roleOverrides[r] = mergeRoleCfg(next.orchestration.roleOverrides[r] ?? { ...next.defaultRoles[r], thinkingLevel: 'auto' }, (op.roleOverrides as Record<string, unknown>)[r]);
     if (typeof op.maxSubAgentDepth === 'number' && Number.isFinite(op.maxSubAgentDepth) && op.maxSubAgentDepth >= 0 && op.maxSubAgentDepth <= 3) next.orchestration.maxSubAgentDepth = Math.round(op.maxSubAgentDepth);
     else if (op.maxSubAgentDepth !== undefined && strict) throw new Error('maxSubAgentDepth must be between 0 and 3');
-    if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 100) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
-    else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 100');
+    if (typeof op.maxSubAgentSteps === 'number' && Number.isFinite(op.maxSubAgentSteps) && op.maxSubAgentSteps >= 1 && op.maxSubAgentSteps <= 250) next.orchestration.maxSubAgentSteps = Math.round(op.maxSubAgentSteps);
+    else if (op.maxSubAgentSteps !== undefined && strict) throw new Error('maxSubAgentSteps must be between 1 and 250');
     if (op.defaultSwarmBudgetTokens === null) next.orchestration.defaultSwarmBudgetTokens = null;
     else if (typeof op.defaultSwarmBudgetTokens === 'number' && Number.isFinite(op.defaultSwarmBudgetTokens) && op.defaultSwarmBudgetTokens >= 100 && op.defaultSwarmBudgetTokens <= 10_000_000) next.orchestration.defaultSwarmBudgetTokens = Math.round(op.defaultSwarmBudgetTokens);
     else if (op.defaultSwarmBudgetTokens !== undefined && strict) throw new Error('defaultSwarmBudgetTokens must be null or between 100 and 10000000');

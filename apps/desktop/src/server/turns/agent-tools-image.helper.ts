@@ -24,21 +24,51 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   '.gif': 'image/gif',
 };
 
-/** Extracts valid base64 `type: "image"` blocks from an MCP tool result for multimodal delivery. */
+/** Normalizes and validates a raw base64 (or base64url / data-URL-prefixed) image payload. */
+export function normalizeValidBase64(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const dataPrefix = trimmed.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/s);
+  let body = (dataPrefix ? dataPrefix[1]! : trimmed).replace(/\s+/g, '');
+  if (!body) return null;
+  body = body.replace(/-/g, '+').replace(/_/g, '/');
+  const mod = body.length % 4;
+  if (mod === 1) return null;
+  if (mod === 2) body += '==';
+  else if (mod === 3) body += '=';
+  if (body.length > MAX_B64_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) return null;
+  return body;
+}
+
+/** Extracts valid base64 image attachments from `imageDataUrl(s)` or MCP `content[]` image blocks. */
 export function extractMcpImageAttachments(res: unknown, maxImages = 2): ToolImageAttachment[] {
   if (!res || typeof res !== 'object' || Array.isArray(res)) return [];
-  const content = (res as { content?: unknown }).content;
-  if (!Array.isArray(content)) return [];
+  const obj = res as Record<string, unknown>;
   const out: ToolImageAttachment[] = [];
-  for (let i = 0; i < content.length && out.length < maxImages; i++) {
-    const item = content[i];
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    if (rec.type !== 'image' || typeof rec.data !== 'string' || rec.data.length === 0) continue;
-    if (rec.data.length > MAX_B64_CHARS) continue;
-    const mimeType = typeof rec.mimeType === 'string' && rec.mimeType.startsWith('image/') ? rec.mimeType : 'image/png';
+  const seen = new Set<string>();
+  const pushValid = (rawData: unknown, rawMime: unknown): void => {
+    if (out.length >= maxImages || typeof rawData !== 'string') return;
+    const match = rawData.trim().match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    const mimeType = match ? match[1]! : (typeof rawMime === 'string' && rawMime.startsWith('image/') ? rawMime : 'image/png');
+    const contentBase64 = normalizeValidBase64(match ? match[2]! : rawData);
+    if (!contentBase64 || seen.has(contentBase64)) return;
+    seen.add(contentBase64);
     const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
-    out.push({ kind: 'image', name: `mcp-screenshot-${out.length + 1}.${ext}`, mimeType, contentBase64: rec.data });
+    out.push({ kind: 'image', name: `mcp-screenshot-${out.length + 1}.${ext}`, mimeType, contentBase64 });
+  };
+
+  if (Array.isArray(obj.imageDataUrls)) for (const u of obj.imageDataUrls) pushValid(u, null);
+  if (typeof obj.imageDataUrl === 'string') pushValid(obj.imageDataUrl, null);
+  if (out.length < maxImages && Array.isArray(obj.content)) {
+    for (const item of obj.content) {
+      if (out.length >= maxImages || !item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      if (rec.type === 'image') pushValid(rec.data, rec.mimeType);
+      else if (rec.type === 'resource' && rec.resource && typeof rec.resource === 'object') {
+        const resObj = rec.resource as Record<string, unknown>;
+        if (typeof resObj.mimeType === 'string' && resObj.mimeType.startsWith('image/')) pushValid(resObj.blob, resObj.mimeType);
+      }
+    }
   }
   return out;
 }
@@ -60,9 +90,9 @@ export function runInspectImage(opts: {
       return { output: JSON.stringify({ ok: false, error: 'No browser preview frame available. Capture a screenshot or pass filePath.' }) };
     }
     const mimeType = match[1]!;
-    const contentBase64 = match[2]!.trim();
-    if (contentBase64.length > MAX_B64_CHARS) {
-      return { output: JSON.stringify({ ok: false, error: 'Browser preview image exceeds 4 MiB limit.' }) };
+    const contentBase64 = normalizeValidBase64(match[2]!);
+    if (!contentBase64) {
+      return { output: JSON.stringify({ ok: false, error: 'Browser preview image payload is invalid or exceeds 4 MiB limit.' }) };
     }
     const sizeBytes = Math.floor((contentBase64.length * 3) / 4);
     const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
