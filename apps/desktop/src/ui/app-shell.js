@@ -24,6 +24,7 @@ import { createWorkspaceNavController } from './components/shell-workspace-nav.j
 import { createShellNavHistory } from './components/shell-nav-history.js';
 import { openTerminalPopupModal } from './components/terminal-popup-modal.js';
 import { mountNotificationCenter } from './components/notification-center.js';
+import { bindAutoInputTooltips } from './components/input-tooltip.helper.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
@@ -255,6 +256,7 @@ export function createAppController() {
   };
   let unsubDaemonStream = null;
   const notifCenter = mountNotificationCenter(typeof document !== 'undefined' ? document.getElementById('notification-bell-btn') : null, ctx);
+  const unbindAutoTooltips = typeof document !== 'undefined' ? bindAutoInputTooltips(document) : null;
   void initAuthClient().then(async () => {
     state.daemonSseActive = true;
     unsubDaemonStream = openDaemonEventStream((evt) => {
@@ -279,6 +281,6 @@ export function createAppController() {
     console.error('[app-shell] initAuthClient failed:', err);
     showToast(err instanceof Error ? err.message : String(err), 'error');
   });
-  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); notifCenter.dispose(); navHistory?.dispose?.(); chatTabs?.dispose?.(); } };
+  return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); unbindAutoTooltips?.(); notifCenter.dispose(); navHistory?.dispose?.(); chatTabs?.dispose?.(); } };
 }
 if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { createAppController(); });

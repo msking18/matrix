@@ -29,6 +29,7 @@ import { syncLegacyFeatureGroups } from '../project/legacy-feature-groups.helper
 import { resolveWorkspaceProjectId, seedWorkspaceIfEmpty } from './workspace-seed.ts';
 import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import { WorkspaceConsoleService } from './workspace-console.service.ts';
 import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
@@ -70,6 +71,7 @@ export class WorkspaceRuntime {
   readonly workspaceSettingsStore = new WorkspaceSettingsStore();
   readonly subagentManager = new SubAgentManager();
   readonly backgroundTaskManager = new BackgroundTaskManager();
+  readonly workspaceConsole = new WorkspaceConsoleService();
 
   constructor(options: WorkspaceRuntimeOptions = {}) {
     this.options = options;
@@ -136,6 +138,7 @@ export class WorkspaceRuntime {
     this.disposedUnbound = true;
     this.subagentManager.abortAll();
     this.backgroundTaskManager.killAll(true);
+    this.workspaceConsole.dispose();
     this._swarm?.swarmOrchestrator.dispose();
     this.mcpRegistry?.dispose();
     try { if (this.ownsEnclave) this.enclave.destroy(); } finally {
@@ -161,6 +164,7 @@ export class WorkspaceRuntime {
     this.scanner = new CustomizationsScanner('', { mcpRegistry: this.mcpRegistry, skillsGlobalDir: this.options.skillsGlobalDir, rulesGlobalDir: this.options.rulesGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir, seedDemo: this.seedDemo, getMemoryBackend: () => this.options.getGlobalSettings?.()?.memoryBackend ?? 'builtin', pluginManager: this.options.pluginManager });
     this.subagentManager.setWorkspaceDir('');
     this.backgroundTaskManager.setStorePath('');
+    this.workspaceConsole.setWorkspaceDir('', { dlpFirewall: this.dlpFirewall, backgroundTaskManager: this.backgroundTaskManager });
     this._automations = new AutomationsService({
       workspaceDir: '', projectId: 'global', dagRepo: null as never, usageRepo: null as never, turnService: {} as never, mcpRegistry: this.mcpRegistry, dlpFirewall: this.dlpFirewall, backgroundTaskManager: this.backgroundTaskManager, eventBus: this.options.eventBus,
       execShell: async (command) => { const r = await this.backgroundTaskManager.runShellCommand({ command, cwd: process.cwd(), approvedPrefixes: this.options.getGlobalSettings?.()?.approvedShellPrefixes }); return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: [r.stdout, r.stderr, r.blockedReason].filter(Boolean).join('\n') }; },
@@ -205,6 +209,7 @@ export class WorkspaceRuntime {
       this._turnService = turnService; this._automations = automations; this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
       this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, fileLeaseGuard: this.options.fileLeaseGuard, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
       this.subagentManager.setWorkspaceDir(targetDir); this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
+      this.workspaceConsole.setWorkspaceDir(targetDir, { dlpFirewall, backgroundTaskManager: this.backgroundTaskManager });
     } catch (err) {
       if (!this.closed) this.close(); else db.close();
       throw err;

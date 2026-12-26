@@ -15,6 +15,7 @@ import { cleanupRegisteredProjectCheckpoints } from '../workspace/checkpoint-cle
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { detectDirectoryStack } from '../workspace/workspace-service.ts';
 import { listWorkspaceTree } from '../workspace/workspace-tree.helper.ts';
+import { exportConversationEvalSnapshot, formatConversationJson, formatConversationMarkdown } from '../project/conversation-export.helper.ts';
 import { buildCompactedHistoryBlock } from '../turns/context-window.helper.ts';
 import { selectEligibleHistory } from '../turns/prompt-budget.ts';
 
@@ -130,6 +131,31 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
         content: `Compacted ${turns.length} turn(s)${focus ? ` (focus: ${focus})` : ''}.\n\n${compactedBlock}\n\n${handoffMarkdown}`,
       });
       return { nodeId: node.id, handoffMarkdown, compactedTurns: turns.length };
+    },
+    'conversation:export': async (req) => {
+      const rt = getRuntime();
+      let payload: Parameters<typeof formatConversationMarkdown>[0];
+      if (req.mode === 'impromptu') {
+        const cid = req.conversationId?.trim() || '';
+        const impRes = globalRegistry.impromptu.getTranscript(cid);
+        const conv = impRes?.conversation ?? globalRegistry.impromptu.get(cid);
+        if (!conv) throw new Error(`Quick chat "${cid}" not found.`);
+        const turns = Array.isArray(impRes?.transcript) ? impRes.transcript : [];
+        payload = { mode: 'impromptu', format: req.format, id: conv.id, title: conv.title, provider: conv.provider, modelId: conv.modelId, workspaceDir: conv.workingDir || undefined, turns, evalOptions: { slug: req.slug, category: req.category, difficulty: req.difficulty, verifyCommand: req.verifyCommand } };
+      } else {
+        if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
+        const nid = req.nodeId?.trim() || '';
+        const node = rt.dagRepo.getNode(nid);
+        if (!node) throw new Error(`Conversation node "${nid}" not found.`);
+        const txRes = rt.turnService.getNodeTranscript(nid);
+        const turns = Array.isArray(txRes?.transcript) ? txRes.transcript : [];
+        const phase = (txRes?.node as { phase?: string } | undefined)?.phase;
+        payload = { mode: 'project', format: req.format, id: node.id, title: node.title || node.id, phase, provider: node.activeProvider, modelId: node.activeModelId, workspaceDir: rt.workspaceDir, turns, evalOptions: { slug: req.slug, category: req.category, difficulty: req.difficulty, verifyCommand: req.verifyCommand } };
+      }
+      const dlp = rt.hasWorkspace ? rt.dlpFirewall : globalRegistry.vault.dlpFirewall;
+      if (req.format === 'markdown') return formatConversationMarkdown(payload, dlp);
+      if (req.format === 'json') return formatConversationJson(payload, dlp);
+      return exportConversationEvalSnapshot(payload, dlp);
     },
     'workspace:searchFiles': async (req) => {
       const rt = getRuntime();

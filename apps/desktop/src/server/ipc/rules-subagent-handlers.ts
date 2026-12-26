@@ -77,5 +77,10 @@ export function createRulesSubagentHandlers(deps: RulesSubagentHandlerDeps): Typ
     'tasks:get': async (req) => ({ task: getRuntime().backgroundTaskManager.get(req.taskId) }),
     'tasks:kill': async (req) => ({ killed: getRuntime().backgroundTaskManager.kill(req.taskId) }),
     'tasks:clear': async (req) => ({ cleared: getRuntime().backgroundTaskManager.clear(req?.status) }),
+    'console:getState': async () => getRuntime().workspaceConsole.getState(),
+    'console:exec': async (req) => getRuntime().workspaceConsole.exec(req.command, { background: req.background }),
+    'console:stdin': async (req) => getRuntime().workspaceConsole.writeStdin(req.input),
+    'console:interrupt': async () => getRuntime().workspaceConsole.interrupt(),
+    'console:clear': async () => getRuntime().workspaceConsole.clear(),
   };
 }

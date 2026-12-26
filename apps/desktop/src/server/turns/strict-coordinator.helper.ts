@@ -59,7 +59,7 @@ export function resolveCoordinatorTurnConfig(p: {
 
 /** Local mutation/shell tools the Strict Coordinator must delegate instead of calling directly. */
 export const STRICT_COORDINATOR_BLOCKED_TOOLS = new Set([
-  'write_file', 'multi_edit', 'move_file', 'delete_file', 'run_shell',
+  'write_file', 'multi_edit', 'move_file', 'delete_file', 'run_shell', 'git_commit',
   'start_background_command', 'kill_background_task',
 ]);
 

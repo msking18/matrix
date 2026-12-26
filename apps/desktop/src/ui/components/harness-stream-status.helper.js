@@ -1,6 +1,7 @@
 /** @fileoverview Status event dispatcher for `harness-stream-renderer.js` (approvals, sub-agents, browser, and agent tasks). */
 import { createSubAgentStepRow } from './harness-step-row.js';
 import { createApprovalCard } from './harness-approval-card.js';
+import { createAskUserCard } from './harness-ask-user-card.js';
 import { createTaskMilestoneRow } from './harness-task-milestone.js';
 
 /** Appends a deduped role tag (e.g. `Planner · provider/model`) to the assistant header so users see which model produced which part. */
@@ -34,13 +35,16 @@ export function applyStreamStatusEvent(p, { opts, trailOpts, toolStack, stepGrou
     const id = String(p.approvalId || '');
     if (id && !approvalsById.has(id)) {
       showToolStack(toolStack);
-      const card = createApprovalCard({ payload: p, onResolve: trailOpts.onResolveApproval, onPickFolder: trailOpts.onPickFolder });
+      const card = p.conflictKind === 'ask_user'
+        ? createAskUserCard({ payload: p, onResolve: trailOpts.onResolveApproval })
+        : createApprovalCard({ payload: p, onResolve: trailOpts.onResolveApproval, onPickFolder: trailOpts.onPickFolder });
       approvalsById.set(id, card);
       toolStack.append(card.el);
     }
   } else if (p.state === 'TOOL_APPROVAL_RESOLVED') {
     approvalsById.get(String(p.approvalId || ''))?.resolveState?.({
       approved: Boolean(p.approved), alwaysAllow: Boolean(p.alwaysAllow), workingDir: p.workingDir, action: p.action,
+      answer: p.answer, selectedOptions: p.selectedOptions,
     });
     if (p.approved && p.workingDir) trailOpts.onImpromptuDirChanged?.(p.workingDir);
   } else if (p.state === 'MODEL_ALIAS_RESOLVED') {

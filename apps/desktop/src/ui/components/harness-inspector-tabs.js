@@ -11,7 +11,6 @@ const ARENA_PRESETS = [
   { label: 'Gemini 2.5 Pro vs Claude Sonnet 4.5', contenders: [{ provider: 'gemini', modelId: 'gemini-2.5-pro' }, { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }] },
   { label: 'Gemini 2.5 Pro vs Ollama Qwen 14B', contenders: [{ provider: 'gemini', modelId: 'gemini-2.5-pro' }, { provider: 'ollama', modelId: 'qwen2.5-coder:14b' }] },
 ];
-const AST_BADGE = { AUTO_APPROVE: 'badge badge-openai', REQUIRE_ELEVATION: 'badge badge-gold', BLOCK: 'badge badge-danger' };
 
 const mk = (tag, cls, text, props, css) => {
   const n = document.createElement(tag);
@@ -167,29 +166,23 @@ export function renderInspectorToolsTab(host, { node, handoffMd, ctx, onReload }
 
   const mkAcc = (title) => { const det = mk('details', 'inspector-acc'); det.append(mk('summary', null, title)); const b = mk('div', null, null, null, { padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }); det.append(b); return { det, body: b }; };
 
-  const sb = mkAcc('Rollback & Sandbox');
-  const cmdIn = mk('input', 'input mono', null, { type: 'text', value: 'git status', placeholder: 'Shell command...' });
-  const byCb = mk('input', null, null, { type: 'checkbox' });
-  const byLbl = mk('label', null, null, null, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--mx-ink-2)', cursor: 'pointer' });
-  byLbl.append(byCb, mk('span', null, 'Bypass Sandbox'));
-  let lastShellRes = null;
-  const openLastOutput = () => { if (lastShellRes) openTerminalPopupModal(ctx, { inlineShell: lastShellRes }); };
-  const sbBadges = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' });
-  const viewOutBtn = mk('button', 'btn btn-xs btn-ghost', 'View Output', { type: 'button', hidden: true });
-  viewOutBtn.addEventListener('click', openLastOutput);
-  const paintSb = (r, command = cmdIn.value, autoOpen = false) => {
-    lastShellRes = { command, cwd: ctx?.state?.workspaceDir || '', stdout: r.output || r.reason || '', stderr: r.stderr || '', exitCode: r.exitCode ?? (r.decision === 'BLOCK' || r.decision === 'DENY' || r.ok === false ? 1 : 0) };
-    viewOutBtn.hidden = false;
-    sbBadges.replaceChildren(mk('span', AST_BADGE[r.decision] || 'badge', r.decision || 'RESULT'), mk('span', 'mono muted', r.sandboxTier || '', null, { fontSize: '10px' }), viewOutBtn);
-    if (autoOpen) openLastOutput();
-  };
-  const execBtn = mk('button', 'btn btn-xs btn-primary', 'Run', { type: 'button' });
-  execBtn.addEventListener('click', () => { const cmd = cmdIn.value; void runBtn(ctx, execBtn, async () => paintSb(await ctx.invokeIpc('sandbox:execCommand', { command: cmd, bypassSandbox: byCb.checked }), cmd, true)); });
-  cmdIn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); execBtn.click(); } });
+  const sb = mkAcc('Checkpoints & Console');
+  const sbStatus = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' });
+  const termBtn = mk('button', 'btn btn-xs btn-primary', 'Open Workspace Console', { type: 'button', title: 'Open interactive console & background processes (Ctrl+`)' });
+  termBtn.addEventListener('click', () => openTerminalPopupModal(ctx));
   const rbBtn = mk('button', 'btn btn-xs btn-danger', 'Rollback Last Checkpoint', { type: 'button' });
-  rbBtn.addEventListener('click', () => { void runBtn(ctx, rbBtn, async () => { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); paintSb({ decision: 'AUTO_APPROVE', sandboxTier: 'checkpoint', output: `Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s).` }, 'Rollback Last Checkpoint', false); ctx?.showToast?.(`Rolled back ${r.checkpointId}`); ctx?.refreshTopTelemetry?.(); await onReload?.(); }); });
-  const sbRow = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' }); sbRow.append(execBtn, rbBtn);
-  sb.body.append(cmdIn, byLbl, sbRow, sbBadges);
+  rbBtn.addEventListener('click', () => {
+    void runBtn(ctx, rbBtn, async () => {
+      const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id });
+      sbStatus.replaceChildren(mk('span', 'badge badge-openai', `Rolled back ${r.checkpointId}`), mk('span', 'mono muted', `${r.revertedSpans} span(s)`, null, { fontSize: '10px' }));
+      ctx?.showToast?.(`Rolled back ${r.checkpointId}`);
+      ctx?.refreshTopTelemetry?.();
+      await onReload?.();
+    });
+  });
+  const sbRow = mk('div', null, null, null, { display: 'flex', gap: '6px', flexWrap: 'wrap' });
+  sbRow.append(termBtn, rbBtn);
+  sb.body.append(mk('div', 'muted mono', 'Use the interactive console (Ctrl+`) for shell commands, stdin, history, and background processes.', null, { fontSize: '10.5px', lineHeight: '1.4' }), sbRow, sbStatus);
 
   const fa = mkAcc('Fork Arena');
   const av = Array.isArray(ctx?.state?.availableModels) && ctx.state.availableModels.length >= 2

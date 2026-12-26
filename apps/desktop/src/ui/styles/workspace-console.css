@@ -1,0 +1,139 @@
+/* workspace-console.css: MX-138 styles for ask_user cards, conversation export modal, and Workspace Console. */
+.ask-user-card { border-left: 3px solid var(--mx-warn); }
+.ask-user-question {
+  font-size: var(--mx-fs-body);
+  font-weight: 600;
+  color: var(--mx-ink-1);
+  line-height: 1.45;
+}
+.ask-user-context { color: var(--mx-ink-2); }
+.ask-user-controls { display: flex; flex-direction: column; gap: var(--mx-s2); margin-top: 4px; }
+.ask-opt-list { display: flex; flex-direction: column; gap: 5px; }
+.ask-opt-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--mx-r-control);
+  border: 1px solid var(--mx-line);
+  background: var(--mx-raised);
+  color: var(--mx-ink-1);
+  text-align: left;
+  cursor: pointer;
+}
+.ask-opt-btn:hover { border-color: var(--mx-line-strong); background: var(--mx-sel); }
+.ask-opt-btn.is-selected { border-color: var(--mx-ok); background: color-mix(in srgb, var(--mx-ok) 14%, var(--mx-raised)); }
+.ask-opt-btn:disabled { opacity: 0.55; cursor: default; }
+.ask-opt-label { font-size: var(--mx-fs-small); font-weight: 600; }
+.ask-opt-desc { color: var(--mx-ink-3); }
+.ask-user-input { width: 100%; font-size: var(--mx-fs-small); }
+.ask-user-resolved { font-size: var(--mx-fs-caption); color: var(--mx-ink-2); }
+
+/* Terminal modal tabs & Interactive Workspace Console */
+.wc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--mx-line-subtle);
+  margin-bottom: var(--mx-s2);
+}
+.wc-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mx-ink-2);
+  font-size: var(--mx-fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wc-tab:hover { color: var(--mx-ink-1); }
+.wc-tab.is-active { color: var(--mx-ink-1); border-bottom-color: var(--mx-ink-1); font-weight: 600; }
+.wc-body { display: flex; flex-direction: column; min-height: 0; }
+.wc-shell { display: flex; flex-direction: column; gap: var(--mx-s2); }
+.wc-hdr {
+  display: flex;
+  align-items: center;
+  gap: var(--mx-s2);
+  flex-wrap: wrap;
+}
+.wc-cwd {
+  flex: 1 1 auto;
+  min-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mx-fs-caption);
+  color: var(--mx-ink-2);
+  padding: 2px 6px;
+  border-radius: var(--mx-r-data);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-line-subtle);
+}
+.wc-out {
+  min-height: 280px;
+  max-height: min(56vh, 520px);
+  overflow: auto;
+  margin: 0;
+  padding: var(--mx-s3);
+  background: var(--mx-canvas);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-r-control);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--mx-fs-small);
+  line-height: 1.45;
+  color: var(--mx-ink-1);
+}
+.wc-chunk-err { color: var(--mx-danger); }
+.wc-chunk-sys { color: var(--mx-ink-3); }
+.wc-prompt-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wc-prompt-sym {
+  font-size: var(--mx-fs-small);
+  font-weight: 600;
+  color: var(--mx-ok);
+  flex: none;
+}
+.wc-prompt-in { flex: 1 1 auto; min-width: 0; font-size: var(--mx-fs-small); }
+
+/* Export Conversation modal */
+.exp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mx-s3);
+}
+.exp-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-s2);
+  padding: var(--mx-s3);
+  border-radius: var(--mx-r-control);
+  border: 1px solid var(--mx-line);
+  background: var(--mx-panel);
+}
+.exp-card-wide { grid-column: 1 / -1; }
+.exp-card-title { font-size: var(--mx-fs-body); font-weight: 600; color: var(--mx-ink-1); }
+.exp-card-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; }
+.exp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mx-s2);
+}
+.exp-field { display: flex; flex-direction: column; gap: 4px; }
+.exp-status {
+  padding: 6px 10px;
+  border-radius: var(--mx-r-data);
+  background: var(--mx-raised);
+  border: 1px solid var(--mx-line);
+  font-size: var(--mx-fs-caption);
+  color: var(--mx-ink-2);
+  word-break: break-all;
+}
+@media (max-width: 640px) {
+  .exp-grid, .exp-form-grid { grid-template-columns: 1fr; }
+}

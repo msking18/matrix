@@ -11,8 +11,9 @@ import type { ProviderId } from '../../../../packages/shared-types/src/index.ts'
 import type { MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig } from '../server/registry/global-settings-store.ts';
 import type { CrossProjectCheckpointCleanupResult } from '../server/workspace/checkpoint-cleanup.helper.ts';
 import type { WorkspaceTreeResult } from '../server/workspace/workspace-tree.helper.ts';
+import type { ConversationExportFormat, ConversationExportResult } from '../server/project/conversation-export.helper.ts';
 
-export type { CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig, WorkspaceTreeResult };
+export type { ConversationExportFormat, ConversationExportResult, CrossProjectCheckpointCleanupResult, MatrixSettings, MatrixSettingsPatch, OrchestrationSettings, RoleModelConfig, WorkspaceTreeResult };
 
 /** Live host sandbox capabilities and effective containment tier surfaced in Settings. */
 export interface SandboxStatusSnapshot {
@@ -62,6 +63,19 @@ export interface SettingsArchiveIpcChannelMap {
   };
   'conversation:listArchived': { req: undefined; res: ArchivedDagItems };
   'conversation:compactNode': { req: { nodeId: string; focus?: string }; res: CompactNodeResult };
+  'conversation:export': {
+    req: {
+      mode: 'project' | 'impromptu';
+      format: ConversationExportFormat;
+      nodeId?: string;
+      conversationId?: string;
+      slug?: string;
+      category?: string;
+      difficulty?: 'easy' | 'medium' | 'hard';
+      verifyCommand?: string;
+    };
+    res: ConversationExportResult;
+  };
   'workspace:searchFiles': {
     req: { query?: string; limit?: number; includeFolders?: boolean } | undefined;
     res: { files: string[]; folders?: string[] };

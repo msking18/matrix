@@ -53,9 +53,11 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
         alwaysAllow: Boolean(req.alwaysAllow),
         workingDir: req.workingDir,
         reason: req.reason,
+        ...(req.answer !== undefined ? { answer: req.answer } : {}),
+        ...(Array.isArray(req.selectedOptions) ? { selectedOptions: req.selectedOptions } : {}),
       });
       const canPersist = !req.action || req.action === 'approve';
-      if (info && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && canPersist && approved && req.alwaysAllow) {
+      if (info && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && info.conflictKind !== 'ask_user' && canPersist && approved && req.alwaysAllow) {
         const rt = getRuntime(info.workspaceId);
         if (rt.hasWorkspace) {
           if (info.permissionScope === 'workspace') {

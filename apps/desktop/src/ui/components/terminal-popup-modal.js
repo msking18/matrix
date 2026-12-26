@@ -3,6 +3,7 @@ import { h } from './dom.js';
 import { icon } from './icon.js';
 import { getStateMeta } from './state-registry.js';
 import { mountModal } from './workspace-modals.js';
+import { mountWorkspaceConsolePane } from './workspace-console-pane.js';
 
 /** Opens a dismissible Terminal pop-up modal for background tasks or an inline `run_shell` output. */
 export function openTerminalPopupModal(ctx, opts = {}) {
@@ -32,11 +33,18 @@ export function openTerminalPopupModal(ctx, opts = {}) {
       return;
     }
 
+    let activeTab = taskId ? 'processes' : 'console';
     let selectedId = taskId || '';
     let disposed = false;
     let pollTimer = 0;
     let tasks = [];
     let hadRunning = false;
+    let consoleCtrl = null;
+
+    const tabConsoleBtn = h('button', { className: 'wc-tab', type: 'button', onClick: () => switchTab('console') }, 'Console');
+    const tabProcsBtn = h('button', { className: 'wc-tab', type: 'button', onClick: () => switchTab('processes') }, 'Background Processes');
+    const tabBar = h('div', { className: 'wc-tabs', role: 'tablist' }, tabConsoleBtn, tabProcsBtn);
+    const paneHost = h('div', { className: 'wc-body' });
 
     const sidebar = h('div', { className: 'term-popup-list' });
     const detailHdr = h('div', { className: 'term-popup-hdr' });
@@ -44,9 +52,34 @@ export function openTerminalPopupModal(ctx, opts = {}) {
     const detail = h('div', { className: 'term-popup-detail' }, detailHdr, outPre);
     const layout = h('div', { className: 'term-popup-layout' }, sidebar, detail);
     const actions = h('div', { className: 'modal-actions' },
-      h('button', { className: 'btn btn-primary', type: 'button', onClick: close }, 'Close'),
+      h('button', { className: 'btn btn-primary', type: 'button', onClick: () => { cleanup(); close(); } }, 'Close'),
     );
-    body.append(layout, actions);
+    body.append(tabBar, paneHost, actions);
+
+    const stopProcPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
+    const startProcPoll = () => {
+      if (pollTimer || disposed || activeTab !== 'processes') return;
+      if (tasks.some((t) => t.status === 'running')) {
+        pollTimer = setInterval(() => {
+          if (!body.isConnected || activeTab !== 'processes') { stopProcPoll(); return; }
+          void load();
+        }, 1000);
+      }
+    };
+    const cleanup = () => { disposed = true; stopProcPoll(); consoleCtrl?.dispose?.(); consoleCtrl = null; };
+    const switchTab = (next) => {
+      activeTab = next;
+      tabConsoleBtn.classList.toggle('is-active', activeTab === 'console');
+      tabProcsBtn.classList.toggle('is-active', activeTab === 'processes');
+      consoleCtrl?.dispose?.(); consoleCtrl = null;
+      if (activeTab === 'console') {
+        stopProcPoll();
+        consoleCtrl = mountWorkspaceConsolePane(paneHost, ctx, { onBackgroundStarted: () => { void load(); } });
+      } else {
+        paneHost.replaceChildren(layout);
+        void load().then(startProcPoll);
+      }
+    };
 
     const renderSelected = () => {
       const t = tasks.find((x) => x.id === selectedId) || tasks[0];
@@ -134,15 +167,6 @@ export function openTerminalPopupModal(ctx, opts = {}) {
       if (!anyRunning && pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
     };
 
-    const cleanup = () => { disposed = true; if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
-
-    void load().then(() => {
-      if (!disposed && tasks.some((t) => t.status === 'running')) {
-        pollTimer = setInterval(() => {
-          if (!body.isConnected) { cleanup(); return; }
-          void load();
-        }, 1000);
-      }
-    });
+    switchTab(activeTab);
   });
 }

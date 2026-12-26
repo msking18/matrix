@@ -215,3 +215,25 @@ export const IMPROMPTU_SUBAGENT_CONTROL_TOOLS: NormalizedToolDefinition[] = [
     maxSteps: { type: 'number', description: 'Optional step cap (clamped to user ceiling).' },
   }, ['targetType', 'targetId']),
 ];
+
+/** Structured post-edit diagnostics and argv-safe Git helper tools (project mode). */
+export const DIAGNOSTICS_AND_GIT_TOOLS: NormalizedToolDefinition[] = [
+  def('get_diagnostics', 'Run fast syntax checks (JSON/JS/TS/Python) and optional local tsc --noEmit typecheck on workspace files.', {
+    filePaths: { type: 'array', items: { type: 'string' }, description: 'Optional workspace-relative file paths to check and filter diagnostics to.' },
+    includeTypecheck: { type: 'boolean', description: 'Run local tsc --noEmit when tsconfig.json and local tsc exist (default true).' },
+    maxItems: { type: 'number', description: 'Maximum diagnostics returned (1-200, default 50).' },
+  }),
+  def('git_status', 'Return structured Git status (branch, ahead/behind, staged, unstaged, untracked, conflicted).', {}),
+  def('git_diff', 'Return structured Git numstat summary and bounded unified diff.', {
+    filePath: { type: 'string', description: 'Optional workspace-relative file path to diff.' },
+    staged: { type: 'boolean', description: 'Show staged (--cached) diff instead of working tree.' },
+    baseRef: { type: 'string', description: 'Optional base Git ref (branch, tag, or commit) to diff against.' },
+    statOnly: { type: 'boolean', description: 'Return only file stats without unified diff text.' },
+    maxChars: { type: 'number', description: 'Maximum diff characters returned (500-48000, default 16000).' },
+  }),
+  def('git_commit', 'Stage specified files (optional) and create a Git commit. Blocks sensitive files (.env, .pem, .key) and never uses --no-verify.', {
+    message: { type: 'string', description: 'Commit message.' },
+    files: { type: 'array', items: { type: 'string' }, description: 'Optional explicit workspace-relative files to stage before committing.' },
+    stageAll: { type: 'boolean', description: 'Stage all changes (git add -A) when files is omitted.' },
+  }, ['message']),
+];

@@ -6,6 +6,7 @@ import type { NormalizedToolDefinition } from '../../../../../packages/shared-ty
 import {
   BACKGROUND_COMMAND_TOOLS,
   def,
+  DIAGNOSTICS_AND_GIT_TOOLS,
   FS_TOOL_PROPS,
   IMPROMPTU_SPAWN_SUBAGENT_TOOL,
   IMPROMPTU_SUBAGENT_CONTROL_TOOLS,
@@ -64,6 +65,14 @@ const COMMON_UTILITY_TOOLS = (memoryDesc: string): NormalizedToolDefinition[] =>
   def('get_usage_and_budget', 'Inspect live token usage, cost, context utilization, remaining user budget ceilings, and active sub-agent/swarm spend.', {
     includeDelegations: { type: 'boolean', description: 'Include active sub-agent and swarm budget/spend breakdowns (default true).' },
   }),
+  def('ask_user', 'Pause mid-turn to ask the user a clarifying question with optional selectable choices and/or free-text input.', {
+    question: { type: 'string', description: 'Clear, concise question for the user.' },
+    context: { type: 'string', description: 'Optional brief context explaining why this decision matters.' },
+    options: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, description: { type: 'string' } }, required: ['label'] }, description: 'Optional selectable choices (up to 8).' },
+    allowFreeText: { type: 'boolean', description: 'Allow typing a custom answer (default true).' },
+    multiSelect: { type: 'boolean', description: 'Allow selecting multiple options (default false).' },
+    placeholder: { type: 'string', description: 'Optional placeholder text for the free-text input.' },
+  }, ['question']),
 ];
 
 const withTargetDir = (props: Record<string, unknown>): Record<string, unknown> => ({ ...props, ...TARGET_DIR_PROP });
@@ -80,6 +89,7 @@ export const PROJECT_TOOLS: NormalizedToolDefinition[] = [
   def('run_shell', 'Run one shell command via the Tier-4 AST sandbox. Not for reading/searching/editing files — use read_file, search_files, write_file, or edit_file instead.', FS_TOOL_PROPS.run_shell, ['command']),
   ...COMMON_UTILITY_TOOLS('Search project and global .ag-memory-mcp memory.'),
   ...PROJECT_TASK_TOOLS,
+  ...DIAGNOSTICS_AND_GIT_TOOLS,
   ...PROJECT_EXTRA_TOOLS,
   ...SWARM_COORDINATOR_TOOLS,
 ];

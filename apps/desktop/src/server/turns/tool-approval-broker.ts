@@ -11,6 +11,22 @@ export type ToolCapability = keyof WorkspacePermissions;
 /** Blanket permission scope surfaced to the UI approval card. */
 export type PermissionScope = 'workspace' | 'external_folder' | 'impromptu_folder' | 'shell';
 
+/** Option item presented in a mid-turn `ask_user` clarification prompt. */
+export interface AskUserOption {
+  label: string;
+  description?: string;
+}
+
+/** Structured payload for a mid-turn `ask_user` question card. */
+export interface AskUserPayload {
+  question: string;
+  context?: string;
+  options?: AskUserOption[];
+  allowFreeText?: boolean;
+  multiSelect?: boolean;
+  placeholder?: string;
+}
+
 /** Pending tool-approval request surfaced to the chat UI and event bus. */
 export interface PendingToolApproval {
   approvalId: string;
@@ -22,7 +38,8 @@ export interface PendingToolApproval {
   capability: ToolCapability;
   toolName: string;
   targetPreview: string;
-  conflictKind?: 'capability' | 'file_lease' | 'cold_resume';
+  conflictKind?: 'capability' | 'file_lease' | 'cold_resume' | 'ask_user';
+  askPayload?: AskUserPayload;
   folderPath?: string;
   permissionScope?: PermissionScope;
   workingDir?: string;
@@ -33,10 +50,12 @@ export interface PendingToolApproval {
 /** Decision submitted by a window/CLI client via approval resolution. */
 export interface ToolApprovalDecision {
   approved: boolean;
-  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree' | 'compact' | 'full';
+  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree' | 'compact' | 'full' | 'answer' | 'skip';
   alwaysAllow?: boolean;
   workingDir?: string;
   reason?: string;
+  answer?: string;
+  selectedOptions?: string[];
 }
 
 /** Parameters accepted by `ToolApprovalBroker.requestApproval`. */
@@ -49,7 +68,8 @@ export interface ToolApprovalRequest {
   capability: ToolCapability;
   toolName: string;
   targetPreview: string;
-  conflictKind?: 'capability' | 'file_lease' | 'cold_resume';
+  conflictKind?: 'capability' | 'file_lease' | 'cold_resume' | 'ask_user';
+  askPayload?: AskUserPayload;
   folderPath?: string;
   permissionScope?: PermissionScope;
   workingDir?: string;
@@ -73,8 +93,8 @@ const UNATTENDED_TIMEOUT_MS = 30_000;
 /** Maps an agent tool name to its `WorkspacePermissions` capability bucket. */
 export function mapToolToCapability(toolName: string): ToolCapability | null {
   const n = toolName.trim();
-  if (n === 'read_file' || n === 'list_files' || n === 'search_files' || n === 'read_mcp_resource') return 'fileRead';
-  if (n === 'write_file' || n === 'edit_file' || n === 'multi_edit' || n === 'move_file' || n === 'delete_file') return 'fileWrite';
+  if (n === 'read_file' || n === 'list_files' || n === 'search_files' || n === 'read_mcp_resource' || n === 'get_diagnostics' || n === 'git_status' || n === 'git_diff') return 'fileRead';
+  if (n === 'write_file' || n === 'edit_file' || n === 'multi_edit' || n === 'move_file' || n === 'delete_file' || n === 'git_commit') return 'fileWrite';
   if (n === 'run_shell' || n === 'start_background_command' || n === 'kill_background_task') return 'terminalExec';
   if (n === 'spawn_subagent' || n === 'cancel_subagent' || n === 'revert_subagent' || n === 'spawn_swarm' || n === 'cancel_swarm' || n === 'resolve_swarm_conflict') return 'subAgentSpawn';
   if (n === 'run_code' || n === 'call_mcp_tool' || n === 'get_mcp_prompt' || n.startsWith('mcp:') || n.includes('__')) return 'codeExec';
@@ -103,6 +123,7 @@ export class ToolApprovalBroker {
       toolName: params.toolName,
       targetPreview: params.targetPreview.slice(0, 220),
       ...(params.conflictKind !== undefined ? { conflictKind: params.conflictKind } : {}),
+      ...(params.askPayload !== undefined ? { askPayload: params.askPayload } : {}),
       ...(params.folderPath !== undefined ? { folderPath: params.folderPath } : {}),
       ...(params.permissionScope !== undefined ? { permissionScope: params.permissionScope } : {}),
       ...(params.workingDir !== undefined ? { workingDir: params.workingDir } : {}),

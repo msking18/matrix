@@ -3,6 +3,7 @@ import { h } from './dom.js';
 import { icon } from './icon.js';
 import { mxButton, mxOverflowMenu, mxProviderChip, mxSandboxBadge, mxStatus } from './mx-primitives.js';
 import { openPromoteProjectModal } from './promote-project-modal.js';
+import { openConversationExportModal } from './conversation-export-modal.js';
 import { mountModal } from './workspace-modals.js';
 
 const PHASES = ['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW'];
@@ -179,6 +180,7 @@ export function buildHarnessHeader(opts) {
     items: [
       { label: browserOpen ? 'Hide browser preview' : 'Browser preview', icon: 'browser', onSelect: () => onToggleBrowser?.() },
       isProj ? { label: 'Automations', icon: 'automation', onSelect: () => ctx?.openAutomationsModal?.(node?.id) } : null,
+      { label: 'Export conversation…', icon: 'export', onSelect: () => openConversationExportModal(ctx, { mode, node, conv }) },
       isProj ? { label: curStatus === 'COMPLETED' ? 'Reopen conversation' : 'Mark completed', icon: 'done', onSelect: () => { curStatus = curStatus === 'COMPLETED' ? 'IDLE' : 'COMPLETED'; void applyPatch({ status: curStatus }); } } : null,
       isProj ? { label: isTemp ? 'Mark permanent' : 'Mark temporary', icon: 'pin', onSelect: () => { isTemp = !isTemp; void applyPatch({ isTemporary: isTemp }); } } : null,
       { label: isArchived ? 'Restore' : 'Archive', icon: 'archive-action', onSelect: () => { void onToggleArchive?.(); } },

@@ -18,10 +18,12 @@ export interface WorkspaceSettingsSnapshot {
 export interface ResolveToolApprovalInput {
   approvalId: string;
   approved: boolean;
-  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree';
+  action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree' | 'compact' | 'full' | 'answer' | 'skip';
   alwaysAllow?: boolean;
   workingDir?: string;
   reason?: string;
+  answer?: string;
+  selectedOptions?: string[];
 }
 
 /** Result returned after resolving an interactive tool approval prompt. */

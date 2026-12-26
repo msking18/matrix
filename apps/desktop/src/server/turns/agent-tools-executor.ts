@@ -41,7 +41,7 @@ import { claimToolFileLeases, detectShellLeaseCollisions } from './file-lease-wi
 import { authorizeToolWithMcpPolicy, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
 import { resolveScopedReadPath, resolveScopedWritePath } from '../workspace/workspace-scope.helper.ts';
 import { FileFreshnessGuard } from './file-freshness-guard.helper.ts';
-import { formatSystemReminder } from './step-reminders.helper.ts';
+import { formatSystemReminder } from './step-reminders.helper.ts'; import { appendPostEditDiagnosticReminder, executeHarnessExtraTool } from './harness-extra-tools.helper.ts'; import type { AskUserToolInput, AskUserToolResult } from './ask-user-tool.helper.ts';
 import { normalizeToolArguments } from './guidance/arg-normalizer.ts';
 import { executeBudgetTool, type SetDelegationBudgetInput, type SetDelegationBudgetResult, type UsageAndBudgetSnapshot, type UserBudgetCeiling } from './budget-telemetry.helper.ts';
 
@@ -94,6 +94,7 @@ export interface ToolExecContext {
   getUsageAndBudget?: () => UsageAndBudgetSnapshot;
   getBudgetCeiling?: () => UserBudgetCeiling;
   setDelegationBudget?: (input: SetDelegationBudgetInput) => SetDelegationBudgetResult;
+  askUser?: (input: AskUserToolInput) => Promise<AskUserToolResult>;
 }
 
 const IMPROMPTU_PROJECT_ONLY = new Set([
@@ -130,6 +131,7 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
   if (call.name === 'inspect_image') return scrub(runInspectImage({ args, mode: ctx.mode, workspaceDir: wsDir, scratchDir: ctx.scratchDir }));
   const budgetOut = executeBudgetTool(call.name, args, ctx);
   if (budgetOut !== null) return scrub({ output: budgetOut });
+  if (call.name === 'ask_user') return scrub((await executeHarnessExtraTool(ctx, call, { wsDir, folders }))!);
   if (isTaskTool(call.name)) return scrub({ output: executeTaskTool(ctx, call) });
   if (isSwarmTool(call.name)) return scrub({ output: await executeSwarmTool(ctx, call) });
   if (call.name === 'read_parent_context') return scrub({ output: runReadParentContext({ dagRepo: ctx.dagRepo, turnsRepo: ctx.turnsRepo, projectId: ctx.projectId, currentNodeId: ctx.nodeId, sourceNodeId: String(args.sourceNodeId ?? ''), limitTurns: typeof args.limitTurns === 'number' ? args.limitTurns : undefined, turnIndex: typeof args.turnIndex === 'number' ? args.turnIndex : undefined, charOffset: typeof args.charOffset === 'number' ? args.charOffset : undefined }) });
@@ -209,21 +211,17 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
   if (call.name === 'list_files') return scrub(runListFiles(fsParams));
   if (call.name === 'search_files') return scrub(runSearchFiles(fsParams));
   if (call.name === 'write_file' || call.name === 'edit_file' || call.name === 'multi_edit') {
-    const rawArg = String(args.filePath ?? args.path ?? '').trim();
-    const rawPath = ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, rawArg, false) : rawArg;
+    const rawArg = String(args.filePath ?? args.path ?? '').trim(), rawPath = ctx.mode === 'impromptu' ? normImpromptuRel(wsDir, rawArg, false) : rawArg;
     let guardWarn = false, targetAbs = '', targetRel = rawPath;
-    if (call.name === 'edit_file' && ctx.coordinatorEditGuard) {
-      const guardErr = ctx.coordinatorEditGuard.check(args);
-      if (guardErr) return scrub({ output: JSON.stringify({ ok: false, error: guardErr }) });
-    }
+    if (call.name === 'edit_file' && ctx.coordinatorEditGuard) { const guardErr = ctx.coordinatorEditGuard.check(args); if (guardErr) return scrub({ output: JSON.stringify({ ok: false, error: guardErr }) }); }
     if (ctx.fileFreshnessGuard && rawPath) {
       try { const r = resolveScopedWritePath(wsDir, rawPath, folders); targetAbs = r.abs; targetRel = r.rel; } catch { /* let tool validate */ }
       if (targetAbs) guardWarn = ctx.fileFreshnessGuard.checkBeforeWriteOrEdit({ toolName: call.name, absPath: targetAbs, relPath: targetRel }).unreadWarning;
     }
     const res = await runLockedFileOp(wsDir, [rawArg], ctx, () => call.name === 'multi_edit' ? runMultiEdit(fsParams) : runScopedWriteOrEdit({ toolName: call.name, ...fsParams }));
-    if (targetAbs) ctx.fileFreshnessGuard?.recordWrite(targetAbs);
-    if (call.name === 'edit_file') ctx.coordinatorEditGuard?.recordSuccess();
-    const harnessReminder = guardWarn ? formatSystemReminder([`Note: You edited "${targetRel}" without reading it in this turn; read surrounding context with read_file if making further changes.`]) : undefined;
+    if (targetAbs) ctx.fileFreshnessGuard?.recordWrite(targetAbs); if (call.name === 'edit_file') ctx.coordinatorEditGuard?.recordSuccess();
+    const baseRem = guardWarn ? formatSystemReminder([`Note: You edited "${targetRel}" without reading it in this turn; read surrounding context with read_file if making further changes.`]) : undefined;
+    const harnessReminder = appendPostEditDiagnosticReminder(baseRem, targetAbs, targetRel);
     return scrub({ ...res, ...(harnessReminder ? { harnessReminder } : {}) });
   }
   if (call.name === 'move_file') {
@@ -290,6 +288,7 @@ export async function executeAgentTool(ctx: ToolExecContext, rawCall: Normalized
     finally { leaseCollisions = await reconcileShell(); }
     return scrub({ output: capShellJsonOutput(JSON.stringify({ ...sbRes, ...(leaseCollisions.length ? { leaseCollisions } : {}) })) });
   }
+  const harnessExtra = await executeHarnessExtraTool(ctx, call, { wsDir, folders }); if (harnessExtra) return scrub(harnessExtra);
   const extraRes = await executeExtraProjectTool({
     toolName: call.name, wsDir, memoryWsDir: memDir, nodeId: ctx.nodeId ?? ctx.conversationId, checkpointId: ctx.checkpointId, checkpointedShell: ctx.checkpointedShell,
     approvedElevation, dlpFirewall: dlp, dataRoot: memScanner.getAgMemoryDataDir(), backgroundTaskManager: ctx.backgroundTaskManager, sandboxMode: ctx.sandboxMode, sandboxContainerImage: ctx.sandboxContainerImage, args,
