@@ -14,6 +14,8 @@ function installMockEnv() {
       getAttribute(k: string) { return attrs.get(k) ?? null; },
       addEventListener(t: string, fn: Function) { if (!ls.has(t)) ls.set(t, new Set()); ls.get(t)!.add(fn); },
       click() { for (const fn of ls.get('click') ?? []) fn({ preventDefault() {}, stopPropagation() {} }); },
+      focus() {},
+      blur() {},
       append(...ns: any[]) { for (const n of ns) if (n != null) { if (typeof n === 'string') el.children.push({ textContent: n }); else if (n.tagName === 'FRAGMENT') el.children.push(...n.children); else el.children.push(n); } },
       replaceChildren(...ns: any[]) { el.children = []; el.append(...ns); },
       closest(sel: string) { return el.matches(sel) ? el : null; },
@@ -43,10 +45,10 @@ function installMockEnv() {
     close() { this.closed = true; }
   }
   const prev = { doc: globalThis.document, win: (globalThis as any).window, es: (globalThis as any).EventSource };
-  (globalThis as any).document = { createElement: (t: string) => mkNode(t), createDocumentFragment: () => mkNode('fragment'), getElementById: (id: string) => (id === 'modal-root' ? modalRoot : null) };
+  (globalThis as any).document = { createElement: (t: string) => mkNode(t), createDocumentFragment: () => mkNode('fragment'), createTextNode: (t: string) => ({ nodeType: 3, textContent: t }), getElementById: (id: string) => (id === 'modal-root' ? modalRoot : null) };
   (globalThis as any).window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
   (globalThis as any).EventSource = MockES;
-  return { mkNode, streams, restore() { globalThis.document = prev.doc; (globalThis as any).window = prev.win; (globalThis as any).EventSource = prev.es; } };
+  return { mkNode, modalRoot, streams, restore() { globalThis.document = prev.doc; (globalThis as any).window = prev.win; (globalThis as any).EventSource = prev.es; } };
 }
 
 test('Swarm Mission Control 3-pane layout, filtering, worker selection & Left-Rail perspective', async () => {
@@ -82,10 +84,12 @@ test('Swarm Mission Control 3-pane layout, filtering, worker selection & Left-Ra
     assert.match(container.textContent, /Need fixture/);
 
     container.querySelector('[data-board-filter="blockers"]')!.click();
+    await tick();
     assert.doesNotMatch(container.textContent, /Schema ready/);
     assert.match(container.textContent, /Need fixture/);
 
     container.querySelector('[data-roster-worker="w-b"]')!.click();
+    await tick();
     assert.match(container.textContent, /No artifact output recorded yet/);
 
     assert.equal(typeof ctx.state.activeViewCleanup, 'function');
@@ -96,5 +100,45 @@ test('Swarm Mission Control 3-pane layout, filtering, worker selection & Left-Ra
     const css = readFileSync(new URL('../src/ui/styles/views/swarm-control.css', import.meta.url), 'utf8');
     assert.equal(html.includes('data-view="swarms"') && html.includes('/styles/views/swarm-control.css'), true);
     assert.equal(css.includes('.swarm-mc-grid') && css.includes('tabular-nums'), true);
+  } finally { env.restore(); }
+});
+
+test('Swarm Mission Control formatters & single close button in overlay', async () => {
+  const env = installMockEnv();
+  try {
+    const { formatCompactTokens, formatShortBranch, summarizeWorkerError } = await import('../src/ui/components/swarm/swarm-control-panes.js');
+    const { openSwarmMissionControlOverlay } = await import('../src/ui/components/swarm/swarm-mission-control.js');
+
+    assert.equal(formatCompactTokens(0), '0 tok');
+    assert.equal(formatCompactTokens(1500), '1.5k tok');
+    assert.equal(formatCompactTokens(72079), '72.1k tok');
+    assert.equal(formatCompactTokens(1_250_000), '1.25M tok');
+    assert.equal(formatShortBranch('matrix/swarm-edab2047-12c6-495f-85ed-36f9401f6835-w-validator'), 'w-validator');
+
+    const err = summarizeWorkerError('openrouter HTTP 402: {"error":{"message":"This request would exceed your available credits"}}');
+    assert.ok(err);
+    assert.equal(err.hint, 'HTTP 402 · credits');
+    assert.match(err.headline, /exceed your available credits/);
+    assert.equal(err.hasRaw, true);
+
+    const ctx: any = {
+      state: { workspaceId: 'ws-1' }, showToast: () => {},
+      invokeIpc: async (ch: string) => {
+        if (ch === 'swarm:list') return { swarms: [{
+          session: { id: 'sw-1', title: 'Gate', status: 'FAILED', isolationMode: 'worktree', spentUsd: 0.1, budgetUsd: 0.6, spentTokens: 1500 },
+          workers: [{ id: 'w-1', swarmId: 'sw-1', name: 'outliers', role: 'coder', status: 'FAILED', editedFiles: [], totalTokens: 1500, costUsd: 0.03, vcsBranch: 'matrix/swarm-edab2047-12c6-495f-85ed-36f9401f6835-w-outliers', error: 'openrouter HTTP 402: {"error":{"message":"In-flight budget exhausted"}}' }],
+        }] };
+        if (ch === 'swarm:get') return { swarm: null, messages: [] };
+        return { ok: true };
+      },
+    };
+    openSwarmMissionControlOverlay({ ctx, swarmId: 'sw-1' });
+    await tick();
+    assert.equal(env.modalRoot.querySelectorAll('[data-action="mc-close"]').length, 1);
+    assert.match(env.modalRoot.textContent, /1\.5k tok/);
+    assert.match(env.modalRoot.textContent, /w-outliers/);
+    assert.match(env.modalRoot.textContent, /HTTP 402 · credits/);
+    assert.match(env.modalRoot.textContent, /In-flight budget exhausted/);
+    env.modalRoot.querySelector('[data-action="mc-close"]')!.click();
   } finally { env.restore(); }
 });

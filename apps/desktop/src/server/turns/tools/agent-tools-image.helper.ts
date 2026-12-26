@@ -103,9 +103,19 @@ export function runInspectImage(opts: {
     };
   }
 
-  const root = opts.workspaceDir?.trim() || opts.scratchDir?.trim() || '';
-  if (!root) return { output: JSON.stringify({ ok: false, error: 'No workspace directory available to read image file.' }) };
-  const resolved = resolveScopedReadPath(root, rawPath).abs;
+  const wsRoot = opts.workspaceDir?.trim() || '';
+  const scRoot = opts.scratchDir?.trim() || '';
+  if (!wsRoot && !scRoot) return { output: JSON.stringify({ ok: false, error: 'No workspace directory available to read image file.' }) };
+  let resolved: string;
+  if (wsRoot) {
+    try { resolved = resolveScopedReadPath(wsRoot, rawPath).abs; }
+    catch (err) {
+      if (!scRoot) throw err;
+      resolved = resolveScopedReadPath(scRoot, rawPath).abs;
+    }
+  } else {
+    resolved = resolveScopedReadPath(scRoot, rawPath).abs;
+  }
   const ext = extname(resolved).toLowerCase();
   const mimeType = IMAGE_MIME_BY_EXT[ext];
   if (!mimeType) {

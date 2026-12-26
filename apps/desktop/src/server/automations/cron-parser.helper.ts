@@ -52,25 +52,95 @@ export function validateCronExpr(cronExpr: string): boolean {
   try { parseCronExpr(cronExpr); return true; } catch { return false; }
 }
 
-/** Computes the next UTC Date strictly after `fromDate` matching `cronExpr`. */
-export function computeNextCronRun(cronExpr: string, fromDate = new Date()): Date {
+const WEEKDAY_MAP: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+/** Returns the host OS IANA timezone name, falling back to `'UTC'`. */
+export function getLocalTimeZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+}
+
+/** Validates whether `tz` is a recognized IANA timezone identifier. */
+export function isValidTimeZone(tz: string): boolean {
+  const trimmed = tz.trim();
+  if (!trimmed) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: trimmed }); return true; } catch { return false; }
+}
+
+function getZoneFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = FMT_CACHE.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      weekday: 'short',
+      hour: 'numeric',
+      minute: 'numeric',
+    });
+    FMT_CACHE.set(tz, fmt);
+  }
+  return fmt;
+}
+
+function getZoneParts(d: Date, fmt: Intl.DateTimeFormat) {
+  let month = 0, day = 0, weekday = 0, hour = 0, minute = 0;
+  for (const part of fmt.formatToParts(d)) {
+    if (part.type === 'month') month = Number(part.value);
+    else if (part.type === 'day') day = Number(part.value);
+    else if (part.type === 'weekday') weekday = WEEKDAY_MAP[part.value] ?? 0;
+    else if (part.type === 'hour') hour = Number(part.value) % 24;
+    else if (part.type === 'minute') minute = Number(part.value);
+  }
+  return { month, day, weekday, hour, minute };
+}
+
+/** Computes the next Date strictly after `fromDate` matching `cronExpr` (UTC unless a non-UTC IANA `timezone` is supplied). */
+export function computeNextCronRun(cronExpr: string, fromDate = new Date(), timezone?: string): Date {
   const parsed = parseCronExpr(cronExpr);
   const d = new Date(fromDate.getTime());
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
 
-  // Search up to 366 days ahead (527,040 minutes)
-  for (let i = 0; i < 527_040; i++) {
-    if (
-      parsed.minutes.has(d.getUTCMinutes())
-      && parsed.hours.has(d.getUTCHours())
-      && parsed.days.has(d.getUTCDate())
-      && parsed.months.has(d.getUTCMonth() + 1)
-      && parsed.weekdays.has(d.getUTCDay())
-    ) {
-      return d;
+  const tz = timezone?.trim();
+  if (!tz || tz === 'UTC' || tz === 'Etc/UTC') {
+    for (let i = 0; i < 527_040; i++) {
+      if (
+        parsed.minutes.has(d.getUTCMinutes())
+        && parsed.hours.has(d.getUTCHours())
+        && parsed.days.has(d.getUTCDate())
+        && parsed.months.has(d.getUTCMonth() + 1)
+        && parsed.weekdays.has(d.getUTCDay())
+      ) {
+        return d;
+      }
+      d.setUTCMinutes(d.getUTCMinutes() + 1);
     }
-    d.setUTCMinutes(d.getUTCMinutes() + 1);
+    throw new Error(`No matching cron timestamp found within 1 year for "${cronExpr}"`);
   }
-  throw new Error(`No matching cron timestamp found within 1 year for "${cronExpr}"`);
+
+  if (!isValidTimeZone(tz)) {
+    throw new Error(`Invalid IANA timezone "${tz}" for cron expression "${cronExpr}"`);
+  }
+  const fmt = getZoneFormatter(tz);
+  const maxMs = d.getTime() + 366 * 86_400_000;
+  while (d.getTime() <= maxMs) {
+    const p = getZoneParts(d, fmt);
+    if (
+      parsed.minutes.has(p.minute)
+      && parsed.hours.has(p.hour)
+      && parsed.days.has(p.day)
+      && parsed.months.has(p.month)
+      && parsed.weekdays.has(p.weekday)
+    ) {
+      return new Date(d.getTime());
+    }
+    const advanceMin = (!parsed.months.has(p.month) || !parsed.days.has(p.day) || !parsed.weekdays.has(p.weekday) || !parsed.hours.has(p.hour))
+      ? Math.max(1, 60 - p.minute)
+      : 1;
+    d.setUTCMinutes(d.getUTCMinutes() + advanceMin);
+  }
+  throw new Error(`No matching cron timestamp found within 1 year for "${cronExpr}" (${tz})`);
 }

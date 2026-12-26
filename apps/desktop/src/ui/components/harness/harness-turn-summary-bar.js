@@ -35,7 +35,7 @@ export function createTurnFileTracker() {
   const ensure = (rawPath) => {
     const fp = normPath(rawPath);
     if (!fp) return null;
-    if (!byPath.has(fp)) byPath.set(fp, { filePath: fp, edited: false, diffText: '', ranges: [] });
+    if (!byPath.has(fp)) byPath.set(fp, { filePath: fp, edited: false, inspectedImage: false, diffText: '', ranges: [] });
     return byPath.get(fp);
   };
 
@@ -69,6 +69,10 @@ export function createTurnFileTracker() {
       const rec = ensure(filePath);
       if (rec) rec.edited = true;
     },
+    recordImage(filePath) {
+      const rec = ensure(filePath);
+      if (rec) rec.inspectedImage = true;
+    },
     getTouch(filePath) {
       const fp = normPath(filePath);
       if (!fp) return null;
@@ -81,6 +85,9 @@ export function createTurnFileTracker() {
     },
     getEditedFiles() {
       return [...byPath.values()].filter((r) => r.edited);
+    },
+    getInspectedImages() {
+      return [...byPath.values()].filter((r) => r.inspectedImage);
     },
     map: byPath,
   };
@@ -201,11 +208,12 @@ export function openTurnReviewDiffModal(editedFiles, onOpenFile) {
   });
 }
 
-/** Builds the compact end-of-turn Changed Files strip with clickable file pills and a Review Diff button. */
-export function buildTurnSummaryBar({ editedFiles, onOpenFile }) {
-  if (!editedFiles?.length) return null;
-  const label = `${editedFiles.length} file${editedFiles.length === 1 ? '' : 's'} modified`;
-  const chips = editedFiles.map((f) => {
+/** Builds the compact end-of-turn Changed Files & Inspected Images strip with clickable pills. */
+export function buildTurnSummaryBar({ editedFiles, inspectedImages, onOpenFile }) {
+  const edited = Array.isArray(editedFiles) ? editedFiles : [];
+  const images = Array.isArray(inspectedImages) ? inspectedImages : [];
+  if (!edited.length && !images.length) return null;
+  const mkPill = (f) => {
     const base = f.filePath.split('/').pop() || f.filePath;
     return h('button', {
       className: `md-file-pill ${fileExtColorClass(f.filePath)}`,
@@ -213,14 +221,23 @@ export function buildTurnSummaryBar({ editedFiles, onOpenFile }) {
       title: f.filePath,
       onClick: () => onOpenFile?.(f.filePath, f.diffText, { ranges: f.ranges, startLine: f.ranges?.[0]?.startLine, endLine: f.ranges?.[0]?.endLine }),
     }, base);
-  });
-  const reviewBtn = h('button', {
+  };
+  const labelParts = [];
+  if (edited.length) labelParts.push(`${edited.length} file${edited.length === 1 ? '' : 's'} modified`);
+  if (images.length) labelParts.push(`${images.length} image${images.length === 1 ? '' : 's'} inspected`);
+  const seen = new Set();
+  const chips = [...edited, ...images].filter((f) => {
+    if (seen.has(f.filePath)) return false;
+    seen.add(f.filePath);
+    return true;
+  }).map(mkPill);
+  const reviewBtn = edited.length ? h('button', {
     className: 'btn btn-xs btn-ghost turn-review-diff-btn',
     type: 'button',
-    onClick: () => openTurnReviewDiffModal(editedFiles, onOpenFile),
-  }, icon('diff', { size: 16 }), 'Review Diff');
+    onClick: () => openTurnReviewDiffModal(edited, onOpenFile),
+  }, icon('diff', { size: 16 }), 'Review Diff') : null;
   return h('div', { className: 'turn-summary-bar' },
-    h('span', { className: 'mx-meta-line turn-summary-label' }, label),
+    h('span', { className: 'mx-meta-line turn-summary-label' }, labelParts.join(' · ')),
     h('div', { className: 'turn-summary-chips' }, ...chips),
     reviewBtn,
   );

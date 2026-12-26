@@ -7,6 +7,9 @@ import { renderSafeMarkdown } from '../components/core/markdown-renderer.js';
 import { loadAutomationModels, renderAutomationsInboxPane, startMacroRunningStatus } from '../components/automations/automations-inbox-tab.js';
 import { renderStudioCanvas } from '../components/automations/automation-studio-canvas.js';
 import { renderStudioInspector } from '../components/automations/automation-studio-inspector.js';
+import { openSimpleScheduleModal } from '../components/automations/simple-schedule-modal.js';
+
+const getLocalTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
 const cloneWf = (wf) => ({ ...wf, steps: (wf.steps || []).map((s) => ({ ...s, args: s.args ? { ...s.args } : undefined })) });
 const blankWorkflow = (scope = 'workspace') => ({
@@ -29,7 +32,7 @@ export async function mountAutomationsStudioView(container, ctx) {
   const state = {
     tab: 'builder', hasWorkspace: Boolean(ctx?.state?.workspaceDir), workflows: [], schedules: [], mcpServers: [], modelsByProv: new Map(),
     draft: blankWorkflow(ctx?.state?.workspaceDir ? 'workspace' : 'global'),
-    scheduleDraft: { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' },
+    scheduleDraft: { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', timezone: getLocalTz(), missedRunPolicy: 'skip' },
     selectedKey: '__trigger__', showYaml: false,
     runHost: h('div', { hidden: true }),
   };
@@ -37,8 +40,8 @@ export async function mountAutomationsStudioView(container, ctx) {
   const syncScheduleDraft = (wfId) => {
     const sc = state.schedules.find((s) => s.workflowId === wfId);
     state.scheduleDraft = sc
-      ? { id: sc.id, enabled: Boolean(sc.enabled), cronExpr: sc.cronExpr || '0 9 * * 1-5', missedRunPolicy: sc.missedRunPolicy || 'skip' }
-      : { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', missedRunPolicy: 'skip' };
+      ? { id: sc.id, enabled: Boolean(sc.enabled), cronExpr: sc.cronExpr || '0 9 * * 1-5', timezone: sc.timezone || getLocalTz(), missedRunPolicy: sc.missedRunPolicy || 'skip' }
+      : { id: undefined, enabled: false, cronExpr: '0 9 * * 1-5', timezone: getLocalTz(), missedRunPolicy: 'skip' };
   };
 
   const loadWorkflowIntoDraft = (wf, keepRunHost = false) => {
@@ -62,8 +65,19 @@ export async function mountAutomationsStudioView(container, ctx) {
         paintAll();
       },
     });
+    const quickSchedBtn = mxButton({
+      label: 'Scheduled prompt',
+      iconName: 'clock',
+      size: 'sm',
+      onClick: () => openSimpleScheduleModal(ctx, {
+        hasWorkspace: state.hasWorkspace,
+        modelsByProv: state.modelsByProv,
+        onCreated: (wfId) => reloadData(wfId),
+      }),
+    });
     rail.replaceChildren(
       newBtn,
+      quickSchedBtn,
       h('span', { className: 'mx-field-label' }, `Workflows (${state.workflows.length})`),
       ...state.workflows.map((wf) => {
         const hasSched = state.schedules.some((s) => s.workflowId === wf.id && s.enabled);
@@ -123,6 +137,7 @@ export async function mountAutomationsStudioView(container, ctx) {
           workflowId: saved.id,
           name: `${saved.name} Schedule`,
           cronExpr: state.scheduleDraft.cronExpr || '0 9 * * 1-5',
+          timezone: state.scheduleDraft.timezone || getLocalTz(),
           enabled: true,
           missedRunPolicy: state.scheduleDraft.missedRunPolicy || 'skip',
           isolation: saved.isolation,
@@ -147,12 +162,37 @@ export async function mountAutomationsStudioView(container, ctx) {
       const res = await ctx.invokeIpc('automations:runWorkflow', { workflowId: saved.id, input: runInputIn.value.trim() || undefined, nodeId: ctx?.state?.selectedNodeId || undefined, workspaceId: ctx?.state?.workspaceId });
       stopStatus();
       const stepsOut = Array.isArray(res?.stepResults) && res.stepResults.length ? res.stepResults : null;
+      const fullSummary = stepsOut
+        ? stepsOut.map((s) => `[${s.stepId}:${s.status}] ${s.output || ''}`).join('\n\n')
+        : (res?.summary || '');
+      const continueBtn = mxButton({
+        label: 'Continue in Chat',
+        size: 'sm',
+        onClick: async () => {
+          continueBtn.disabled = true;
+          try {
+            const promoted = await ctx.invokeIpc('automations:promoteRunToChat', {
+              workflowName: saved.name,
+              summary: fullSummary,
+              workspaceId: ctx?.state?.workspaceId,
+            });
+            if (promoted?.mode === 'project' && promoted.nodeId) await ctx?.openNodeHarness?.(promoted.nodeId, promoted.title);
+            else if (promoted?.conversationId) await ctx?.openQuickChatHarness?.(promoted.conversationId, promoted.title);
+          } catch (e) {
+            ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error');
+            if (continueBtn.isConnected) continueBtn.disabled = false;
+          }
+        },
+      });
       const outWrap = h('div', { className: 'mx-studio-run-out' },
         stepsOut ? stepsOut.map((s) => h('div', { className: 'mx-mem-md-body' },
           h('div', { className: 'mx-meta-line mx-tabular' }, `[${s.stepId}:${s.status}] · $${Number(s.costUsd ?? 0).toFixed(4)} · ${s.tokens ?? 0} tok`),
           renderSafeMarkdown(s.output || '(no output)'),
         )) : renderSafeMarkdown(res?.summary || `Status: ${res?.status || 'COMPLETED'}`),
-        h('div', { className: 'mx-meta-line mx-tabular' }, `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0} · ${res?.durationMs ?? 0}ms`),
+        h('div', { className: 'mx-tool-head' },
+          h('div', { className: 'mx-meta-line mx-tabular' }, `Status: ${res?.status} · Cost: $${Number(res?.costUsd ?? 0).toFixed(4)} · Tokens: ${res?.totalTokens ?? 0} · ${res?.durationMs ?? 0}ms`),
+          continueBtn,
+        ),
       );
       state.runHost.replaceChildren(outWrap);
       state.runHost.hidden = false;

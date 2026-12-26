@@ -162,7 +162,7 @@ export class SwarmMergeReconciler {
       const modifying = params.branches.filter((b) => Object.hasOwn(b.files, filePath) && (!hasBase || b.files[filePath] !== baseContent));
       if (modifying.length === 0) {
         if (hasBase) mergedFiles[filePath] = baseContent;
-      } else if (modifying.length === 1 || (!hasBase && new Set(modifying.map((b) => b.files[filePath])).size === 1)) {
+      } else if (modifying.length === 1 || new Set(modifying.map((b) => b.files[filePath])).size === 1) {
         mergedFiles[filePath] = modifying[0].files[filePath];
       } else if (!hasBase) {
         conflicts.push({ filePath, reason: 'OVERLAPPING_EDIT', involvedNodeIds: modifying.map((b) => b.nodeId) });

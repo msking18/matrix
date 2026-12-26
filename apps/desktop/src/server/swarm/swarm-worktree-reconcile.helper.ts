@@ -31,9 +31,13 @@ export async function reconcileSwarmOnCompletion(params: {
     params.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, status: 'CONFLICT' } });
     params.eventBus.publish({ topic: 'swarm.conflict', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, conflicts: result.conflictFiles } });
   } else {
-    params.swarmRepo.updateSession(params.swarmId, { status: 'COMPLETED', mergeReportJson: JSON.stringify(result.report), completedAt: new Date().toISOString() });
-    params.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, status: 'COMPLETED' } });
-    params.eventBus.publish({ topic: 'swarm.completed', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, appliedFiles: result.appliedFiles } });
+    const hasFailedWorkers = params.swarmRepo.listWorkers(params.swarmId).some((w) => w.status === 'FAILED');
+    const finalStatus = hasFailedWorkers ? 'FAILED' : 'COMPLETED';
+    params.swarmRepo.updateSession(params.swarmId, { status: finalStatus, mergeReportJson: JSON.stringify(result.report), completedAt: new Date().toISOString() });
+    params.eventBus.publish({ topic: 'swarm.updated', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, status: finalStatus, appliedFiles: result.appliedFiles } });
+    if (finalStatus === 'COMPLETED') {
+      params.eventBus.publish({ topic: 'swarm.completed', source: 'swarm-orchestrator', ...wsMeta, payload: { swarmId: params.swarmId, appliedFiles: result.appliedFiles } });
+    }
   }
   return result;
 }
@@ -78,7 +82,7 @@ async function runAgentConflictPass(params: {
   for (let step = 0; step < 8; step++) {
     let text = '';
     const calls: NormalizedToolCall[] = [];
-    for await (const chunk of adapter.chatStream({ modelId, role: 'coder', messages, tools }, resolved.apiKeyId)) {
+    for await (const chunk of adapter.chatStream({ modelId, role: 'coder', messages, tools, maxOutputTokens: (deps.defaultMaxOutputTokens && deps.defaultMaxOutputTokens > 0) ? deps.defaultMaxOutputTokens : 16384 }, resolved.apiKeyId)) {
       if (chunk.type === 'text' && chunk.text) text += chunk.text;
       else if (chunk.type === 'tool_call' && chunk.toolCall) calls.push(chunk.toolCall);
       else if (chunk.type === 'usage' && chunk.usage) {

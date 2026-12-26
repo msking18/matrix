@@ -19,7 +19,7 @@ export interface AutomationsV2IpcChannelMap {
   'automations:listSchedules': { req: { workspaceId?: string } | undefined; res: { schedules: AutomationScheduleRecord[] } };
   'automations:upsertSchedule': {
     req: {
-      id?: string; workspaceId?: string; workflowId: string; name: string; cronExpr: string;
+      id?: string; workspaceId?: string; workflowId: string; name: string; cronExpr: string; timezone?: string;
       enabled?: boolean; missedRunPolicy?: MissedRunPolicy; isolation?: AutomationIsolationMode; maxBudgetUsd?: number;
     };
     res: { schedule: AutomationScheduleRecord };
@@ -28,4 +28,8 @@ export interface AutomationsV2IpcChannelMap {
   'automations:listInbox': { req: { workspaceId?: string; unreadOnly?: boolean; limit?: number } | undefined; res: { runs: AutomationInboxRun[] } };
   'automations:markInboxRead': { req: { runId: string }; res: { updated: boolean } };
   'automations:runWorkflow': { req: { workflowId: string; input?: string; nodeId?: string; workspaceId?: string }; res: WorkflowRunResult };
+  'automations:promoteRunToChat': {
+    req: { runId?: string; workflowName?: string; summary?: string; workspaceId?: string; target?: 'project' | 'quick_chat' };
+    res: { mode: 'project' | 'quick_chat'; workspaceId?: string; nodeId?: string; conversationId?: string; title: string };
+  };
 }

@@ -9,7 +9,7 @@ const ACTION_RANK = { ATTACHED: 1, READ: 2, EDITED: 3, DELETED: 3, CREATED: 4 };
 const WRITE_TOOLS = new Set(['write_file', 'create_file', 'write_to_file']);
 const EDIT_TOOLS = new Set(['edit_file', 'apply_patch', 'patch_file', 'replace_file_content', 'multi_replace_file_content']);
 const DELETE_TOOLS = new Set(['delete_file', 'remove_file']);
-const READ_TOOLS = new Set(['read_file', 'view_file', 'get_file', 'open_file', 'inspect_file']);
+const READ_TOOLS = new Set(['read_file', 'view_file', 'get_file', 'open_file', 'inspect_file', 'inspect_image']);
 
 /** Classifies a tool name into a conversation file action badge. */
 export function classifyFileToolAction(toolName, fallback = 'EDITED') {

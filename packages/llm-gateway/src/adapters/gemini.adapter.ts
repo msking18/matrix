@@ -5,6 +5,7 @@
 
 import type {
   DiscoveredModel,
+  DiscoverModelsOptions,
   LLMChatRequest,
   LLMChatResponse,
   LLMProviderAdapter,
@@ -43,6 +44,8 @@ interface GeminiGenerateResponse {
   };
 }
 
+const GEMINI_NON_CHAT_RE = /(?:^|\/)(?:imagen|veo|lyria|aqa|text-embedding|embedding|gemini-embedding|chat-bison|text-bison|embedding-gecko)|(?:-tts\b|-image(?:-[a-z0-9-]+)?\b|nano-banana|embedding|imagen|veo|lyria|robotics|computer-use|transcribe|native-audio|speech)/i;
+
 /** Gemini provider adapter compatible with Google `@google/genai` v1beta shapes. */
 export class GeminiAdapter implements LLMProviderAdapter {
   readonly provider = 'gemini' as const;
@@ -58,7 +61,7 @@ export class GeminiAdapter implements LLMProviderAdapter {
   }
 
   /** Discovers available Gemini models and capability metadata for the given API key. */
-  async discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]> {
+  async discoverModels(apiKeyId: string | null, options?: DiscoverModelsOptions): Promise<DiscoveredModel[]> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
     const { data } = await fetchJson<{
       models?: Array<{
@@ -76,31 +79,39 @@ export class GeminiAdapter implements LLMProviderAdapter {
       this.provider,
     );
     const now = new Date().toISOString();
-    return (data.models ?? []).map((raw) => {
-      const modelId = raw.name.replace(/^models\//, '');
-      const methods = raw.supportedGenerationMethods ?? [];
-      const supportsChat = methods.includes('generateContent');
-      return {
-        id: `${apiKeyId}::${modelId}`,
-        apiKeyId,
-        provider: this.provider,
-        modelId,
-        displayName: raw.displayName ?? modelId,
-        contextWindow: raw.inputTokenLimit ?? 0,
-        maxOutputTokens: raw.outputTokenLimit,
-        supportsTools: supportsChat,
-        supportsThinking:
-          !/(-tts\b|embedding|imagen|veo)/i.test(modelId) &&
-          (Boolean(raw.thinking) || /2\.5|gemini-(?:[34]|helium)|thinking|deep-research/i.test(modelId)),
-        supportsCaching: methods.includes('createCachedContent'),
-        supportsVision: supportsChat,
-        isLoadedInVram: false,
-        inputCostPer1mUsd: 0,
-        outputCostPer1mUsd: 0,
-        cachedReadCostPer1mUsd: 0,
-        lastDiscoveredAt: now,
-      };
-    });
+    return (data.models ?? [])
+      .filter((raw) => {
+        if (options?.includeNonChat) return true;
+        const modelId = raw.name.replace(/^models\//, '');
+        const methods = raw.supportedGenerationMethods ?? [];
+        if (methods.length > 0 && !methods.includes('generateContent')) return false;
+        return !GEMINI_NON_CHAT_RE.test(modelId);
+      })
+      .map((raw) => {
+        const modelId = raw.name.replace(/^models\//, '');
+        const methods = raw.supportedGenerationMethods ?? [];
+        const supportsChat = methods.includes('generateContent');
+        return {
+          id: `${apiKeyId}::${modelId}`,
+          apiKeyId,
+          provider: this.provider,
+          modelId,
+          displayName: raw.displayName ?? modelId,
+          contextWindow: raw.inputTokenLimit ?? 0,
+          maxOutputTokens: raw.outputTokenLimit,
+          supportsTools: supportsChat,
+          supportsThinking:
+            !/(-tts\b|-image(?:-[a-z0-9-]+)?\b|nano-banana|embedding|imagen|veo|transcribe|native-audio|speech)/i.test(modelId) &&
+            (Boolean(raw.thinking) || /2\.5|gemini-(?:[34]|helium)|thinking|deep-research/i.test(modelId)),
+          supportsCaching: methods.includes('createCachedContent'),
+          supportsVision: supportsChat,
+          isLoadedInVram: false,
+          inputCostPer1mUsd: 0,
+          outputCostPer1mUsd: 0,
+          cachedReadCostPer1mUsd: 0,
+          lastDiscoveredAt: now,
+        };
+      });
   }
 
   /** Executes a single `@google/genai`-compatible `generateContent` turn. */

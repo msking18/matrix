@@ -1,5 +1,6 @@
 /** @fileoverview Composer attachment chips (with image thumbnails), chat attachment strip, and folder hydration helpers. */
 import { fmtBytes, mk } from './harness-composer-helpers.js';
+import { openImageViewerModal } from '../modals/image-viewer-modal.js';
 
 const normFolder = (v) => String(v || '').replace(/\/+$/, '');
 
@@ -23,8 +24,14 @@ export function renderComposerChips(chipRow, { attachments, workspaceId, onChang
   const nodes = list.map((a, idx) => {
     const url = buildAttachmentPreviewUrl(a, workspaceId);
     const chip = mk('div', `composer-att-chip${url ? ' is-image' : ''}`);
-    if (url) chip.append(mk('img', 'composer-att-thumb', null, { src: url, alt: a.name || 'image' }));
+    if (url) {
+      const openImg = (ev) => { ev.preventDefault(); ev.stopPropagation(); openImageViewerModal(null, { src: url, title: a.name || 'image', meta: fmtBytes(a.sizeBytes ?? 0) }); };
+      const thumb = mk('img', 'composer-att-thumb', null, { src: url, alt: a.name || 'image', title: 'Click to inspect full image' });
+      thumb.addEventListener('click', openImg);
+      chip.append(thumb);
+    }
     const meta = mk('span', 'composer-att-label mono', `${a.name} (${fmtBytes(a.sizeBytes ?? 0)})`);
+    if (url) { meta.style.cursor = 'pointer'; meta.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); openImageViewerModal(null, { src: url, title: a.name || 'image', meta: fmtBytes(a.sizeBytes ?? 0) }); }); }
     const rm = mk('button', 'composer-att-rm', '×', { type: 'button', title: 'Remove attachment', 'aria-label': `Remove ${a.name}` });
     rm.addEventListener('click', () => { attachments.splice(idx, 1); onChange?.(); });
     chip.append(meta, rm);
@@ -46,7 +53,12 @@ export function renderChatAttachmentStrip(entry, workspaceId) {
   for (const a of realAtts) {
     const url = buildAttachmentPreviewUrl(a, workspaceId);
     if (url) {
-      const card = mk('a', 'chat-att-img-card', null, { href: url, target: '_blank', rel: 'noopener noreferrer', title: `${a.name} (${fmtBytes(a.sizeBytes ?? 0)})` });
+      const card = mk('a', 'chat-att-img-card', null, { href: url, title: `Inspect ${a.name} (${fmtBytes(a.sizeBytes ?? 0)})` });
+      card.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openImageViewerModal(null, { src: url, title: a.name || 'image', meta: fmtBytes(a.sizeBytes ?? 0) });
+      });
       card.append(mk('img', 'chat-att-img', null, { src: url, alt: a.name || 'image' }), mk('span', 'chat-att-cap mono', a.name || 'image'));
       row.append(card);
     } else {

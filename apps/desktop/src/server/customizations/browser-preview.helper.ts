@@ -11,6 +11,10 @@ export interface BrowserPreviewState {
   lastFrameDataUrl: string | null;
   lastUpdatedAt: number | null;
   error: string | null;
+  viewportWidth: number;
+  viewportHeight: number;
+  deviceScaleFactor: number;
+  viewportPreset: string;
 }
 
 const BROWSER_SERVER_RE = /chrome-devtools|playwright|puppeteer/i;
@@ -72,9 +76,21 @@ class BrowserPreviewStore {
   private state: BrowserPreviewState = {
     active: false, status: 'idle', headless: true, serverId: null, pageId: null,
     currentTool: null, currentUrl: null, lastFrameDataUrl: null, lastUpdatedAt: null, error: null,
+    viewportWidth: 1440, viewportHeight: 900, deviceScaleFactor: 2, viewportPreset: 'desktop',
   };
 
   getState(): BrowserPreviewState { return { ...this.state }; }
+
+  setViewport(vp: { width: number; height: number; deviceScaleFactor: number; preset?: string }): BrowserPreviewState {
+    this.state = {
+      ...this.state,
+      viewportWidth: vp.width,
+      viewportHeight: vp.height,
+      deviceScaleFactor: vp.deviceScaleFactor,
+      viewportPreset: vp.preset ?? 'custom',
+    };
+    return this.getState();
+  }
 
   setHeadless(headless: boolean): BrowserPreviewState {
     this.state = { ...this.state, headless: Boolean(headless) };
@@ -133,7 +149,7 @@ export async function captureBrowserScreenshot(
     return null;
   };
   let pid = hintPageId ?? 1;
-  let frame = await tryShot({ pageId: pid, format: 'jpeg', quality: 65 });
+  let frame = await tryShot({ pageId: pid, format: 'jpeg', quality: 88 });
   if (frame) return { frameDataUrl: frame, pageId: pid };
   try {
     const pages = await callTool('list_pages', {});
@@ -141,11 +157,11 @@ export async function captureBrowserScreenshot(
     const discovered = parseSelectedPageId(pText);
     if (discovered !== null && discovered !== pid) {
       pid = discovered;
-      frame = await tryShot({ pageId: pid, format: 'jpeg', quality: 65 });
+      frame = await tryShot({ pageId: pid, format: 'jpeg', quality: 88 });
       if (frame) return { frameDataUrl: frame, pageId: pid };
     }
   } catch { /* ignore list_pages errors */ }
-  frame = (await tryShot({ pageId: pid })) ?? (await tryShot({ format: 'jpeg', quality: 65 })) ?? (await tryShot({}));
+  frame = (await tryShot({ pageId: pid })) ?? (await tryShot({ format: 'jpeg', quality: 88 })) ?? (await tryShot({}));
   return { frameDataUrl: frame, pageId: pid };
 }
 

@@ -2,11 +2,16 @@
  * @fileoverview Typed IPC handlers for MCP registry CRUD, live inspection,
  * per-tool enable/disable toggles, and DLP-scrubbed tool/resource/prompt execution.
  */
+import { spawn } from 'node:child_process';
 import type { WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { makeMcpToolKey, type WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
 import { browserPreviewStore, captureBrowserScreenshot, isBrowserMcpServer } from '../customizations/browser-preview.helper.ts';
+import { findHeadlessChromeBinary, runHeadlessDumpDom } from '../turns/browser/headless-browser.helper.ts';
+import { runElectronOffscreenBrowse } from '../turns/browser/electron-browser-fallback.helper.ts';
+import { assertPublicResolvedDns, isHostBlockedByPolicy } from '../turns/browser/browser-policy.helper.ts';
+import { isLoopbackHostname, normalizeBrowserViewport, validateUserBrowserUrl } from '../turns/browser/browser-viewport.helper.ts';
 import { closeServerInAllPools } from '../customizations/mcp-session-pool.helper.ts';
 import { sealImportCandidateSecrets } from '../customizations/mcp-vault-secrets.helper.ts';
 import {
@@ -20,7 +25,7 @@ export type McpIpcChannels =
   | 'mcp:setToolEnabled' | 'mcp:callTool' | 'mcp:readResource' | 'mcp:getPrompt'
   | 'mcp:scanImportSources' | 'mcp:parseImportJson' | 'mcp:importServers'
   | 'mcp:getDiagnostics' | 'mcp:getLogs' | 'mcp:restartServer'
-  | 'browser:getState' | 'browser:refreshFrame' | 'browser:setHeadless' | 'browser:popOut';
+  | 'browser:getState' | 'browser:refreshFrame' | 'browser:navigate' | 'browser:setViewport' | 'browser:setHeadless' | 'browser:popOut';
 
 type McpTypedHandlers = {
   [K in McpIpcChannels]: (req: WorkbenchIpcChannelMap[K]['req']) => Promise<WorkbenchIpcChannelMap[K]['res']>;
@@ -147,13 +152,74 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime;
     'mcp:getLogs': async (req) => ({ serverId: req.serverId, logs: getRuntime().mcpRegistry.getLogs(req.serverId, req?.limit) }),
     'mcp:restartServer': async (req) => getRuntime().mcpRegistry.restartServer(req.serverId),
     'browser:getState': async () => browserPreviewStore.getState() as unknown as Record<string, unknown>,
+    'browser:navigate': async (req) => {
+      const rt = getRuntime();
+      const cpPort = Number(process.env.MATRIX_PORT || '4173');
+      const parsed = validateUserBrowserUrl(req?.url ?? '', cpPort);
+      const url = parsed.toString();
+      const browserSafety = globalRegistry?.settings?.getGlobalSettings?.()?.browserSafety;
+      if (!isLoopbackHostname(parsed.hostname)) {
+        const blk = isHostBlockedByPolicy(parsed.hostname, browserSafety?.networkBlocklist, browserSafety?.networkAllowlist);
+        if (blk.blocked) return browserPreviewStore.setActionDone('matrix-browser', { url, error: blk.reason ?? 'Blocked by network policy.' }) as unknown as Record<string, unknown>;
+        await assertPublicResolvedDns(parsed.hostname);
+      }
+      if (req?.width || req?.height || req?.preset || req?.deviceScaleFactor) {
+        browserPreviewStore.setViewport(normalizeBrowserViewport(req));
+      }
+      const st = browserPreviewStore.setActionStart('matrix-browser', 'navigate', { url });
+      const vp = { width: st.viewportWidth, height: st.viewportHeight, deviceScaleFactor: st.deviceScaleFactor };
+      try {
+        const chromePath = findHeadlessChromeBinary(browserSafety);
+        let frameDataUrl: string | undefined;
+        if (chromePath) {
+          const res = await runHeadlessDumpDom(chromePath, url, { captureScreenshot: true, viewport: vp, ephemeralSessions: browserSafety?.ephemeralSessions });
+          frameDataUrl = res.screenshotDataUrl;
+        }
+        if (!frameDataUrl) {
+          const elRes = await runElectronOffscreenBrowse({ url, captureScreenshot: true, viewport: vp, networkBlocklist: browserSafety?.networkBlocklist, networkAllowlist: browserSafety?.networkAllowlist, ephemeralSessions: browserSafety?.ephemeralSessions }).catch(() => null);
+          frameDataUrl = elRes?.screenshotDataUrl;
+        }
+        return browserPreviewStore.setActionDone('matrix-browser', { url, frameDataUrl: frameDataUrl ?? null, error: frameDataUrl ? null : 'Could not capture screenshot (no Chrome/Edge/Chromium binary available)' }) as unknown as Record<string, unknown>;
+      } catch (err) {
+        return browserPreviewStore.setActionDone('matrix-browser', { url, error: err instanceof Error ? err.message : String(err) }) as unknown as Record<string, unknown>;
+      }
+    },
     'browser:refreshFrame': async (req) => {
       const rt = getRuntime();
       const st = browserPreviewStore.getState();
       const sid = req?.serverId || st.serverId || rt.mcpRegistry.listCatalog().find((s) => isBrowserMcpServer(s.serverId))?.serverId;
+      if ((!sid || sid === 'matrix-browser') && st.currentUrl) {
+        const browserSafety = globalRegistry?.settings?.getGlobalSettings?.()?.browserSafety;
+        const vp = { width: st.viewportWidth, height: st.viewportHeight, deviceScaleFactor: st.deviceScaleFactor };
+        const chromePath = findHeadlessChromeBinary(browserSafety);
+        const res = chromePath
+          ? await runHeadlessDumpDom(chromePath, st.currentUrl, { captureScreenshot: true, viewport: vp, ephemeralSessions: browserSafety?.ephemeralSessions })
+          : await runElectronOffscreenBrowse({ url: st.currentUrl, captureScreenshot: true, viewport: vp, ephemeralSessions: browserSafety?.ephemeralSessions }).catch(() => null);
+        return browserPreviewStore.setActionDone('matrix-browser', { url: st.currentUrl, frameDataUrl: res?.screenshotDataUrl ?? null, error: res?.screenshotDataUrl ? null : 'No screenshot frame returned' }) as unknown as Record<string, unknown>;
+      }
       if (!sid) return st as unknown as Record<string, unknown>;
       const cap = await captureBrowserScreenshot((tn, a) => rt.mcpRegistry.callTool(sid, tn, a, execOpts(rt, sid, 10_000)), st.pageId);
       return browserPreviewStore.setActionDone(sid, { frameDataUrl: cap.frameDataUrl, pageId: cap.pageId, error: cap.frameDataUrl ? null : 'No screenshot frame returned' }) as unknown as Record<string, unknown>;
+    },
+    'browser:setViewport': async (req) => {
+      const rt = getRuntime();
+      const vp = normalizeBrowserViewport(req);
+      const next = browserPreviewStore.setViewport(vp);
+      const sid = req?.serverId || next.serverId;
+      if (sid && sid !== 'matrix-browser' && isBrowserMcpServer(sid)) {
+        await rt.mcpRegistry.callTool(sid, 'resize_page', { width: vp.width, height: vp.height }, execOpts(rt, sid, 8_000)).catch(() => undefined);
+        const cap = await captureBrowserScreenshot((tn, a) => rt.mcpRegistry.callTool(sid, tn, a, execOpts(rt, sid, 10_000)), next.pageId);
+        return browserPreviewStore.setActionDone(sid, { frameDataUrl: cap.frameDataUrl, pageId: cap.pageId }) as unknown as Record<string, unknown>;
+      }
+      if (next.currentUrl) {
+        const browserSafety = globalRegistry?.settings?.getGlobalSettings?.()?.browserSafety;
+        const chromePath = findHeadlessChromeBinary(browserSafety);
+        if (chromePath) {
+          const res = await runHeadlessDumpDom(chromePath, next.currentUrl, { captureScreenshot: true, viewport: vp, ephemeralSessions: browserSafety?.ephemeralSessions }).catch(() => null);
+          if (res?.screenshotDataUrl) return browserPreviewStore.setActionDone('matrix-browser', { url: next.currentUrl, frameDataUrl: res.screenshotDataUrl }) as unknown as Record<string, unknown>;
+        }
+      }
+      return next as unknown as Record<string, unknown>;
     },
     'browser:setHeadless': async (req) => {
       const rt = getRuntime();
@@ -163,10 +229,26 @@ export function createMcpIpcHandlers(deps: { getRuntime: () => WorkspaceRuntime;
       return next as unknown as Record<string, unknown>;
     },
     'browser:popOut': async (req) => {
-      const url = (req?.url || browserPreviewStore.getState().currentUrl || '').trim();
-      if (!/^https?:\/\//i.test(url)) return { ok: false };
-      try { const { shell } = await import('electron'); await shell.openExternal(url); return { ok: true, url }; }
-      catch { return { ok: true, url }; }
+      const rawUrl = (req?.url || browserPreviewStore.getState().currentUrl || '').trim();
+      let parsed: URL;
+      try { parsed = new URL(rawUrl); } catch { return { ok: false }; }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || /[\r\n\0]/.test(rawUrl)) return { ok: false };
+      const url = parsed.toString();
+      if (process.versions?.electron) {
+        try { const { shell } = await import('electron'); await shell.openExternal(url); return { ok: true, url }; }
+        catch { /* fall through to OS launcher */ }
+      }
+      try {
+        const [cmd, args] = process.platform === 'win32'
+          ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
+          : process.platform === 'darwin'
+            ? ['open', [url]]
+            : ['xdg-open', [url]];
+        const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, shell: false });
+        child.on('error', () => { /* non-fatal */ });
+        child.unref();
+        return { ok: true, url };
+      } catch { return { ok: false, url }; }
     },
   };
 }

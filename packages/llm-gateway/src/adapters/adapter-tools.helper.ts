@@ -146,6 +146,33 @@ export function sanitizeMistralToolCallIds(
   });
 }
 
+/**
+ * Normalizes OpenAI-format wire messages for Mistral `/chat/completions`:
+ * 9-char alphanumeric `tool_call_id`s, strips `reasoning_content`, guarantees string
+ * `content` on `tool_calls` assistant turns & `tool` messages, and bridges `tool` -> `user`.
+ */
+export function normalizeMistralMessages(
+  messages: Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  const sanitized = sanitizeMistralToolCallIds(messages);
+  const out: Array<Record<string, unknown>> = [];
+  for (const raw of sanitized) {
+    const next: Record<string, unknown> = { ...raw };
+    if (next.role === 'assistant') {
+      delete next.reasoning_content;
+      if (Array.isArray(next.tool_calls) && next.tool_calls.length > 0 && (next.content === null || next.content === undefined)) {
+        next.content = '';
+      }
+    } else if (next.role === 'tool') {
+      next.content = typeof next.content === 'string' ? next.content : String(next.content ?? '');
+    } else if (next.role === 'user' && out.at(-1)?.role === 'tool') {
+      out.push({ role: 'assistant', content: 'Understood.' });
+    }
+    out.push(next);
+  }
+  return out;
+}
+
 /** Converts normalized tool definitions into OpenAI-compatible function tools. */
 export function toOpenAIToolDefinitions(
   tools: NormalizedToolDefinition[],

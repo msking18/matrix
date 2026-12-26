@@ -4,16 +4,17 @@ import { icon } from '../core/icon.js';
 import { providerToken } from '../core/provider.js';
 import { mxButton, mxProviderChip } from '../core/mx-primitives.js';
 
-const WHEN_ORDER = ['always', 'on_success', 'on_non_empty'];
-const WHEN_LABEL = { always: 'Always', on_success: 'On Success', on_non_empty: 'On Non-Empty' };
+const WHEN_ORDER = ['always', 'on_success', 'on_non_empty', 'on_fail'];
+const WHEN_LABEL = { always: 'Always', on_success: 'On Success', on_non_empty: 'On Non-Empty', on_fail: 'On Fail' };
 const KIND_LABEL = { shell: 'SHELL', agent: 'AGENT', subagent: 'SUB-AGENT', mcp: 'MCP TOOL' };
 
 function stepSummary(s) {
   if (s.kind === 'shell') return `${s.background ? '[bg] ' : ''}$ ${s.command || '(empty command)'}`;
   if (s.kind === 'mcp') return `${s.serverId || '(server)'} → ${s.toolName || '(tool)'}`;
   const mod = s.provider && s.modelId ? `${s.provider}/${s.modelId}` : 'default model';
+  const think = s.thinkingLevel && s.thinkingLevel !== 'auto' ? ` · think:${s.thinkingLevel}` : '';
   const msg = (s.prompt || '(empty prompt)').replace(/\s+/g, ' ').slice(0, 88);
-  return `${s.role || 'coder'} · ${mod} · ${msg}`;
+  return `${s.role || 'coder'} · ${mod}${think} · ${msg}`;
 }
 
 function stepSpineVar(s) {
@@ -52,7 +53,7 @@ export function renderStudioCanvas(host, state, cb) {
         h('strong', null, wf.name || 'Untitled Workflow'),
       ),
       sched?.enabled
-        ? h('span', { className: 'mx-tag', dataset: { tone: 'warn' } }, icon('clock', { size: 16 }), ` ${sched.cronExpr || '0 9 * * 1-5'}`)
+        ? h('span', { className: 'mx-tag', dataset: { tone: 'warn' } }, icon('clock', { size: 16 }), ` ${sched.cronExpr || '0 9 * * 1-5'} · ${sched.timezone || 'UTC'}`)
         : h('span', { className: 'mx-tag' }, `Manual · /${wf.kind === 'macro' ? 'macro' : 'auto'}:${wf.id || 'new'}`),
     ),
     h('div', { className: 'mx-small' }, `${wf.kind || 'macro'} · ${wf.scope || 'workspace'} · isolation: ${wf.isolation || 'shared'}`),
@@ -122,6 +123,7 @@ export function renderStudioCanvas(host, state, cb) {
 
   const addStep = (kind) => () => {
     wf.steps.push(makeStep(kind, wf.steps));
+    wf.maxSteps = Math.max(Number(wf.maxSteps || 0), wf.steps.length);
     state.selectedKey = wf.steps.length - 1;
     cb.onMutate();
   };

@@ -54,6 +54,7 @@ export interface SpawnSwarmInput {
   defaultProvider?: ProviderId;
   defaultModelId?: string;
   defaultApiKeyId?: string | null;
+  defaultMaxOutputTokens?: number;
   getDefaultSwarmBudgetTokens?: () => number | null;
   workers: SpawnWorkerInput[];
   hardwareSnapshot?: HardwareSnapshot;
@@ -82,6 +83,7 @@ export interface SwarmOrchestratorDeps {
   defaultProvider?: ProviderId;
   defaultModelId?: string;
   defaultApiKeyId?: string | null;
+  defaultMaxOutputTokens?: number;
   getDefaultSwarmBudgetTokens?: () => number | null;
   swarmRepo: SwarmRepository;
   tasksRepo?: WorkspaceTasksRepository | null;
@@ -122,6 +124,8 @@ export interface SwarmWorkerRunParams {
   modelId?: string;
   provider?: ProviderId;
   apiKeyId?: string | null;
+  maxOutputTokens?: number;
+  syncUpstreamFiles?: () => Promise<string[]>;
   resolveAdapter?: SwarmOrchestratorDeps['resolveAdapter'];
   executeTool?: SwarmToolExecutor;
   signal?: AbortSignal;

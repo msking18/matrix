@@ -5,7 +5,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
-  asObj, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
+  asObj, coalesceImportedTurns, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
   type ExternalConversationSummary, type ImportedGraphBundle, type ImportedNodeDraft, type ImportedTurnDraft,
 } from './importer-types.ts';
 
@@ -167,7 +167,7 @@ export function parseCodexConversation(filePath: string, opts?: { titleBySession
   const title = indexedTitle ? snippetTitle(indexedTitle, sessionId) : snippetTitle(turns.find((t) => t.role === 'user' && !isCodexInjectedPreamble(t.content))?.content, sessionId);
   const node: ImportedNodeDraft = {
     externalId: sessionId, title, role: 'planner', ...(modelId ? { modelId } : {}),
-    provider: inferProvider(modelId, 'openai'), createdAt: createdAt ?? fallbackIso, turns,
+    provider: inferProvider(modelId, 'openai'), createdAt: createdAt ?? fallbackIso, turns: coalesceImportedTurns(turns),
   };
   return { source: 'codex', rootExternalId: sessionId, title, workspacePath, nodes: [node], edges: [] };
 }

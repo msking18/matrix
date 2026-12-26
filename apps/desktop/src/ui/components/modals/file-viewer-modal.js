@@ -2,6 +2,7 @@
 import { mountModal } from './workspace-modals.js';
 import { buildDiffPre } from '../harness/harness-step-row.js';
 import { fileExtColorClass, highlightCodeLine } from '../core/code-highlighter.js';
+import { buildImagePreviewPane } from './image-viewer-modal.js';
 
 const mk = (tag, cls, text, props) => {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -88,6 +89,9 @@ export function openFileViewerModal(ctx, opts = {}) {
       ? 'diff'
       : (ranges.length ? 'sections' : 'file');
     let fileContent = '';
+    let imageDataUrl = '';
+    let imageMime = '';
+    let isRasterImage = false;
     let loadErr = '';
     let loaded = false;
 
@@ -98,12 +102,20 @@ export function openFileViewerModal(ctx, opts = {}) {
     leftMeta.append(pathBadge, metaBadge);
 
     const rightBtns = mk('div', 'fv-toolbar-group');
-    let sectionsTabBtn = null, fileTabBtn = null, diffTabBtn = null;
+    let sectionsTabBtn = null, fileTabBtn = null, diffTabBtn = null, previewTabBtn = null;
     const syncTabBtns = () => {
       sectionsTabBtn?.classList.toggle('is-active', activeTab === 'sections');
       fileTabBtn?.classList.toggle('is-active', activeTab === 'file');
       diffTabBtn?.classList.toggle('is-active', activeTab === 'diff');
+      previewTabBtn?.classList.toggle('is-active', activeTab === 'preview');
     };
+    const imgTabBar = mk('div', 'subtab-bar');
+    imgTabBar.style.display = 'none';
+    previewTabBtn = mk('button', 'subtab-btn', 'Preview', { type: 'button' });
+    previewTabBtn.addEventListener('click', () => { activeTab = 'preview'; syncTabBtns(); paint(); });
+    const srcTabBtn = mk('button', 'subtab-btn', 'Source', { type: 'button' });
+    srcTabBtn.addEventListener('click', () => { activeTab = 'file'; syncTabBtns(); paint(); });
+    imgTabBar.append(previewTabBtn, srcTabBtn);
 
     if (diffText || ranges.length) {
       const bar = mk('div', 'subtab-bar');
@@ -137,7 +149,7 @@ export function openFileViewerModal(ctx, opts = {}) {
       try { await navigator.clipboard?.writeText(textToCopy); ctx?.showToast?.('Copied to clipboard'); }
       catch { ctx?.showToast?.('Clipboard unavailable', 'error'); }
     });
-    rightBtns.append(wrapBtn, copyBtn);
+    rightBtns.append(imgTabBar, wrapBtn, copyBtn);
     toolbar.append(leftMeta, rightBtns);
 
     const pane = mk('div', 'fv-code-pane is-wrapped');
@@ -161,6 +173,17 @@ export function openFileViewerModal(ctx, opts = {}) {
           : mk('div', 'badge badge-danger fv-err-banner', loadErr));
         return;
       }
+      if (activeTab === 'preview' && imageDataUrl) {
+        const pv = buildImagePreviewPane({
+          src: imageDataUrl,
+          alt: filePath,
+          onDims: (w, h) => { metaBadge.textContent = `${w} × ${h} px${imageMime ? ` · ${imageMime}` : ''}`; },
+        });
+        wrapBtn.style.display = 'none';
+        pane.replaceChildren(pv.controls, pv.stage);
+        return;
+      }
+      wrapBtn.style.display = '';
       if (activeTab === 'sections' && ranges.length) renderSectionsPane(pane, fileContent, lang, ranges);
       else renderLinesPane(pane, fileContent, lang, ranges);
     };
@@ -176,8 +199,18 @@ export function openFileViewerModal(ctx, opts = {}) {
         const res = await ctx.invokeIpc('workspace:readFile', { filePath, ...(opts.conversationId ? { conversationId: opts.conversationId } : {}) });
         loaded = true;
         fileContent = String(res?.content ?? '');
-        const lines = Number(res?.lineCount ?? 0), bytes = Number(res?.sizeBytes ?? 0);
-        metaBadge.textContent = `${lines} lines · ${bytes} B${res?.truncated ? ' · truncated' : ''}`;
+        if (res?.isImage && res?.imageDataUrl) {
+          imageDataUrl = String(res.imageDataUrl);
+          imageMime = String(res.mimeType || 'image');
+          isRasterImage = !fileContent;
+          activeTab = 'preview';
+          if (!isRasterImage) imgTabBar.style.display = '';
+          syncTabBtns();
+          metaBadge.textContent = `${imageMime} · ${Number(res?.sizeBytes ?? 0)} B`;
+        } else {
+          const lines = Number(res?.lineCount ?? 0), bytes = Number(res?.sizeBytes ?? 0);
+          metaBadge.textContent = `${lines} lines · ${bytes} B${res?.truncated ? ' · truncated' : ''}`;
+        }
       } catch (err) {
         loaded = true;
         loadErr = err instanceof Error ? err.message : String(err);

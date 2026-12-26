@@ -12,6 +12,7 @@ import { createHarnessTrailNav } from '../components/harness/harness-trail-nav.j
 import { promptArchiveNode, promptDeleteQuickChat, promptDeleteNode } from '../components/modals/confirm-modal.js';
 import { openPromoteProjectModal } from '../components/modals/workspace-modals.js';
 import { openFileViewerModal } from '../components/modals/file-viewer-modal.js';
+import { openUrlActionPopover } from '../components/modals/url-action-popover.js';
 import { openTerminalPopupModal } from '../components/modals/terminal-popup-modal.js';
 import { formatApiError } from '../components/core/error-formatter.js';
 import { createHarnessTaskBar } from '../components/harness/harness-task-bar.js';
@@ -158,7 +159,7 @@ export async function mountNodeHarnessView(container, ctx) {
     onQuickChatDirChanged: (dir) => { if (conv && dir) { conv.workingDir = dir; header.syncWorkingDir?.(dir); } },
     shouldAutoScroll: () => trailNav?.isNearBottom?.() ?? true, onTrailChange: () => trailNav?.sync?.(),
     getThinkingVerbosity: () => ctx?.state?.settings?.thinkingVerbosity || 'concise',
-    onOpenFile: (filePath, diffText, range) => openFileViewerModal(ctx, { filePath, diffText, startLine: range?.startLine, endLine: range?.endLine, ranges: range?.ranges, conversationId: mode === 'quick_chat' ? conv?.id : undefined }), onOpenTerminal: (inlineShell, inlineArgs) => openTerminalPopupModal(ctx, { inlineShell, inlineArgs }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
+    onOpenFile: (filePath, diffText, range) => openFileViewerModal(ctx, { filePath, diffText, startLine: range?.startLine, endLine: range?.endLine, ranges: range?.ranges, conversationId: mode === 'quick_chat' ? conv?.id : undefined }), onOpenUrl: (url, anchorEl, ev) => { const openExt = (u) => { if (window.matrixDesktop?.openExternalUrl) void window.matrixDesktop.openExternalUrl(u).catch(() => {}); else void ctx.invokeIpc('browser:popOut', { url: u }); }; if (ev?.shiftKey) { openExt(url); return; } openUrlActionPopover({ url, anchorEl, onOpenInBuilt: (u) => browserPane?.openUrl?.(u), onOpenExternal: openExt, onCopy: (u) => void navigator.clipboard?.writeText(u).then(() => ctx?.showToast?.('Copied URL')) }); }, onOpenTerminal: (inlineShell, inlineArgs) => openTerminalPopupModal(ctx, { inlineShell, inlineArgs }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
     onCancelSubAgent: (subagentId) => subAct('subagent:cancel', subagentId, 'Sub-agent cancelled'), onRevertSubAgent: (subagentId) => subAct('subagent:revert', subagentId, (r) => `Reverted ${r?.restoredFiles?.length ?? 0} file(s)`),
     onStepEvent: (ev) => {
       if (ev?.kind === 'file' && ev.filePath) drawer?.recordModifiedFile?.(ev.filePath, ev.diffText, ev.toolName, ev.action);

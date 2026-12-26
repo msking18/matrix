@@ -23,10 +23,10 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
 
   const head = h('div', { className: 'mx-swarm-head' });
   const conflictStrip = h('div', { hidden: true });
-  const rosterEl = h('div', { className: 'mx-swarm-pane' });
-  const boardEl = h('div', { className: 'mx-swarm-pane' });
-  const workerEl = h('div', { className: 'mx-swarm-pane' });
-  const grid = h('div', { className: 'mx-swarm-grid' }, rosterEl, boardEl, workerEl);
+  const rosterEl = h('div', { className: 'mx-swarm-pane mx-swarm-pane--roster' });
+  const workerEl = h('div', { className: 'mx-swarm-pane mx-swarm-pane--detail' });
+  const boardEl = h('div', { className: 'mx-swarm-pane mx-swarm-pane--board' });
+  const grid = h('div', { className: 'mx-swarm-grid' }, rosterEl, workerEl, boardEl);
   container.replaceChildren(h('section', { className: 'mx-swarm-shell' }, head, conflictStrip, grid));
 
   const renderEmpty = (msg) => {
@@ -34,9 +34,9 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
     if (closeBtn) closeBtn.setAttribute('data-action', 'mc-close');
     head.replaceChildren(...[h('h2', { className: 'mx-title' }, 'Swarm Mission Control'), closeBtn].filter(Boolean));
     conflictStrip.hidden = true;
-    renderSwarmRosterPane(rosterEl, { swarms: [], workers: [], showSwarmPicker });
-    renderSwarmBoardPane(boardEl, { session: null, workers: [], messages: [], ctx });
+    renderSwarmRosterPane(rosterEl, { workers: [] });
     renderSwarmWorkerPane(workerEl, { worker: null, ctx });
+    renderSwarmBoardPane(boardEl, { session: null, workers: [], messages: [], ctx });
     if (msg) boardEl.querySelector?.('[data-role="board-feed"]')?.replaceChildren(h('div', { className: 'mx-small' }, msg));
   };
 
@@ -44,13 +44,24 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
   const paint = () => {
     if (disposed || !lastDetail) return;
     const session = lastDetail.swarm?.session || {};
-    const workers = Array.isArray(lastDetail.swarm?.workers) ? lastDetail.swarm?.workers : [];
+    const workers = Array.isArray(lastDetail.swarm?.workers) ? lastDetail.swarm.workers : [];
     const messages = Array.isArray(lastDetail.messages) ? lastDetail.messages : [];
     if (!selectedWorkerId || !workers.some((w) => w.id === selectedWorkerId)) selectedWorkerId = workers[0]?.id || null;
     const selectedWorker = workers.find((w) => w.id === selectedWorkerId) || null;
 
     const st = formatSwarmStatusBadge(session.status);
     const b = formatSwarmBudget(session);
+    const picker = (showSwarmPicker && lastSwarms.length > 0) ? (() => {
+      const sEl = h('select', {
+        className: 'mx-select mx-mono mx-swarm-picker',
+        'data-role': 'swarm-picker',
+        'aria-label': 'Select swarm session',
+        onChange: () => { selectedSwarmId = sEl.value; selectedWorkerId = null; void refresh(); },
+      }, lastSwarms.map((s) => h('option', { value: s.session.id }, `${s.session.title || s.session.id} (${s.session.status})`)));
+      sEl.value = session.id || lastSwarms[0]?.session?.id || '';
+      return sEl;
+    })() : null;
+
     const cancelBtn = (st.label === 'RUNNING' || st.label === 'CONFLICT') ? mxButton({
       label: 'Cancel swarm',
       variant: 'danger',
@@ -62,11 +73,12 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
     if (closeBtn) closeBtn.setAttribute('data-action', 'mc-close');
 
     head.replaceChildren(
-      h('div', { className: 'mx-tool-meta' },
+      h('div', { className: 'mx-tool-meta' }, ...[
         h('h2', { className: 'mx-title' }, session.title || session.id || 'Swarm'),
+        picker,
         h('span', { className: 'mx-tag' }, session.isolationMode || 'shared'),
         mxStatus(st.stateKey, { text: st.label }),
-      ),
+      ].filter(Boolean)),
       h('div', { className: 'mx-tool-actions' }, ...[
         h('span', { className: 'mx-meta-line mx-tabular' }, `${b.usdText} · ${b.tokText}`),
         b.hasBudget ? mxSurvivalBar({ pct: b.pct, providerInput: 'anthropic', label: `${b.pct}%` }) : null,
@@ -96,17 +108,16 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
     }
 
     renderSwarmRosterPane(rosterEl, {
-      swarms: lastSwarms, selectedSwarmId: session.id, workers, selectedWorkerId, showSwarmPicker,
-      onSelectSwarm: (id) => { selectedSwarmId = id; selectedWorkerId = null; void refresh(); },
+      workers, selectedWorkerId,
       onSelectWorker: (id) => { selectedWorkerId = id; paint(); },
     });
+    renderSwarmWorkerPane(workerEl, { session, worker: selectedWorker, ctx, onRefresh: () => void refresh() });
     renderSwarmBoardPane(boardEl, {
       session, workers, messages, filter: boardFilter, selectedWorker, draftTarget, draftText, ctx,
       onFilterChange: (f) => { boardFilter = f; paint(); },
       onDraftChange: (t, txt) => { draftTarget = t; draftText = txt; },
       onRefresh: () => void refresh(),
     });
-    renderSwarmWorkerPane(workerEl, { session, worker: selectedWorker, ctx, onRefresh: () => void refresh() });
   };
 
   let lastSnapshotKey = '';
@@ -140,7 +151,7 @@ export function mountSwarmMissionControl(container, { ctx, initialSwarmId, paren
   return { dispose: () => { disposed = true; if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; } unsub(); } };
 }
 
-/** Opens the 3-pane Swarm Mission Control inside a wide slide-over drawer. */
+/** Opens the 3-pane Swarm Mission Control inside a wide centered overlay dialog (single close button). */
 export function openSwarmMissionControlOverlay({ ctx, swarmId, parentNodeId } = {}) {
   let ctrl = null;
   openMxDrawer({
@@ -149,14 +160,15 @@ export function openSwarmMissionControlOverlay({ ctx, swarmId, parentNodeId } = 
     backdropClass: 'swarm-overlay-backdrop',
     dialogClass: 'modal-dialog swarm-overlay-dialog',
     onClose: () => { ctrl?.dispose(); ctrl = null; },
-    renderBody: (body, close) => {
+    renderBody: (body) => {
       ctrl = mountSwarmMissionControl(body, {
         ctx,
         initialSwarmId: swarmId,
         parentNodeId,
         showSwarmPicker: true,
-        onClose: () => close(),
       });
     },
   });
+  const drawerClose = document.getElementById('modal-root')?.querySelector('[aria-label="Close drawer"]');
+  if (drawerClose) drawerClose.setAttribute('data-action', 'mc-close');
 }

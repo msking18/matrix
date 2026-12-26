@@ -4,7 +4,7 @@
  */
 import { resolve } from 'node:path';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
-import type { AgentRole, ProviderId, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
+import type { AgentRole, ProviderId, ThinkingLevel, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
 import type { DagRepository, UsageLedgerRepository, WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
 import type { UpdateAutomationInput } from '../../ipc/harness-contracts.ts';
 import { WorkflowRunner, type WorkflowRunResult } from '../automations/workflow-runner.ts';
@@ -41,7 +41,7 @@ type AutomationsServiceDeps = {
   tasksRepo?: WorkspaceTasksRepository; mcpRegistry?: McpRegistryService; dlpFirewall?: DlpSecretFirewall;
   backgroundTaskManager?: BackgroundTaskManager; eventBus?: DaemonEventBus;
   isTemporaryNode?: (nodeId: string) => boolean; seedDemo?: boolean;
-  execShell?: (command: string) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string }>;
+  execShell?: (command: string) => Promise<{ decision: 'ALLOW' | 'BLOCK' | 'ASK'; output: string; exitCode?: number }>;
 };
 
 type TurnServiceWithAppend = TurnExecutionService & {
@@ -63,7 +63,7 @@ function toRecord(wf: WorkflowDefinition, counts: Map<string, { count: number; l
 /** Manages YAML-backed workspace macros and automations with real execution & FinOps tracking. */
 export type StreamingAgentExecutor = (params: {
   workspaceId?: string; nodeId?: string | null; prompt: string;
-  role: AgentRole; provider?: ProviderId; modelId?: string; isolation?: WorkflowDefinition['isolation'];
+  role: AgentRole; provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel; isolation?: WorkflowDefinition['isolation'];
 }) => Promise<{ output: string; costUsd: number; totalTokens: number; status?: 'COMPLETED' | 'FAILED' }>;
 
 export class AutomationsService {
@@ -148,30 +148,36 @@ export class AutomationsService {
     return { deleted: this.yamlStore.deleteWorkflow(automationId) };
   }
 
-  async invokeWorkflow(workflowId: string, opts: { input?: string; nodeId?: string | null } = {}): Promise<WorkflowRunResult> {
+  async invokeWorkflow(workflowId: string, opts: { input?: string; nodeId?: string | null; isUnattended?: boolean } = {}): Promise<WorkflowRunResult> {
     const wf = this.yamlStore.getWorkflow(workflowId);
     if (!wf) throw new Error(`Unknown workflow "${workflowId}".`);
     const dlp = this.deps.dlpFirewall ?? ({ scrub: (s: string) => ({ sanitizedText: s }) } as DlpSecretFirewall);
     const runner = new WorkflowRunner({ dlpFirewall: dlp, mcpRegistry: this.deps.mcpRegistry, tasksRepo: this.deps.tasksRepo, projectId: this.deps.projectId,
       execShell: async (command, shellOpts) => {
+        if (shellOpts?.background && opts.isUnattended) {
+          return { decision: 'BLOCK', output: 'Background shell steps are blocked in unattended cron mode.' };
+        }
         if (shellOpts?.background && this.deps.backgroundTaskManager) {
           const r = this.deps.backgroundTaskManager.startBackgroundCommand({ command, cwd: this.workspaceDir || process.cwd(), nodeId: opts.nodeId ?? undefined, dlpFirewall: dlp });
           return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: r.ok ? `Started background task ${r.taskId}: ${command}` : (r.blockedReason || 'Blocked') };
         }
         if (this.deps.execShell) return this.deps.execShell(command);
-        const res = this.deps.turnService.execSandboxCommand({ command });
-        return { decision: res.decision === 'BLOCK' || res.decision === 'ASK' ? 'BLOCK' : 'ALLOW', output: res.output };
+        const failClosed = Boolean(opts.isUnattended || shellOpts?.sandboxPolicy?.failClosed);
+        const allowDegradedHost = opts.isUnattended ? false : shellOpts?.sandboxPolicy?.allowDegradedHost;
+        const res = this.deps.turnService.execSandboxCommand({
+          command,
+          ...(failClosed ? { failClosed: true } : {}),
+          ...(allowDegradedHost !== undefined ? { allowDegradedHost } : {}),
+        });
+        const blocked = res.decision === 'BLOCK' || res.decision === 'ASK' || res.decision === 'REQUIRE_ELEVATION';
+        return { decision: blocked ? 'BLOCK' : 'ALLOW', output: res.output, ...(typeof res.exitCode === 'number' ? { exitCode: res.exitCode } : {}) };
       },
       onStepEvent: (ev) => {
         this.deps.eventBus?.publish({ topic: `automation.step.${ev.type}`, source: 'workflow-runner', workspaceId: this.deps.projectId, payload: ev });
       },
-      runAgentStep: async ({ prompt, role, provider, modelId, isolation }) => {
+      runAgentStep: async ({ prompt, role, provider, modelId, thinkingLevel, isolation }) => {
         const prov = provider ?? wf.steps.find((s) => s.provider)?.provider, mod = modelId ?? wf.steps.find((s) => s.modelId)?.modelId;
-        if (this.streamingExecutor) return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider: prov, modelId: mod, isolation });
-        if (wf.steps.length === 1 && wf.steps[0]?.kind === 'subagent' && !opts.nodeId?.startsWith('cron')) {
-          const cmdRes = this.deps.turnService.execSandboxCommand({ command: prompt });
-          return { output: cmdRes.output, costUsd: 0, totalTokens: 0, status: cmdRes.decision === 'BLOCK' ? 'FAILED' : 'COMPLETED' };
-        }
+        if (this.streamingExecutor) return this.streamingExecutor({ workspaceId: this.deps.workspaceDir, nodeId: opts.nodeId, prompt, role, provider: prov, modelId: mod, ...(thinkingLevel ? { thinkingLevel } : {}), isolation });
         const turnRes = await this.deps.turnService.dispatchTurn({ nodeId: opts.nodeId || 'automation-runner', prompt, role, provider: prov, modelId: mod });
         return { output: turnRes.assistantMessage, costUsd: turnRes.costUsd ?? 0, totalTokens: turnRes.totalTokens ?? 0, status: turnRes.status === 'SUCCESS' ? 'COMPLETED' : 'FAILED' };
       },

@@ -59,6 +59,7 @@ export function serializeWorkflowYaml(wf: WorkflowDefinition): string {
     if (s.role) lines.push(`    role: ${formatScalar(s.role)}`);
     if (s.provider) lines.push(`    provider: ${formatScalar(s.provider)}`);
     if (s.modelId) lines.push(`    modelId: ${formatScalar(s.modelId)}`);
+    if (s.thinkingLevel) lines.push(`    thinkingLevel: ${formatScalar(s.thinkingLevel)}`);
     if (s.createReviewTasks) lines.push('    createReviewTasks: true');
   }
   return `${lines.join('\n')}\n`;

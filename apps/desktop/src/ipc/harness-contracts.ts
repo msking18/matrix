@@ -158,9 +158,10 @@ export interface RevertTurnResult {
 /** Request payload for reading a contained text file from the active workspace or quick chat folder (`workspace:readFile`). */
 export interface WorkspaceReadFileInput { filePath: string; conversationId?: string; }
 
-/** Bounded UTF-8 text preview returned by `workspace:readFile`. */
+/** Bounded UTF-8 text or image preview returned by `workspace:readFile`. */
 export interface WorkspaceReadFileResult {
   filePath: string; content: string; lineCount: number; sizeBytes: number; truncated: boolean;
+  isImage?: boolean; mimeType?: string; imageDataUrl?: string;
 }
 
 /** Harness-specific IPC channels merged into `WorkbenchIpcChannelMap`. */

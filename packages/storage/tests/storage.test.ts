@@ -181,3 +181,37 @@ test('DagRepository and ProvenanceRepository persist graph state and active code
     db.close();
   }
 });
+
+test('ApiKeysRepository.pruneDiscoveredModelsForKey removes only stale rows for target key', () => {
+  const db = new MatrixDatabase(':memory:');
+  try {
+    applyMigrations(db);
+    const repo = new ApiKeysRepository(db);
+    const mkKey = (id: string, provider: 'gemini' | 'openrouter') => ({
+      id, provider, label: id, encryptedKey: new Uint8Array([1]), keyHint: '...1111',
+      alertThresholdPct: 0.8, hardStopOnLimit: true, status: 'ACTIVE' as const, createdAt: '2026-12-26T00:00:00Z',
+    });
+    repo.upsertKey(mkKey('keyA', 'gemini'));
+    repo.upsertKey(mkKey('keyB', 'openrouter'));
+    const mkModel = (apiKeyId: string, provider: 'gemini' | 'openrouter', modelId: string, isVisible = true) => ({
+      id: `${apiKeyId}::${modelId}`, apiKeyId, provider, modelId, displayName: modelId,
+      contextWindow: 128000, supportsTools: true, supportsThinking: true, supportsCaching: true, supportsVision: true,
+      isLoadedInVram: false, inputCostPer1mUsd: 0, outputCostPer1mUsd: 0, cachedReadCostPer1mUsd: 0,
+      isVisible, lastDiscoveredAt: '2026-12-26T00:00:00Z',
+    });
+    repo.upsertDiscoveredModel(mkModel('keyA', 'gemini', 'gemini-2.5-pro', false));
+    repo.upsertDiscoveredModel(mkModel('keyA', 'gemini', 'gemini-3-pro-image', true));
+    repo.upsertDiscoveredModel(mkModel('keyB', 'openrouter', 'google/gemini-nano-banana-3', true));
+
+    assert.equal(repo.pruneDiscoveredModelsForKey('keyA', []), 0);
+    const removed = repo.pruneDiscoveredModelsForKey('keyA', ['keyA::gemini-2.5-pro']);
+    assert.equal(removed, 1);
+
+    const keyAModels = repo.listDiscoveredModelsByKey('keyA');
+    assert.deepEqual(keyAModels.map((m) => m.modelId), ['gemini-2.5-pro']);
+    assert.equal(keyAModels[0].isVisible, false);
+    assert.deepEqual(repo.listDiscoveredModelsByKey('keyB').map((m) => m.modelId), ['google/gemini-nano-banana-3']);
+  } finally {
+    db.close();
+  }
+});

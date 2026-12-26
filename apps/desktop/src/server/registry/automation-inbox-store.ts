@@ -10,7 +10,7 @@ import type {
   AutomationScheduleRecord,
   MissedRunPolicy,
 } from '../../../../../packages/shared-types/src/index.ts';
-import { computeNextCronRun } from '../automations/cron-parser.helper.ts';
+import { computeNextCronRun, getLocalTimeZone } from '../automations/cron-parser.helper.ts';
 
 const SCHEDULES_DDL = `
 CREATE TABLE IF NOT EXISTS automation_schedules (
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS automation_schedules (
   workflow_id TEXT NOT NULL,
   name TEXT NOT NULL,
   cron_expr TEXT NOT NULL,
+  timezone TEXT NOT NULL DEFAULT 'UTC',
   enabled INTEGER NOT NULL DEFAULT 1,
   missed_run_policy TEXT NOT NULL DEFAULT 'catch_up_once',
   isolation TEXT NOT NULL DEFAULT 'read-only',
@@ -52,6 +53,7 @@ function mapSchedule(r: Record<string, unknown>): AutomationScheduleRecord {
     workflowId: String(r.workflow_id),
     name: String(r.name),
     cronExpr: String(r.cron_expr),
+    timezone: r.timezone ? String(r.timezone) : 'UTC',
     enabled: Number(r.enabled ?? 1) !== 0,
     missedRunPolicy: r.missed_run_policy === 'skip' ? 'skip' : 'catch_up_once',
     isolation: (r.isolation as AutomationIsolationMode) ?? 'read-only',
@@ -91,25 +93,27 @@ export class AutomationInboxStore {
   constructor(db: DatabaseSync) {
     this.#db = db;
     this.#db.exec(SCHEDULES_DDL);
+    try { this.#db.exec("ALTER TABLE automation_schedules ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'"); } catch { /* already exists */ }
   }
 
   upsertSchedule(input: {
-    id?: string; workspaceId: string; workflowId: string; name: string; cronExpr: string;
+    id?: string; workspaceId: string; workflowId: string; name: string; cronExpr: string; timezone?: string;
     enabled?: boolean; missedRunPolicy?: MissedRunPolicy; isolation?: AutomationIsolationMode; maxBudgetUsd?: number;
   }): AutomationScheduleRecord {
     const id = input.id?.trim() || `sched-${randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
-    const nextRunAt = computeNextCronRun(input.cronExpr, new Date()).toISOString();
+    const timezone = input.timezone?.trim() || getLocalTimeZone();
+    const nextRunAt = computeNextCronRun(input.cronExpr, new Date(), timezone).toISOString();
     this.#db.prepare(
       `INSERT INTO automation_schedules (
-         id, workspace_id, workflow_id, name, cron_expr, enabled, missed_run_policy, isolation, max_budget_usd, next_run_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         id, workspace_id, workflow_id, name, cron_expr, timezone, enabled, missed_run_policy, isolation, max_budget_usd, next_run_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         name = excluded.name, cron_expr = excluded.cron_expr, enabled = excluded.enabled,
+         name = excluded.name, cron_expr = excluded.cron_expr, timezone = excluded.timezone, enabled = excluded.enabled,
          missed_run_policy = excluded.missed_run_policy, isolation = excluded.isolation,
          max_budget_usd = excluded.max_budget_usd, next_run_at = excluded.next_run_at, updated_at = excluded.updated_at`,
     ).run(
-      id, input.workspaceId, input.workflowId, input.name.trim(), input.cronExpr.trim(),
+      id, input.workspaceId, input.workflowId, input.name.trim(), input.cronExpr.trim(), timezone,
       input.enabled === false ? 0 : 1, input.missedRunPolicy ?? 'catch_up_once',
       input.isolation ?? 'read-only', input.maxBudgetUsd ?? 1.0, nextRunAt, now, now,
     );
@@ -170,6 +174,11 @@ export class AutomationInboxStore {
       .prepare(`SELECT * FROM automation_runs_inbox ${where} ORDER BY started_at DESC LIMIT ?`)
       .all(...params, limit) as Array<Record<string, unknown>>;
     return rows.map(mapInboxRun);
+  }
+
+  getRun(runId: string): AutomationInboxRun | null {
+    const row = this.#db.prepare('SELECT * FROM automation_runs_inbox WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
+    return row ? mapInboxRun(row) : null;
   }
 
   markInboxRead(runId: string): boolean {

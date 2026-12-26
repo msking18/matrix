@@ -5,6 +5,7 @@
 
 import type {
   DiscoveredModel,
+  DiscoverModelsOptions,
   LLMChatRequest,
   LLMChatResponse,
   LLMProviderAdapter,
@@ -59,7 +60,7 @@ interface OpenAIChatCompletionResponse {
   };
 }
 
-const NON_CODING_MODEL_RE = /whisper|tts|dall-e|embedding|moderation/i;
+const NON_CODING_MODEL_RE = /whisper|tts|dall-e|gpt-image|sora|realtime|transcribe|-audio\b|audio-preview|embedding|moderation|babbage|davinci|computer-use/i;
 
 /** Builds an OpenAI `/chat/completions` payload from a normalized `LLMChatRequest`. */
 export function buildChatPayload(request: LLMChatRequest): Record<string, unknown> {
@@ -95,7 +96,7 @@ export class OpenAIAdapter implements LLMProviderAdapter {
   }
 
   /** Discovers available OpenAI chat/coding models for the given API key. */
-  async discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]> {
+  async discoverModels(apiKeyId: string | null, options?: DiscoverModelsOptions): Promise<DiscoveredModel[]> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
     const { data } = await fetchJson<{ data?: OpenAIRawModel[] }>(
       this.fetchFn,
@@ -105,7 +106,7 @@ export class OpenAIAdapter implements LLMProviderAdapter {
     );
     const now = new Date().toISOString();
     return (data.data ?? [])
-      .filter((raw) => !NON_CODING_MODEL_RE.test(raw.id))
+      .filter((raw) => (options?.includeNonChat ? true : !NON_CODING_MODEL_RE.test(raw.id)))
       .map((raw) => ({
         id: `${apiKeyId}::${raw.id}`,
         apiKeyId,

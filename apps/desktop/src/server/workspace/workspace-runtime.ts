@@ -31,6 +31,7 @@ import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 import { BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
 import { WorkspaceConsoleService } from './workspace-console.service.ts';
 import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
+import type { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import {
@@ -43,7 +44,7 @@ export interface WorkspaceRuntimeOptions {
   workspaceDir?: string | null; workspaceId?: string; dbPath?: string; globalDbPath?: string; masterPassphrase?: string;
   mcpGlobalPath?: string; skillsGlobalDir?: string; rulesGlobalDir?: string; agMemoryDataDir?: string;
   seedDemo?: boolean; getGlobalSettings?: () => MatrixSettings; globalVault?: GlobalVaultStore;
-  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; pluginManager?: PluginManagerService;
+  globalMcpPool?: McpSessionPool; globalMcpHttpPool?: McpHttpSessionPool; mcpDiagnostics?: McpDiagnosticsService; mcpOAuth?: McpOAuthService; eventBus?: DaemonEventBus; fileLeaseGuard?: FileLeaseGuard; approvalBroker?: ToolApprovalBroker; pluginManager?: PluginManagerService;
 }
 
 function resolveDbPath(targetDir: string, explicitDbPath?: string): string {
@@ -168,7 +169,7 @@ export class WorkspaceRuntime {
     this.workspaceConsole.setWorkspaceDir('', { dlpFirewall: this.dlpFirewall, backgroundTaskManager: this.backgroundTaskManager });
     this._automations = new AutomationsService({
       workspaceDir: '', projectId: 'global', dagRepo: null as never, usageRepo: null as never, turnService: {} as never, mcpRegistry: this.mcpRegistry, dlpFirewall: this.dlpFirewall, backgroundTaskManager: this.backgroundTaskManager, eventBus: this.options.eventBus,
-      execShell: async (command) => { const r = await this.backgroundTaskManager.runShellCommand({ command, cwd: process.cwd(), approvedPrefixes: this.options.getGlobalSettings?.()?.approvedShellPrefixes }); return { decision: r.ok ? 'ALLOW' : 'BLOCK', output: [r.stdout, r.stderr, r.blockedReason].filter(Boolean).join('\n') }; },
+      execShell: async (command) => { const r = await this.backgroundTaskManager.runShellCommand({ command, cwd: process.cwd(), approvedPrefixes: this.options.getGlobalSettings?.()?.approvedShellPrefixes }); return { decision: r.blockedReason ? 'BLOCK' : 'ALLOW', output: [r.stdout, r.stderr, r.blockedReason].filter(Boolean).join('\n'), ...(typeof r.exitCode === 'number' ? { exitCode: r.exitCode } : {}) }; },
     });
   }
 
@@ -208,7 +209,7 @@ export class WorkspaceRuntime {
       this._dagRepo = dagRepo; this._dagLifecycle = dagLifecycle; this._usageRepo = usageRepo; this._provRepo = provRepo; this._turnsRepo = turnsRepo; this._tasksRepo = tasksRepo;
       this.projectId = projectId; this._dagActions = new DagActionsController(dagRepo); this.workspaceService = workspaceService; this._projectGraph = projectGraph;
       this._turnService = turnService; this._automations = automations; this.mcpRegistry = mcpRegistry; this.skillsManager = skillsManager; this.rulesManager = rulesManager; this.scanner = scanner;
-      this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, fileLeaseGuard: this.options.fileLeaseGuard, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
+      this._swarm = createWorkspaceSwarmServices({ db, projectId, workspaceDir: targetDir, workspaceId: this.options.workspaceId, tasksRepo, provRepo, dlpFirewall, keysRepo, enclave, scanner, skillsManager, mcpRegistry, backgroundTaskManager: this.backgroundTaskManager, fileLeaseGuard: this.options.fileLeaseGuard, approvalBroker: this.options.approvalBroker, workspaceSettingsStore: this.workspaceSettingsStore, getGlobalSettings: this.options.getGlobalSettings, eventBus: this.options.eventBus });
       this.subagentManager.setWorkspaceDir(targetDir); this.backgroundTaskManager.setStorePath(join(targetDir, '.matrix', 'background-tasks.json'));
       this.workspaceConsole.setWorkspaceDir(targetDir, { dlpFirewall, backgroundTaskManager: this.backgroundTaskManager });
     } catch (err) {

@@ -2,13 +2,13 @@
 import { highlightCodeLine } from '../core/code-highlighter.js';
 
 const PILLS = {
-  read_file: 'READ', write_file: 'WRITE', edit_file: 'EDIT', multi_edit: 'MULTI-EDIT',
+  read_file: 'READ', inspect_image: 'IMAGE', write_file: 'WRITE', edit_file: 'EDIT', multi_edit: 'MULTI-EDIT',
   move_file: 'MOVE', delete_file: 'DELETE', run_shell: 'SHELL',
   list_files: 'FILES', search_files: 'SEARCH', spawn_subagent: 'SUBAGENT',
   search_memory: 'MEMORY', load_skill: 'SKILL', list_capabilities: 'CAPS', inspect_attachment: 'ATTACH',
   web_search: 'WEB SEARCH', web_browse: 'WEB BROWSE',
 };
-const FILE_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'multi_edit']);
+const FILE_TOOLS = new Set(['read_file', 'inspect_image', 'write_file', 'edit_file', 'multi_edit']);
 const trunc = (s, n = 72) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 3)}...` : t;

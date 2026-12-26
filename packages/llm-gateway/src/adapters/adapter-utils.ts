@@ -8,6 +8,7 @@ import type { ProviderId } from '../../../shared-types/src/index.ts';
 export {
   buildByteStableMessages,
   buildNormalizedUsage,
+  normalizeMistralMessages,
   parseJsonArgs,
   parseToolCallArgs,
   sanitizeMistralToolCallIds,

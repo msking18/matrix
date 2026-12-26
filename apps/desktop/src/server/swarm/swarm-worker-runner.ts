@@ -89,10 +89,12 @@ export class SwarmWorkerRunner {
       const initBudget = admissionGuard.checkBudget(initialSession);
       if (!initBudget.ok) return this.abort(worker, swarmRepo, params, initBudget.reason, totalTokens, costUsd, Array.from(editedFiles));
 
+      const syncedFiles = params.syncUpstreamFiles ? await params.syncUpstreamFiles().catch(() => []) : [];
       this.setStatus(worker, swarmRepo, params, 'RUNNING', null);
       const messages: ChatMessage[] = [{ role: 'system', content: params.systemPrompt ?? `You are ${worker.name}, role: ${worker.role}.`, cacheBreakpoint: true }];
       const initialPrompt = params.taskPrompt ?? `Execute ${worker.taskId ?? worker.role}`;
-      const initialDelta = drainRunnerContextDeltas(this.pendingIpc, this.pendingHuman, this.pendingTask);
+      const syncedNote = syncedFiles.length > 0 ? `Synced upstream dependency files into this worktree: ${syncedFiles.join(', ')}` : '';
+      const initialDelta = [syncedNote, drainRunnerContextDeltas(this.pendingIpc, this.pendingHuman, this.pendingTask)].filter(Boolean).join('\n\n');
       messages.push({ role: 'user', content: initialDelta ? `<turn_context>\n${initialDelta}\n</turn_context>\n\n${initialPrompt}` : initialPrompt });
 
       const provider = params.provider ?? 'gemini';
@@ -121,7 +123,7 @@ export class SwarmWorkerRunner {
         const toolCalls: NormalizedToolCall[] = [];
 
         if (!adapter?.chatStream) throw new Error('No LLM adapter available for swarm worker');
-        for await (const chunk of adapter.chatStream({ modelId, role: normalizeAgentRole(worker.role), messages, tools }, resolved?.apiKeyId ?? null, params.signal)) {
+        for await (const chunk of adapter.chatStream({ modelId, role: normalizeAgentRole(worker.role), messages, tools, ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}) }, resolved?.apiKeyId ?? null, params.signal)) {
           if (chunk.type === 'text' && chunk.text) { stepText += chunk.text; fullOutput += chunk.text; }
           else if (chunk.type === 'thought') { fullReasoning += (chunk.text ?? chunk.reasoningContent ?? ''); }
           else if (chunk.type === 'tool_call' && chunk.toolCall) { toolCalls.push(chunk.toolCall); }
@@ -169,6 +171,21 @@ export class SwarmWorkerRunner {
 
       this.currentStatus = 'COMPLETED';
       const updated = swarmRepo.updateWorker(worker.id, { status: 'COMPLETED', totalTokens, costUsd, editedFiles: Array.from(editedFiles), outputArtifactId, completedAt: new Date().toISOString() });
+      if (worker.taskId && tasksRepo) {
+        try {
+          const assignedTask = tasksRepo.getTaskById(worker.taskId);
+          if (assignedTask && !['completed', 'skipped'].includes(assignedTask.status)) {
+            const resultSummary = (fullOutput.trim() || `Completed by @${worker.name}`).slice(0, 300);
+            tasksRepo.updateTask(worker.taskId, { status: 'completed', resultSummary });
+            params.eventBus?.publish({
+              topic: 'task.updated',
+              source: 'swarm-worker',
+              ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+              payload: { projectId: session.projectId, taskId: worker.taskId, action: 'update', status: 'completed' },
+            });
+          }
+        } catch { /* best-effort task auto-completion */ }
+      }
       params.onStatusChange?.('COMPLETED');
       params.onComplete?.(updated);
     } catch (err: unknown) {
@@ -176,11 +193,25 @@ export class SwarmWorkerRunner {
       const msg = err instanceof Error ? err.message : String(err ?? 'Worker execution failed');
       this.currentStatus = 'FAILED';
       const updated = swarmRepo.updateWorker(worker.id, { status: 'FAILED', error: msg, totalTokens, costUsd, editedFiles: Array.from(editedFiles), completedAt: new Date().toISOString() });
+      this.markTaskBlocked(worker, tasksRepo, session.projectId, params, 'failed', msg);
+      params.eventBus?.publish({ topic: 'swarm.worker.failed', source: 'swarm-worker', ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}), payload: { swarmId: session.id, workerId: worker.id, workerName: worker.name, taskId: worker.taskId, error: msg.slice(0, 400) } });
       params.onStatusChange?.('FAILED');
       params.onComplete?.(updated);
     } finally {
       params.fileLeaseGuard?.releaseRun(`swarm-worker-${worker.id}`);
     }
+  }
+
+  private markTaskBlocked(worker: SwarmWorkerRecord, tasksRepo: SwarmWorkerRunParams['tasksRepo'], projectId: string, params: SwarmWorkerRunParams, verb: string, errText: string): void {
+    if (!worker.taskId || !tasksRepo) return;
+    try {
+      const assigned = tasksRepo.getTaskById(worker.taskId);
+      if (assigned && !['completed', 'skipped'].includes(assigned.status)) {
+        const resultSummary = `Worker @${worker.name} ${verb}: ${errText}`.slice(0, 300);
+        tasksRepo.updateTask(worker.taskId, { status: 'blocked', resultSummary });
+        params.eventBus?.publish({ topic: 'task.updated', source: 'swarm-worker', ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}), payload: { projectId, taskId: worker.taskId, action: 'update', status: 'blocked' } });
+      }
+    } catch { /* best-effort task block propagation */ }
   }
 
   private abort(
@@ -189,7 +220,9 @@ export class SwarmWorkerRunner {
   ): void {
     this.waitReason = null;
     this.currentStatus = 'ABORTED';
-    const updated = repo.updateWorker(worker.id, { status: 'ABORTED', error: err || this.cancelReason || 'Aborted', totalTokens, costUsd, editedFiles, completedAt: new Date().toISOString() });
+    const errMsg = err || this.cancelReason || 'Aborted';
+    const updated = repo.updateWorker(worker.id, { status: 'ABORTED', error: errMsg, totalTokens, costUsd, editedFiles, completedAt: new Date().toISOString() });
+    this.markTaskBlocked(worker, params.tasksRepo, params.session.projectId, params, 'aborted', errMsg);
     params.onStatusChange?.('ABORTED');
     params.onComplete?.(updated);
   }

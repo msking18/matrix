@@ -15,6 +15,7 @@ export interface ElectronBrowseOptions {
   networkBlocklist?: readonly string[];
   networkAllowlist?: readonly string[];
   ephemeralSessions?: boolean;
+  viewport?: { width?: number; height?: number };
 }
 
 interface ElectronModuleShape {
@@ -85,8 +86,8 @@ export async function runElectronOffscreenBrowse(
 
   const win = new BrowserWindow({
     show: false,
-    width: 1280,
-    height: 800,
+    width: opts.viewport?.width ?? 1440,
+    height: opts.viewport?.height ?? 900,
     webPreferences: {
       session: ses,
       nodeIntegration: false,

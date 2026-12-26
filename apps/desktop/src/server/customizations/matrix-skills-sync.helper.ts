@@ -1,5 +1,5 @@
 /**
- * @fileoverview Syncs Matrix's bundled skills from `resources/skills` into
+ * @fileoverview Syncs Matrix's bundled skills from `builtin-skills/` into
  * `~/.matrix/builtin-skills` (once per target directory per process).
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';

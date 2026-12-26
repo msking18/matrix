@@ -61,7 +61,7 @@ function createAssistantTurn(opts, trailOpts) {
   let thoughtChars = 0, mdDirty = false, done = false, thoughtStartMs = 0, thoughtDoneLabel = '', userToggledThought = false, collapseTimer = 0;
   thoughtSum.addEventListener?.('click', () => { userToggledThought = true; if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = 0; } });
   const pacer = createThoughtPacer(), stepsByCall = new Map(), subStepsById = new Map(), approvalsById = new Map(), allSteps = [], pendingFiles = new Map(), fileTouches = createTurnFileTracker();
-  const mdOpts = () => ({ onOpenFile: trailOpts.onOpenFile, fileTouches });
+  const mdOpts = () => ({ onOpenFile: trailOpts.onOpenFile, onOpenUrl: trailOpts.onOpenUrl, fileTouches });
   let lastPendingFile = null;
   const incMd = createIncrementalMarkdownRenderer(mdHost, (txt) => renderSafeMarkdown(txt, mdOpts()));
   const renderIncrementalMarkdown = incMd.render;
@@ -173,7 +173,7 @@ function createAssistantTurn(opts, trailOpts) {
     for (const s of allSteps) s.stop(aborted);
     stepGroups.finalizeAll(aborted);
     if (aborted) for (const s of subStepsById.values()) s.stop?.(true);
-    const bar = buildTurnSummaryBar({ editedFiles: fileTouches.getEditedFiles(), onOpenFile: trailOpts.onOpenFile });
+    const bar = buildTurnSummaryBar({ editedFiles: fileTouches.getEditedFiles(), inspectedImages: fileTouches.getInspectedImages(), onOpenFile: trailOpts.onOpenFile });
     if (bar) { summarySlot.replaceChildren(bar); summarySlot.hidden = false; }
     collapseTurnWorklog({ turn, thoughtAcc, toolStack, mdHost, stepCount: allSteps.length, groupCount: stepGroups.count, durationMs, hasSummary: Boolean(textBuf.trim() || fin.content) });
   };
@@ -209,7 +209,7 @@ function createAssistantTurn(opts, trailOpts) {
       if (pf === lastPendingFile) lastPendingFile = null;
       const fp = p.ok !== false ? (p.editedFile || pf?.filePath) : null;
       if (fp) {
-        if ((tName || pf?.toolName) === 'read_file') fileTouches.recordRead(fp, pf?.args, p.output);
+        if ((tName || pf?.toolName) === 'read_file') fileTouches.recordRead(fp, pf?.args, p.output); else if ((tName || pf?.toolName) === 'inspect_image') fileTouches.recordImage(fp);
         else if (p.editedFile) fileTouches.recordEdited(p.editedFile);
         trailOpts.onStepEvent?.({ kind: 'file', filePath: fp, toolName: tName || pf?.toolName });
       }

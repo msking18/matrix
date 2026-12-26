@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld(
       return () => ipcRenderer.removeListener('notification:clicked', fn);
     },
     closeWindow: () => ipcRenderer.invoke('window:close'),
+    openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
     getSessionToken: () => ipcRenderer.invoke('daemon:getSessionToken'),
     openPopoutWindow: (opts = {}) => ipcRenderer.invoke('window:openPopout', opts),
     quitDaemon: () => ipcRenderer.invoke('daemon:quit'),

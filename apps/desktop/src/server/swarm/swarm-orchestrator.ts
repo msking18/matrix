@@ -5,7 +5,7 @@
 import type { HardwareSnapshot, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import { SwarmAdmissionGuard } from './swarm-admission.helper.ts';
 import { cancelSwarmHelper, checkSwarmBudgetHelper, revertWorkerHelper } from './swarm-orchestrator-control.helper.ts';
-import { dispatchWorkerHelper, finishSwarmIfComplete } from './swarm-orchestrator-dispatch.helper.ts';
+import { abortDeadlockedDependents, dispatchWorkerHelper, finishSwarmIfComplete } from './swarm-orchestrator-dispatch.helper.ts';
 import type { ResolveConflictInput, SpawnSwarmInput, SpawnWorkerInput, SwarmOrchestratorDeps, SwarmSnapshot } from './swarm-types.ts';
 import type { SwarmWorkerRunner } from './swarm-worker-runner.ts';
 import { handleSwarmTaskUpdated, hasIncompleteBlockers } from './swarm-worker-runner.helper.ts';
@@ -186,6 +186,7 @@ export class SwarmOrchestrator {
     const prev = this.finishingSwarms.get(swarmId) ?? Promise.resolve();
     const next = prev.then(async () => {
       await this.dispatchPendingWorkers(swarmId);
+      abortDeadlockedDependents({ swarmId, deps: this.deps, runners: this.runners });
       await finishSwarmIfComplete({ swarmId, deps: this.deps, workerWorktrees: this.workerWorktrees, preservedWorktrees: this.preservedWorktrees });
     });
     this.finishingSwarms.set(swarmId, next);

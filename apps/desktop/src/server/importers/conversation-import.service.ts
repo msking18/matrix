@@ -5,7 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentRole, ImportedGraphMode, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
-import type { DagRepository, MatrixDatabase, PersistedNodeTurn, PersistedTurnEvent, TurnsRepository } from '../../../../../packages/storage/src/index.ts';
+import type { ApiKeysRepository, DagRepository, MatrixDatabase, PersistedNodeTurn, PersistedTurnEvent, TurnsRepository } from '../../../../../packages/storage/src/index.ts';
+import { resolveConfiguredDefaultModel, type ResolvedDefaultModel } from '../registry/default-model.helper.ts';
 import type { ProjectGraphService } from '../project/project-graph-service.ts';
 import { listAntigravityConversations, parseAntigravityConversation } from './antigravity.adapter.ts';
 import { listClaudeCodeConversations, parseClaudeCodeConversation } from './claude-code.adapter.ts';
@@ -24,6 +25,8 @@ export interface ImportExternalConversationOptions {
   projectId: string; workspaceDir: string;
   dagRepo: DagRepository; turnsRepo: TurnsRepository; projectGraph: ProjectGraphService;
   db?: MatrixDatabase; dlpFirewall?: DlpSecretFirewall; customDirs?: Partial<Record<ExternalSourceId, string>>;
+  keysRepo?: Pick<ApiKeysRepository, 'listKeys' | 'listDiscoveredModels'>;
+  defaultModel?: ResolvedDefaultModel;
 }
 export interface ImportExternalConversationResult {
   rootNodeId: string; nodeIds: string[]; edgeCount: number; turnCount: number;
@@ -146,12 +149,20 @@ export async function importExternalConversation(opts: ImportExternalConversatio
         costUsd: 0, totalTokens: inTok + outTok, createdAt: ts, completedAt: ts, events,
       };
     });
+    const nodeModel = readOnly
+      ? { provider, modelId, apiKeyId: null as string | null }
+      : resolveConfiguredDefaultModel({
+        preferred: { provider, modelId },
+        keysRepo: opts.keysRepo,
+        settings: opts.defaultModel ? { orchestration: { orchestrator: opts.defaultModel } } : undefined,
+      });
     opts.dagRepo.createNode({
       id: nodeId, projectId: opts.projectId,
       parentNodeId: draft.parentExternalId ? (idByExt.get(draft.parentExternalId) ?? null) : null,
-      nodeType: 'AGENT_BRANCH', title, role: mapExternalRole(draft.role), activeProvider: provider, activeModelId: modelId,
+      nodeType: 'AGENT_BRANCH', title, role: mapExternalRole(draft.role),
+      activeProvider: nodeModel.provider, activeModelId: nodeModel.modelId, activeApiKeyId: nodeModel.apiKeyId ?? null,
       cognitiveHandoffMd: buildImportedHandoffMd(opts.source, title, provider, modelId, nodeTurns),
-      memoryNodeIds: [], status: 'COMPLETED', createdAt: draft.createdAt || now, source: opts.source, externalId: draft.externalId, readOnly,
+      memoryNodeIds: [], status: readOnly ? 'COMPLETED' : 'IDLE', createdAt: draft.createdAt || now, source: opts.source, externalId: draft.externalId, readOnly,
     });
     createdNodeIds.push(nodeId);
     allTurns.push(...nodeTurns);

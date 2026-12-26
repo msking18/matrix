@@ -5,6 +5,7 @@
 
 import type {
   DiscoveredModel,
+  DiscoverModelsOptions,
   LLMChatRequest,
   LLMChatResponse,
   LLMProviderAdapter,
@@ -18,6 +19,7 @@ import {
 import { streamOpenAICompatChat } from './cloud-streams.ts';
 import {
   buildOpenRouterPayload,
+  isOpenRouterChatModel,
   mapOpenRouterModel,
   type OpenRouterChatResponse,
   type OpenRouterEndpointInfo,
@@ -59,7 +61,7 @@ export class OpenRouterAdapter implements LLMProviderAdapter {
   }
 
   /** Queries `/models/user` for models permitted by the given OpenRouter key. */
-  async discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]> {
+  async discoverModels(apiKeyId: string | null, options?: DiscoverModelsOptions): Promise<DiscoveredModel[]> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
     const { data } = await fetchJson<{ data?: OpenRouterRawModel[] }>(
       this.fetchFn,
@@ -68,7 +70,9 @@ export class OpenRouterAdapter implements LLMProviderAdapter {
       this.provider,
     );
     const now = new Date().toISOString();
-    return (data.data ?? []).map((raw) => mapOpenRouterModel(raw, apiKeyId, now));
+    return (data.data ?? [])
+      .filter((raw) => (options?.includeNonChat ? true : isOpenRouterChatModel(raw)))
+      .map((raw) => mapOpenRouterModel(raw, apiKeyId, now));
   }
 
   /** Probes upstream hosts and quantizations for a model slug (`author/model`). */
@@ -156,6 +160,9 @@ export class OpenRouterAdapter implements LLMProviderAdapter {
     return {
       content: msg?.content ?? '',
       ...(msg?.reasoning ? { reasoningContent: msg.reasoning } : {}),
+      ...(Array.isArray(msg?.reasoning_details) && msg.reasoning_details.length > 0
+        ? { reasoningDetails: msg.reasoning_details }
+        : {}),
       toolCalls,
       usage: buildNormalizedUsage({
         requestedModelId: request.modelId,

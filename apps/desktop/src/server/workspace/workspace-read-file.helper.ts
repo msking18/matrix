@@ -2,14 +2,19 @@
  * @fileoverview Contained workspace file reader for `workspace:readFile` IPC previews (`apps/desktop`).
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { isProtectedPathOrCommand } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceReadFileResult } from '../../ipc/harness-contracts.ts';
 import { resolveScopedReadPath } from './workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from './workspace-settings-store.ts';
 
 const MAX_BYTES = 512 * 1024;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_LINES = 2500;
+const RASTER_IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.avif': 'image/avif',
+};
 const IGNORED_SEGMENTS = new Set(['.git', 'node_modules']);
 const isBlockedMatrixRel = (segments: string[]): boolean => {
   if (segments[0] !== '.matrix') return false;
@@ -84,6 +89,15 @@ export function readContainedWorkspaceFile(
 
   const buf = readFileSync(realTarget);
   const sizeBytes = buf.byteLength;
+  const ext = extname(realTarget).toLowerCase();
+  const rasterMime = RASTER_IMAGE_MIME[ext];
+  if (rasterMime) {
+    if (sizeBytes > MAX_IMAGE_BYTES) throw new Error('Image exceeds 8 MB preview limit');
+    return {
+      filePath: resultFilePath, content: '', lineCount: 0, sizeBytes, truncated: false,
+      isImage: true, mimeType: rasterMime, imageDataUrl: `data:${rasterMime};base64,${buf.toString('base64')}`,
+    };
+  }
   if (buf.subarray(0, Math.min(8192, buf.length)).includes(0)) {
     throw new Error('Cannot preview binary file');
   }
@@ -99,11 +113,13 @@ export function readContainedWorkspaceFile(
     truncated = true;
   }
 
+  const isSvg = ext === '.svg' && !truncated;
   return {
     filePath: resultFilePath,
     content,
     lineCount,
     sizeBytes,
     truncated,
+    ...(isSvg ? { isImage: true, mimeType: 'image/svg+xml', imageDataUrl: `data:image/svg+xml;base64,${buf.toString('base64')}` } : {}),
   };
 }

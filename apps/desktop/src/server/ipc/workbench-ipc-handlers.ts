@@ -74,7 +74,7 @@ export function createWorkbenchIpcHandlers(
     ...createRulesSubagentHandlers({ getRuntime, turnRunner }),
     ...createWorkspaceSettingsHandlers({ getRuntime, approvalBroker }),
     ...createCustomizationsIpcHandlers({ getRuntime, globalRegistry }),
-    ...createImportIpcHandlers({ getRuntime }),
+    ...createImportIpcHandlers({ getRuntime, globalRegistry }),
     ...createMcpVaultIpcHandlers({ getRuntime, globalRegistry }),
     ...createAgentTaskIpcHandlers({ getRuntime, globalRegistry, taskMutationTracker: deps.taskMutationTracker, eventBus: deps.eventBus }),
     ...createSwarmIpcHandlers({ getRuntime, globalRegistry }),
@@ -92,7 +92,9 @@ export function createWorkbenchIpcHandlers(
     },
     'workspace:readFile': async (req) => {
       const rt = getRuntime();
-      const rootDir = req?.conversationId ? (globalRegistry.quickChats.get(req.conversationId)?.workingDir ?? '') : rt.workspaceDir;
+      const rootDir = req?.conversationId
+        ? (globalRegistry.quickChats.get(req.conversationId)?.workingDir || globalRegistry.quickChats.getDefaultTempDir(req.conversationId))
+        : rt.workspaceDir;
       const folders = req?.conversationId ? undefined : rt.workspaceSettingsStore.getSettings().folders;
       return readContainedWorkspaceFile(rootDir, req?.filePath ?? '', folders);
     },

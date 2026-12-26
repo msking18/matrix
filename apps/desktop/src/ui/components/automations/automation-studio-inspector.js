@@ -26,7 +26,7 @@ export function formatWorkflowYamlPreview(wf) {
     lines.push(`  - id: ${s.id}`, `    kind: ${s.kind}`, `    when: ${s.when || 'always'}`);
     if (s.kind === 'shell') lines.push(`    command: ${JSON.stringify(s.command || '')}`, ...(s.background ? ['    background: true'] : []));
     else if (s.kind === 'mcp') lines.push(`    serverId: ${s.serverId || ''}`, `    toolName: ${s.toolName || ''}`, `    args: ${JSON.stringify(s.args || {})}`);
-    else lines.push(`    role: ${s.role || 'coder'}`, `    provider: ${s.provider || 'anthropic'}`, `    modelId: ${s.modelId || ''}`, `    prompt: ${JSON.stringify(s.prompt || '')}`);
+    else lines.push(`    role: ${s.role || 'coder'}`, `    provider: ${s.provider || 'anthropic'}`, `    modelId: ${s.modelId || ''}`, ...(s.thinkingLevel ? [`    thinkingLevel: ${s.thinkingLevel}`] : []), `    prompt: ${JSON.stringify(s.prompt || '')}`);
   }
   return lines.join('\n');
 }
@@ -69,9 +69,15 @@ function renderTriggerInspector(host, state, cb) {
     syncCronHint();
     preSel.addEventListener('change', () => { if (preSel.value !== 'custom') { sched.cronExpr = preSel.value; cronIn.value = preSel.value; syncCronHint(); cb.onCanvasSync(); } });
     cronIn.addEventListener('input', () => { sched.cronExpr = cronIn.value; syncCronHint(); cb.onCanvasSync(); });
+    const tzIn = h('input', {
+      className: 'mx-input mx-mono',
+      value: sched.timezone || 'UTC',
+      placeholder: 'e.g. Asia/Kolkata or America/New_York',
+      onInput: () => { sched.timezone = tzIn.value.trim(); cb.onCanvasSync(); },
+    });
     const missSel = mkSel([['skip', 'skip missed runs'], ['catch_up_once', 'catch_up_once on startup']], sched.missedRunPolicy || 'skip');
     missSel.addEventListener('change', () => { sched.missedRunPolicy = missSel.value; });
-    schedChildren.push(lbl('Schedule Preset', preSel), lbl('Cron Expression', cronIn), cronHint, lbl('Missed-Run Policy', missSel));
+    schedChildren.push(lbl('Schedule Preset', preSel), lbl('Cron Expression', cronIn), cronHint, lbl('Time Zone (IANA)', tzIn), lbl('Missed-Run Policy', missSel));
   }
 
   host.append(
@@ -96,7 +102,7 @@ export function renderStudioInspector(host, state, cb) {
   if (!step) { host.append(h('div', { className: 'mx-small' }, 'Select a node to configure it.')); return; }
 
   const idIn = h('input', { className: 'mx-input mx-mono', value: step.id || '', onInput: () => { step.id = idIn.value.trim() || `step-${idx + 1}`; cb.onCanvasSync(); } });
-  const whenSel = mkSel([['always', 'always'], ['on_success', 'on_success'], ['on_non_empty', 'on_non_empty']], step.when || 'always');
+  const whenSel = mkSel([['always', 'always'], ['on_success', 'on_success'], ['on_non_empty', 'on_non_empty'], ['on_fail', 'on_fail']], step.when || 'always');
   whenSel.addEventListener('change', () => { step.when = whenSel.value; cb.onCanvasSync(); });
   host.append(h('h3', { className: 'mx-sec-title' }, `Step #${idx + 1} · ${step.kind.toUpperCase()}`), lbl('Step ID', idIn), lbl('Run Condition (when)', whenSel));
 
@@ -153,6 +159,8 @@ export function renderStudioInspector(host, state, cb) {
   provSel.addEventListener('change', () => { step.provider = provSel.value; syncAutomationModelSelect(modelSel, state.modelsByProv, provSel.value); step.modelId = modelSel.value; cb.onCanvasSync(); });
   modelSel.addEventListener('change', () => { step.modelId = modelSel.value; cb.onCanvasSync(); });
 
+  const thinkSel = mkSel([['auto', 'auto'], ['off', 'off'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['max', 'max']], step.thinkingLevel || 'auto');
+  thinkSel.addEventListener('change', () => { step.thinkingLevel = thinkSel.value === 'auto' ? undefined : thinkSel.value; cb.onCanvasSync(); });
   const promptIn = h('textarea', { className: 'mx-textarea', rows: 5, value: step.prompt || '', placeholder: 'Instructions for the agent...', onInput: () => { step.prompt = promptIn.value; cb.onCanvasSync(); } });
   const chips = h('div', { className: 'mx-studio-var-chips' }, ['{{input}}', ...state.draft.steps.slice(0, idx).map((s) => `{{steps.${s.id}.output}}`)].map((token) =>
     h('button', {
@@ -164,7 +172,7 @@ export function renderStudioInspector(host, state, cb) {
   ));
 
   host.append(
-    lbl('Agent Mode', modeSel), lbl('Role', roleSel), lbl('Provider', provSel), lbl('Model', modelSel),
+    lbl('Agent Mode', modeSel), lbl('Role', roleSel), lbl('Provider', provSel), lbl('Model', modelSel), lbl('Thinking Level', thinkSel),
     lbl('Prompt', promptIn), chips,
     mxSwitch({ label: 'Create Review Tasks from output', checked: step.createReviewTasks, onChange: (v) => { step.createReviewTasks = v; } }),
   );

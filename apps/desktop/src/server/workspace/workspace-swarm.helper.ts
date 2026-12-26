@@ -19,7 +19,8 @@ import { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts
 import { executeAgentTool } from '../turns/tools/agent-tools-executor.ts';
 import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
 import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
-import { resolveRunnerAdapter } from '../turns/turn-runner-helpers.ts';
+import type { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
+import { createToolAuthorizer, resolveRunnerAdapter } from '../turns/turn-runner-helpers.ts';
 import type { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 
 export type { SwarmRepository, SwarmArtifactStore, SwarmIpcMailbox, SwarmWorktreeCoordinator, SwarmOrchestrator };
@@ -48,6 +49,7 @@ export function createWorkspaceSwarmServices(params: {
   mcpRegistry: McpRegistryService;
   backgroundTaskManager: BackgroundTaskManager;
   fileLeaseGuard?: FileLeaseGuard;
+  approvalBroker?: ToolApprovalBroker;
   workspaceSettingsStore: WorkspaceSettingsStore;
   getGlobalSettings?: () => MatrixSettings;
   eventBus?: DaemonEventBus;
@@ -69,6 +71,7 @@ export function createWorkspaceSwarmServices(params: {
     defaultProvider: params.getGlobalSettings?.().orchestration?.subAgent?.provider,
     defaultModelId: params.getGlobalSettings?.().orchestration?.subAgent?.modelId,
     defaultApiKeyId: params.getGlobalSettings?.().orchestration?.subAgent?.apiKeyId ?? null,
+    defaultMaxOutputTokens: (params.getGlobalSettings?.()?.maxOutputTokens ?? 0) > 0 ? params.getGlobalSettings?.()?.maxOutputTokens : 16384,
     getDefaultSwarmBudgetTokens: () => params.getGlobalSettings?.()?.orchestration?.defaultSwarmBudgetTokens ?? null,
     swarmRepo,
     tasksRepo: params.tasksRepo,
@@ -86,17 +89,43 @@ export function createWorkspaceSwarmServices(params: {
       localRuntimeUrls: params.getGlobalSettings?.()?.localRuntimeUrls,
       activeApiKeyId: activeApiKeyId ?? (params.getGlobalSettings?.()?.orchestration?.subAgent?.provider === provider ? params.getGlobalSettings?.()?.orchestration?.subAgent?.apiKeyId : undefined),
     }),
-    executeTool: (ctx, call) => executeAgentTool({
-      ...ctx,
-      workspaceId: ctx.workspaceId ?? params.workspaceId,
-      fileLeaseGuard: ctx.fileLeaseGuard ?? params.fileLeaseGuard,
-      dlpFirewall: ctx.dlpFirewall ?? params.dlpFirewall,
-      scanner: ctx.scanner ?? params.scanner,
-      skillsManager: ctx.skillsManager ?? params.skillsManager,
-      mcpRegistry: ctx.mcpRegistry ?? params.mcpRegistry,
-      backgroundTaskManager: ctx.backgroundTaskManager ?? params.backgroundTaskManager,
-      getWorkspaceSettings: ctx.getWorkspaceSettings ?? (() => params.workspaceSettingsStore.getSettings()),
-    }, call),
+    executeTool: (ctx, call) => {
+      const liveWsSettings = params.workspaceSettingsStore.getSettings();
+      const globalSettings = params.getGlobalSettings?.();
+      const authorizeTool = ctx.authorizeTool ?? (params.approvalBroker
+        ? createToolAuthorizer({
+          runId: ctx.runId || 'swarm',
+          nodeId: ctx.swarmParentNodeId || ctx.nodeId || 'swarm',
+          workspaceId: ctx.workspaceId ?? params.workspaceId,
+          workspaceDir: ctx.workspaceDir,
+          workspaceSettings: liveWsSettings,
+          getWorkspaceSettings: () => params.workspaceSettingsStore.getSettings(),
+          approvalBroker: params.approvalBroker,
+          signal: ctx.signal ?? new AbortController().signal,
+          emitStatus: (payload) => eventBus.publish({
+            topic: 'swarm.updated',
+            source: 'swarm-worker',
+            ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+            payload: { swarmId: ctx.swarmId, workerId: ctx.agentId, ...payload },
+          }),
+        })
+        : undefined);
+      return executeAgentTool({
+        ...ctx,
+        workspaceId: ctx.workspaceId ?? params.workspaceId,
+        fileLeaseGuard: ctx.fileLeaseGuard ?? params.fileLeaseGuard,
+        dlpFirewall: ctx.dlpFirewall ?? params.dlpFirewall,
+        scanner: ctx.scanner ?? params.scanner,
+        skillsManager: ctx.skillsManager ?? params.skillsManager,
+        mcpRegistry: ctx.mcpRegistry ?? params.mcpRegistry,
+        backgroundTaskManager: ctx.backgroundTaskManager ?? params.backgroundTaskManager,
+        workspaceSettings: ctx.workspaceSettings ?? liveWsSettings,
+        getWorkspaceSettings: ctx.getWorkspaceSettings ?? (() => params.workspaceSettingsStore.getSettings()),
+        ...(authorizeTool ? { authorizeTool } : {}),
+        ...(globalSettings?.sandboxMode ? { sandboxMode: globalSettings.sandboxMode } : {}),
+        ...(globalSettings?.sandboxContainerImage ? { sandboxContainerImage: globalSettings.sandboxContainerImage } : {}),
+      }, call);
+    },
   });
 
   return { swarmRepo, swarmArtifactStore, swarmMailbox, swarmWorktreeCoordinator, swarmOrchestrator };

@@ -93,7 +93,7 @@ const UNATTENDED_TIMEOUT_MS = 30_000;
 /** Maps an agent tool name to its `WorkspacePermissions` capability bucket. */
 export function mapToolToCapability(toolName: string): ToolCapability | null {
   const n = toolName.trim();
-  if (n === 'read_file' || n === 'list_files' || n === 'search_files' || n === 'read_mcp_resource' || n === 'get_diagnostics' || n === 'git_status' || n === 'git_diff') return 'fileRead';
+  if (n === 'read_file' || n === 'inspect_image' || n === 'list_files' || n === 'search_files' || n === 'read_mcp_resource' || n === 'get_diagnostics' || n === 'git_status' || n === 'git_diff') return 'fileRead';
   if (n === 'write_file' || n === 'edit_file' || n === 'multi_edit' || n === 'move_file' || n === 'delete_file' || n === 'git_commit') return 'fileWrite';
   if (n === 'run_shell' || n === 'start_background_command' || n === 'kill_background_task') return 'terminalExec';
   if (n === 'spawn_subagent' || n === 'cancel_subagent' || n === 'revert_subagent' || n === 'spawn_swarm' || n === 'cancel_swarm' || n === 'resolve_swarm_conflict') return 'subAgentSpawn';

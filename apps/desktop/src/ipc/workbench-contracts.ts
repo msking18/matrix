@@ -167,7 +167,9 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'mcp:restartServer': { req: { serverId: string; workspaceId?: string }; res: { ok: boolean; serverId: string; poolKey: string; status: McpHealthStatus } };
   'browser:getState': { req: undefined; res: Record<string, unknown> };
   'browser:refreshFrame': { req: { serverId?: string } | undefined; res: Record<string, unknown> };
-  'browser:setHeadless': { req: { headless: boolean; serverId?: string }; res: Record<string, unknown> };
+  'browser:navigate': { req: { url: string; width?: number; height?: number; deviceScaleFactor?: number; preset?: string }; res: Record<string, unknown> };
+  'browser:setViewport': { req: { width?: number; height?: number; deviceScaleFactor?: number; preset?: string; serverId?: string }; res: Record<string, unknown> };
+  'browser:setHeadless': { req: { headless: boolean; serverId?: string } ; res: Record<string, unknown> };
   'browser:popOut': { req: { url?: string } | undefined; res: { ok: boolean; url?: string } };
   'skills:upsert': { req: SkillUpsertInput; res: ScannedSkillItem };
   'skills:delete': { req: { scope: 'workspace' | 'global'; slug: string }; res: { deleted: boolean; skillPath: string } };

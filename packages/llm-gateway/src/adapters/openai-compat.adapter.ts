@@ -3,8 +3,8 @@
  * xAI, Mistral, Together AI, and Cerebras with per-provider preset guardrails.
  */
 
-import type { DiscoveredModel, LLMChatRequest, LLMChatResponse, LLMProviderAdapter, NormalizedToolCall, StreamChunk } from '../../../shared-types/src/index.ts';
-import { buildNormalizedUsage, fetchJson, parseJsonArgs, parseNumericHeader, requireApiKey, sanitizeMistralToolCallIds, subtractIncluded, toOpenAIChatMessages, toOpenAIToolDefinitions, type FetchLike, type SecretResolver } from './adapter-utils.ts';
+import type { DiscoveredModel, DiscoverModelsOptions, LLMChatRequest, LLMChatResponse, LLMProviderAdapter, NormalizedToolCall, StreamChunk } from '../../../shared-types/src/index.ts';
+import { buildNormalizedUsage, fetchJson, normalizeMistralMessages, parseJsonArgs, parseNumericHeader, requireApiKey, subtractIncluded, toOpenAIChatMessages, toOpenAIToolDefinitions, type FetchLike, type SecretResolver } from './adapter-utils.ts';
 import { streamOpenAICompatChat } from './cloud-streams.ts';
 import { applyOpenAIThinking } from './thinking-mapper.ts';
 
@@ -23,34 +23,34 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
   groq: {
     baseUrl: 'https://api.groq.com/openai/v1', upstreamName: 'Groq Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: true,
-    nonChatRe: /whisper|playai-tts|orpheus|tts|audio|distil-whisper|prompt-guard|llama-guard|safeguard|embed|moderation|image|dall-e/i,
+    nonChatRe: /whisper|playai-tts|orpheus|tts|audio|distil-whisper|prompt-guard|llama-guard|safeguard|embed|moderation|image|dall-e|kling|veo|sora|flux|realtime|transcribe|rerank/i,
     thinkingRe: /qwen[34]|deepseek-r1|gpt-oss|reasoning|qwq/i, visionRe: /vision|llama-4/i,
   },
   deepseek: {
     baseUrl: 'https://api.deepseek.com/v1', upstreamName: 'DeepSeek API', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: true,
-    nonChatRe: /embed|audio|tts|whisper|image/i, thinkingRe: /reasoner|r1/i, visionRe: /vl|v4(?:\.\d+)?-flash|deepseek-flash/i,
+    nonChatRe: /embed|audio|tts|whisper|image|kling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /reasoner|r1/i, visionRe: /vl|v4(?:\.\d+)?-flash|deepseek-flash/i,
   },
   xai: {
     baseUrl: 'https://api.x.ai/v1', upstreamName: 'xAI Grok API', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: true,
-    nonChatRe: /image|imagine|video|audio|voice|transcribe|tts|whisper|embed/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
+    nonChatRe: /image|imagine|video|audio|voice|transcribe|tts|whisper|embed|kling|veo|sora|flux|realtime|rerank/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
   },
   mistral: {
     baseUrl: 'https://api.mistral.ai/v1', upstreamName: 'Mistral API', defaultCtx: 128000,
     includeStreamOptions: false, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe/i, thinkingRe: /magistral|mistral-5|glm-5/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3|mistral-[45]|glm-5/i,
+    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe|imagen|kling|veo|sora|flux|realtime|rerank/i, thinkingRe: /magistral|mistral-5|glm-5/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3|mistral-[45]|glm-5/i,
   },
   together: {
     baseUrl: 'https://api.together.xyz/v1', upstreamName: 'Together AI', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|flux|stable-diffusion|dall-e|imagen|embed|bge-|m2-bert|rerank|guard|moderation|shield/i,
+    nonChatRe: /whisper|tts|audio|flux|stable-diffusion|dall-e|imagen|embed|bge-|m2-bert|rerank|guard|moderation|shield|kling|veo|sora|realtime|transcribe|voxtral|ocr/i,
     thinkingRe: /r1|qwq|qwen[34]|thinking|reasoning|gpt-oss/i, visionRe: /vision|-vl\b/i,
   },
   cerebras: {
     baseUrl: 'https://api.cerebras.ai/v1', upstreamName: 'Cerebras Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|embed|image/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning|inkling/i, visionRe: /vision/i,
+    nonChatRe: /whisper|tts|audio|embed|image|kling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning|inkling/i, visionRe: /vision/i,
   },
 };
 
@@ -96,7 +96,7 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
   }
 
   /** Discovers active chat models from `/models` and maps provider capabilities. */
-  async discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]> {
+  async discoverModels(apiKeyId: string | null, options?: DiscoverModelsOptions): Promise<DiscoveredModel[]> {
     const apiKey = await requireApiKey(apiKeyId, this.resolveSecret, this.provider);
     const { data } = await fetchJson<{ data?: RawModel[] } | RawModel[]>(
       this.fetchFn, `${this.baseUrl}/models`, { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` } }, this.provider,
@@ -104,7 +104,7 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
     const models = Array.isArray(data) ? data : (data.data ?? []);
     const now = new Date().toISOString();
     return models
-      .filter((raw) => raw.active !== false && (!raw.type || raw.type === 'chat') && !this.preset.nonChatRe.test(raw.id))
+      .filter((raw) => raw.active !== false && (options?.includeNonChat || ((!raw.type || raw.type === 'chat') && !this.preset.nonChatRe.test(raw.id))))
       .map((raw) => ({
         id: `${apiKeyId}::${raw.id}`, apiKeyId, provider: this.provider, modelId: raw.id,
         displayName: raw.display_name ?? raw.name ?? raw.id,
@@ -126,8 +126,8 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
 
   /** Builds a provider-compliant `/chat/completions` payload without `strict: true` tools. */
   buildPayload(request: LLMChatRequest): Record<string, unknown> {
-    const wireMessages = toOpenAIChatMessages(request.messages, false, this.provider !== 'groq');
-    const messages = this.provider === 'mistral' ? sanitizeMistralToolCallIds(wireMessages) : wireMessages;
+    const wireMessages = toOpenAIChatMessages(request.messages, false, this.provider !== 'groq' && this.provider !== 'mistral');
+    const messages = this.provider === 'mistral' ? normalizeMistralMessages(wireMessages) : wireMessages;
     const payload: Record<string, unknown> = { model: request.modelId, messages };
     if (request.tools?.length) payload.tools = toOpenAIToolDefinitions(request.tools, false);
     if (request.temperature !== undefined) payload.temperature = request.temperature;

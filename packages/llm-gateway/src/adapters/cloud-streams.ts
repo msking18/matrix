@@ -22,7 +22,7 @@ interface AnthropicEvent {
 }
 interface OpenAIChunk {
   id?: string; model?: string; provider?: string;
-  choices?: Array<{ delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }>;
+  choices?: Array<{ delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; reasoning_details?: unknown[] | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number; cache_discount?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }; completion_tokens_details?: { reasoning_tokens?: number } };
   x_groq?: { usage?: OpenAIChunk['usage'] };
 }
@@ -189,7 +189,8 @@ export async function* streamOpenAICompatChat(opts: {
     if (u) usageMeta = u;
     const choice = chunk.choices?.[0], delta = choice?.delta;
     const thought = delta?.reasoning_content ?? delta?.reasoning;
-    if (thought) { timer.markTtft(); yield { type: 'thought', text: thought, ...(delta?.reasoning_content ? { reasoningContent: delta.reasoning_content } : {}) }; }
+    const rDetails = Array.isArray(delta?.reasoning_details) && delta.reasoning_details.length > 0 ? delta.reasoning_details : undefined;
+    if (thought || rDetails) { timer.markTtft(); yield { type: 'thought', ...(thought ? { text: thought } : {}), ...(delta?.reasoning_content ? { reasoningContent: delta.reasoning_content } : {}), ...(rDetails ? { reasoningDetails: rDetails } : {}) }; }
     if (delta?.content) { timer.markTtft(); yield { type: 'text', text: delta.content }; }
     for (const tc of delta?.tool_calls ?? []) {
       const idx = tc.index ?? 0;

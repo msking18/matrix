@@ -8,6 +8,7 @@ export {
   buildByteStableMessages,
   buildNormalizedUsage,
   fetchJson,
+  normalizeMistralMessages,
   parseJsonArgs,
   parseNumericHeader,
   requireApiKey,

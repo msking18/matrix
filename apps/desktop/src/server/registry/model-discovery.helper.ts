@@ -49,7 +49,7 @@ const CATALOG_MODELS: Record<ProviderId, Array<{ modelId: string; displayName: s
   cerebras: [{ modelId: 'llama-3.3-70b', displayName: 'Llama 3.3 70B (Cerebras)', ctx: 131072, tools: true, thinking: false, caching: false }, { modelId: 'qwen-3-32b', displayName: 'Qwen 3 32B (Cerebras)', ctx: 131072, tools: true, thinking: true, caching: false }],
 };
 
-const NON_CHAT_MODEL_RE = /lyria|whisper|tts|audio|image|flux|dall-e|embedding|moderation|playai-tts|orpheus|guard|voxtral|ocr|rerank/i;
+const NON_CHAT_MODEL_RE = /lyria|whisper|tts|audio|image|gpt-image|-image(?:-preview|-generation)?\b|nano-banana|:batch\b|flux|dall-e|imagen|veo|sora|kling|realtime|transcribe|embedding|moderation|playai-tts|orpheus|guard|voxtral|ocr|rerank/i;
 
 export function isFreeModel(m: Pick<DiscoveredModelWithPrefs, 'provider' | 'modelId' | 'inputCostPer1mUsd' | 'outputCostPer1mUsd'>): boolean {
   if (NON_CHAT_MODEL_RE.test(m.modelId)) return false;
@@ -112,6 +112,7 @@ export async function discoverModelsForStoredKey(
       for (const m of live) {
         keysRepo.upsertDiscoveredModel({ ...hydrateModelCost(m), isVisible: starterIds ? starterIds.has(m.id) : true });
       }
+      keysRepo.pruneDiscoveredModelsForKey(key.id, live.map((m) => m.id));
       return { apiKeyId: key.id, provider: key.provider, source: 'live', models: live.map(toView) };
     }
   } catch { /* Fall back to deterministic provider capability catalog when offline or demo key. */ }

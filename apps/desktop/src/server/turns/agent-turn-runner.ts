@@ -175,7 +175,7 @@ export class AgentTurnRunner {
         if (coord.isStrictCoordinator) activeTools = filterStrictCoordinatorTools(activeTools);
         const quickChatDir = input.mode === 'quick_chat' && target.conversationId ? (this.deps.globalRegistry.quickChats.get(target.conversationId)?.workingDir || this.deps.globalRegistry.quickChats.getDefaultTempDir(target.conversationId)) : undefined;
         const execDirs = target.ws?.workspaceDir ? this.worktreeService.resolveExecutionDirs(target.ws.workspaceDir, input.mode === 'project' ? target.node?.isolatedWorkspacePath : undefined) : { fsWorkingDir: undefined, memoryWorkspaceDir: undefined };
-        let scratchDir: string | undefined;
+        let scratchDir: string | undefined = input.mode === 'quick_chat' ? quickChatDir : undefined;
         if (input.mode === 'project' && execDirs.fsWorkingDir && target.node?.id) {
           try { scratchDir = resolveProjectScratchDir(execDirs.fsWorkingDir, target.node.id); } catch { scratchDir = undefined; }
         }
@@ -186,7 +186,7 @@ export class AgentTurnRunner {
         const emitStatus = (p: Record<string, unknown>) => emit('status', p);
         const ledgerPrep = await prepareTurnLedger({ mode: input.mode, workspaceDir: target.ws?.workspaceDir, globalDbPath: this.deps.globalRegistry.dbPath, scopeKey: target.scopeKey, history, prompt: input.prompt, nextProvider: execTarget.provider, nextModelId: execTarget.modelId, nextApiKeyId: resolvedApiKeyId, nextIsStrictCoordinator: coord.isStrictCoordinator, settings, emitStatus, signal: sig, confirmColdResume: createColdResumeConfirmer({ approvalBroker: this.approvalBroker, runId, nodeId: target.node?.id ?? target.scopeKey, workspaceId: effectiveWsId, mode: input.mode, conversationId: target.conversationId, emitStatus, signal: sig }), resolveClassifier: async () => { const cfg = effectiveSettings?.compactionModel ?? effectiveSettings?.orchestration?.subAgent ?? { provider: execTarget.provider, modelId: execTarget.modelId, apiKeyId: resolvedApiKeyId ?? undefined }; const res = await this.resolveAdapter(cfg.provider, target.ws, cfg.apiKeyId ?? undefined, cfg.modelId); return res.adapter?.chatStream && !res.fallbackReason ? { adapter: res.adapter, modelId: cfg.modelId, apiKeyId: res.apiKeyId } : null; } });
         let nextFrozenEpoch: FrozenCompactionEpoch | null | undefined;
-        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), includeBuiltinMemory, workspaceSettings, quickChatWorkingDir: quickChatDir, scratchDir, priorBranchContext: target.node?.cognitiveHandoffMd, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, contextBudget, activeTasks, thinkingVerbosity: settings?.thinkingVerbosity, isStrictCoordinator: coord.isStrictCoordinator, ...(ledgerPrep.ledger.frozenEpoch ? { frozenEpoch: ledgerPrep.ledger.frozenEpoch } : {}), onEpochComputed: (ep: FrozenCompactionEpoch | null) => { nextFrozenEpoch = ep; }, ...(ledgerPrep.coldResumeMessages ? { coldResumeMessages: ledgerPrep.coldResumeMessages } : {}), ...(ledgerPrep.modelSwapNotice ? { modelSwapNotice: ledgerPrep.modelSwapNotice } : {}) };
+        const msgDeps = { workspaceDir: execDirs.fsWorkingDir, scanner, skillsManager: target.ws?.skillsManager ?? this.deps.skillsManager, mcpRegistry, toolsEnabled: Boolean(activeTools?.length), includeBuiltinMemory, workspaceSettings, quickChatWorkingDir: quickChatDir, scratchDir, priorBranchContext: target.node?.cognitiveHandoffMd && !(target.node.source && target.node.source !== 'matrix' && history.length > 0 && !target.node.cognitiveHandoffMd.includes('### Upstream Source:')) ? target.node.cognitiveHandoffMd : undefined, priorBranchUpdatedAt: target.node?.id ? target.ws?.getHandoffUpdatedAt?.(target.node.id) : undefined, contextBudget, activeTasks, thinkingVerbosity: settings?.thinkingVerbosity, isStrictCoordinator: coord.isStrictCoordinator, ...(ledgerPrep.ledger.frozenEpoch ? { frozenEpoch: ledgerPrep.ledger.frozenEpoch } : {}), onEpochComputed: (ep: FrozenCompactionEpoch | null) => { nextFrozenEpoch = ep; }, ...(ledgerPrep.coldResumeMessages ? { coldResumeMessages: ledgerPrep.coldResumeMessages } : {}), ...(ledgerPrep.modelSwapNotice ? { modelSwapNotice: ledgerPrep.modelSwapNotice } : {}) };
         const messages = applySmallWindowCompaction(buildAgentMessages(input, history, msgDeps), { contextWindow: discModel?.contextWindow, modelId: execTarget.modelId, title: target.title, prompt: input.prompt });
         const fileFreshnessGuard = new FileFreshnessGuard(); if (input.mode === 'project') fileFreshnessGuard.seedMentionedFiles(execDirs.fsWorkingDir, input.filePaths, workspaceSettings?.folders); const reminderTracker = new StepReminderTracker();
         let approvedMcpTools = this.sessionApprovedMcpToolsByScope.get(target.scopeKey);
@@ -201,7 +201,7 @@ export class AgentTurnRunner {
           drainSteersIntoMessages(this.runQueue, runId, messages, emit);
           injectMidTurnTaskEdits({ tracker: this.taskMutationTracker, scopeKey: target.scopeKey, messages, tasks: readTasks, emit });
           if (step > 0) { fullContent += ensureStepSeparator(fullContent, (t, p) => emit(t, p), 'assistant_delta'); fullReasoning += ensureStepSeparator(fullReasoning, (t, p) => emit(t, p), 'thought_delta'); }
-          let stepText = '', stepReasoning = '', pendingThinking = '', stepFinishReason = ''; const tagFilter = createTurnStreamTagFilter();
+          let stepText = '', stepReasoning = '', pendingThinking = '', stepFinishReason = ''; const tagFilter = createTurnStreamTagFilter(); const stepReasoningDetails: unknown[] = [];
           const calls: NormalizedToolCall[] = [];
           const thinkingBlocks: Array<{ type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string }> = [];
           const maxTransientRetries = settings?.apiRetryEnabled === false ? 0 : Math.max(0, Math.min(10, Math.round(settings?.apiMaxRetries ?? 2)));
@@ -210,7 +210,7 @@ export class AgentTurnRunner {
               const stepCache = resolveStepCacheOptions({ provider: execTarget.provider, settings, stickyUpstreamProvider: stickyOrProvider });
               for await (const c of adapter.chatStream({ modelId: execTarget.modelId, role: execTarget.role, messages: buildStepWireMessages(messages, resolveStepWireOptions(discModel?.contextWindow)), tools: activeTools, temperature: settings?.defaultTemperature, maxOutputTokens: effectiveMaxOutputTokens, thinkingLevel, ...(settings?.nativeWebSearchEnabled ? { nativeWebSearch: true } : {}), cacheKey: target.scopeKey, ...stepCache }, apiKeyId, sig)) {
                 if (c.type === 'thought') {
-                  const rawThought = c.text ?? c.reasoningContent;
+                  const rawThought = c.text ?? c.reasoningContent; if (c.reasoningDetails?.length) stepReasoningDetails.push(...c.reasoningDetails);
                   if (rawThought) { const t = dlp.scrub(rawThought).sanitizedText; if (c.text) pendingThinking += c.text; stepReasoning += t; fullReasoning += t; emit('thought_delta', { text: t }); }
                   if (c.redactedData) thinkingBlocks.push({ type: 'redacted_thinking', data: c.redactedData });
                   else if (c.signature) {
@@ -244,7 +244,7 @@ export class AgentTurnRunner {
               const rec = tryRecoverStreamError({ err: streamErr, attempt, hasOutput: Boolean(stepText || calls.length), maxTransientRetries, input, history, messages, activeTools, msgDeps, emit });
               if (!rec.retry) throw streamErr;
               if (rec.delayMs) await new Promise<void>((r, rej) => { const t = setTimeout(r, rec.delayMs); sig.addEventListener('abort', () => { clearTimeout(t); rej(sig.reason ?? new Error('AbortError')); }, { once: true }); });
-              activeTools = rec.activeTools; stepReasoning = ''; pendingThinking = ''; thinkingBlocks.length = 0;
+              activeTools = rec.activeTools; stepReasoning = ''; pendingThinking = ''; thinkingBlocks.length = 0; stepReasoningDetails.length = 0;
             }
           }
           if (calls.length === 0) {
@@ -253,8 +253,8 @@ export class AgentTurnRunner {
             if (isLengthTruncated && truncationResumes < MAX_TRUNCATION_RESUMES && step < maxSteps - 1) {
               truncationResumes += 1;
               emit('status', { state: 'OUTPUT_TRUNCATED_RESUME', attempt: truncationResumes, finishReason: stepFinishReason || 'empty_after_reasoning', message: `Response hit output token limit mid-thought; auto-resuming (${truncationResumes}/${MAX_TRUNCATION_RESUMES})...` });
-              if (stepText || thinkingBlocks.length || stepReasoning) {
-                messages.push({ role: 'assistant', content: stepText || '', ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}) });
+              if (stepText || thinkingBlocks.length || stepReasoning || stepReasoningDetails.length) {
+                messages.push({ role: 'assistant', content: stepText || '', ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}), ...(stepReasoningDetails.length ? { reasoningDetails: stepReasoningDetails } : {}) });
               }
               messages.push({ role: 'user', content: '<system_reminder>[OUTPUT TRUNCATED]: Your previous step hit the output token limit before emitting a tool call or final response. Keep reasoning brief and immediately emit the next tool call or final response.</system_reminder>' });
               continue;
@@ -270,7 +270,7 @@ export class AgentTurnRunner {
             break;
           }
           else { if (stepText.trim()) emit('status', { state: 'STEP_NARRATION', text: stepText.trim() }); if (!isBookkeepingOnlyStep(calls) && workStep === maxSteps - 1) hitStepLimit = true; }
-          messages.push({ role: 'assistant', content: stepText || '', toolCalls: calls, ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}) });
+          messages.push({ role: 'assistant', content: stepText || '', toolCalls: calls, ...(thinkingBlocks.length ? { thinkingBlocks } : {}), ...(stepReasoning ? { reasoningContent: stepReasoning } : {}), ...(stepReasoningDetails.length ? { reasoningDetails: stepReasoningDetails } : {}) });
           const preToolMsgCount = messages.length;
           if (await executeTurnToolCalls({ calls, toolCtx, target, messages, receipts, dlp, sig, emit, loopDetector })) { usedSubagent = true; postSubagentText = ''; }
           const esc = loopDetector.consumePendingEscalation();

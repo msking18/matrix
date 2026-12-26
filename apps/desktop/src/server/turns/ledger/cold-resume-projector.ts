@@ -153,11 +153,16 @@ export function projectColdResumeHistory(params: {
   }
 
   const tailCount = Math.min(params.history.length, TAIL_TURNS_BY_PROFILE[profile]);
-  const tailTurns = params.history.slice(-tailCount).filter((t) => t.role === 'user' || t.role === 'assistant');
-  const tailMessages: ChatMessage[] = tailTurns.map((t) => ({
-    role: t.role === 'assistant' ? 'assistant' : 'user',
-    content: t.content || '',
-  }));
+  const substantive = params.history.filter((t) => (t.role === 'user' || t.role === 'assistant') && Boolean(t.content?.trim()));
+  const tailTurns = substantive.slice(-tailCount);
+  const tailMessages: ChatMessage[] = [];
+  for (const t of tailTurns) {
+    const role: 'user' | 'assistant' = t.role === 'assistant' ? 'assistant' : 'user';
+    const content = t.content.trim();
+    const prev = tailMessages[tailMessages.length - 1];
+    if (prev && prev.role === role) prev.content = `${prev.content}\n\n${content}`;
+    else tailMessages.push({ role, content });
+  }
 
   const ledgerMd = renderLedgerMarkdown(params.ledger, profile, { swapNotice });
   const ledgerMsg: ChatMessage = {

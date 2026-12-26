@@ -150,7 +150,7 @@ export class TurnExecutionService {
   }
 
   /** Classifies and executes a workspace shell command in a Clean-Room env with DLP scrubbing. */
-  execSandboxCommand(input: { command: string; bypassSandbox?: boolean; cwd?: string }): SandboxExecResult {
+  execSandboxCommand(input: { command: string; bypassSandbox?: boolean; cwd?: string; failClosed?: boolean; allowDegradedHost?: boolean }): SandboxExecResult {
     const command = (input.command ?? '').trim();
     const settings = this.deps.getSettings?.();
     const prefixes = settings?.approvedShellPrefixes?.length ? settings.approvedShellPrefixes : DEFAULT_SAFE_PREFIXES;
@@ -158,13 +158,15 @@ export class TurnExecutionService {
     const cwd = input.cwd?.trim() || this.workspaceDir;
     const requestedMode = settings?.sandboxMode ?? 'TIER1_KERNEL';
     const requireTier2 = requestedMode === 'TIER2_CONTAINER';
+    const effectiveFailClosed = input.failClosed ?? requireTier2;
+    const effectiveAllowDegradedHost = input.allowDegradedHost ?? !effectiveFailClosed;
     const spec = resolveSandboxSpawnSpec({
       command,
       cwd,
       requestedMode,
       allowNetwork: Boolean(input.bypassSandbox),
-      failClosed: requireTier2,
-      allowDegradedHost: !requireTier2,
+      failClosed: effectiveFailClosed,
+      allowDegradedHost: effectiveAllowDegradedHost,
       containerImage: settings?.sandboxContainerImage,
       sessionKey: cwd,
     });

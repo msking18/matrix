@@ -23,6 +23,8 @@ export interface StreamChunk {
   redactedData?: string;
   /** Optional raw reasoning content delta (e.g. DeepSeek `reasoning_content`). */
   reasoningContent?: string;
+  /** Optional opaque provider reasoning detail blocks (e.g. OpenRouter `reasoning_details`). */
+  reasoningDetails?: unknown[];
   /** Normalized tool invocation emitted when `type === 'tool_call'`. */
   toolCall?: NormalizedToolCall;
   /** Final normalized token/cost telemetry emitted when `type === 'usage'`. */

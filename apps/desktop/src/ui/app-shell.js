@@ -147,8 +147,19 @@ export function createAppController() {
   const openVaultTab = (tabId) => { state.vaultTab = tabId || 'mcp'; return switchView('vault'); };
   const setSelectedNodeInfo = (info) => { Object.assign(state, { selectedNodeId: info?.id || null, selectedNodeLabel: info?.label || info?.title || '', selectedNodePhase: info?.phase || 'IDLE' }); syncCrumbs(); navHistory?.syncUi?.(); };
   const jumpToDagNode = (nodeId) => { state.highlightedNodeId = nodeId || null; void switchView('dag'); };
-  const openNodeHarness = (nodeId) => { if (state.selectedNodeId !== nodeId) Object.assign(state, { selectedNodeLabel: '', selectedNodePhase: 'EXECUTE' }); Object.assign(state, { harnessTarget: { mode: 'project', nodeId }, selectedNodeId: nodeId }); explicitHarnessTarget = true; renderSidebarConversations(); return switchView('harness'); };
-  const openQuickChatHarness = (conversationId) => { state.harnessTarget = { mode: 'quick_chat', conversationId }; explicitHarnessTarget = true; return switchView('harness'); };
+  const openNodeHarness = async (nodeId, title = '') => {
+    if (state.workspaceDir && !state.conversations.some((n) => n.id === nodeId)) await loadHealth();
+    const known = state.conversations.find((n) => n.id === nodeId), resolvedTitle = title || known?.data?.label || '';
+    if (state.selectedNodeId !== nodeId || resolvedTitle) Object.assign(state, { selectedNodeLabel: resolvedTitle, selectedNodePhase: known?.data?.phase || 'DESIGN' });
+    Object.assign(state, { harnessTarget: { mode: 'project', nodeId, ...(resolvedTitle ? { title: resolvedTitle } : {}) }, selectedNodeId: nodeId });
+    explicitHarnessTarget = true; renderSidebarConversations(); return switchView('harness');
+  };
+  const openQuickChatHarness = async (conversationId, title = '') => {
+    if (!state.quickChatConversations.some((c) => c.id === conversationId)) await refreshQuickChats();
+    const known = state.quickChatConversations.find((c) => c.id === conversationId), resolvedTitle = title || known?.title || '';
+    state.harnessTarget = { mode: 'quick_chat', conversationId, ...(resolvedTitle ? { title: resolvedTitle } : {}) };
+    explicitHarnessTarget = true; return switchView('harness');
+  };
   const selectChatTab = (wsId, key, harnessTarget = null) => { pendingTabSelect = { wsId, key, harnessTarget }; return switchView('harness'); };
   const openChatsView = () => {
     if (chatTabs?.getOpenTabs?.(state.workspaceId)?.tabs?.length > 0) { explicitHarnessTarget = false; return switchView('harness'); }

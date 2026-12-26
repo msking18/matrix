@@ -19,8 +19,9 @@ test('1. Reactive zero-token WAITING wakeup on #4 task dependency & <turn_contex
       else { yield { type: 'text', text: 'A done' }; }
     },
   });
+  h.tasksRepo.createTask({ id: 't-ext', projectId: 'test-project', title: 'External Gate', status: 'in_progress' });
   h.tasksRepo.createTask({ id: 't-1', projectId: 'test-project', title: 'Task 1', status: 'in_progress', ownerId: 'worker-a' });
-  h.tasksRepo.createTask({ id: 't-2', projectId: 'test-project', title: 'Task 2', status: 'pending', ownerId: 'worker-b', blockedBy: ['t-1'] });
+  h.tasksRepo.createTask({ id: 't-2', projectId: 'test-project', title: 'Task 2', status: 'pending', ownerId: 'worker-b', blockedBy: ['t-1', 't-ext'] });
   const sw = await h.orchestrator.spawnSwarm({
     projectId: 'test-project', title: 'Dependency Swarm',
     workers: [{ id: 'worker-a', name: 'worker-a', role: 'coder', taskId: 't-1' }, { id: 'worker-b', name: 'worker-b', role: 'coder', taskId: 't-2' }],
@@ -30,8 +31,8 @@ test('1. Reactive zero-token WAITING wakeup on #4 task dependency & <turn_contex
   h.orchestrator.resumeWorker(sw.session.id, 'worker-b');
   await waitMs(30);
   assert.equal(seenB.length, 0, 'resuming while still blocked must not launch LLM');
-  h.tasksRepo.updateTask('t-1', { status: 'completed' });
-  h.eventBus.publish({ topic: 'task.updated', source: 'test', payload: { taskId: 't-1', status: 'completed' } });
+  h.tasksRepo.updateTask('t-ext', { status: 'completed' });
+  h.eventBus.publish({ topic: 'task.updated', source: 'test', payload: { taskId: 't-ext', status: 'completed' } });
   await waitUntil(() => h.swarmRepo.getWorker('worker-b')?.status === 'COMPLETED');
   assert.ok(seenB[0]?.messages.some((m) => m.content.includes('<turn_context>') && m.content.includes('Task Updates')));
   h.orchestrator.dispose();

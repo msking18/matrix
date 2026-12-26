@@ -6,7 +6,7 @@ import { addOpts, mk } from '../dag/dag-workbench-drawer.js';
 
 const SOURCES = [['all', 'All'], ['antigravity', 'Antigravity'], ['claude-code', 'Claude Code'], ['codex', 'Codex']];
 const FILE_SOURCES = SOURCES.slice(1);
-const MODE_OPTIONS = [['forkable', 'Forkable DAG'], ['read-only', 'Read-Only Graph']];
+const MODE_OPTIONS = [['forkable', 'Continuable Chat'], ['read-only', 'Read-Only Archive (Fork to Continue)']];
 const SRC_BADGE = { antigravity: ['badge badge-gemini', 'ANTIGRAVITY'], 'claude-code': ['badge badge-anthropic', 'CLAUDE CODE'], codex: ['badge badge-openai', 'CODEX'] };
 let activeClose = null;
 

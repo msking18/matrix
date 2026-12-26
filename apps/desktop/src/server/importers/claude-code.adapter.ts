@@ -5,7 +5,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import {
-  asObj, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
+  asObj, coalesceImportedTurns, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
   type ExternalConversationSummary, type ImportedGraphBundle, type ImportedNodeDraft, type ImportedTurnDraft, type ImportedTurnEventDraft,
 } from './importer-types.ts';
 
@@ -147,6 +147,7 @@ export function parseClaudeCodeConversation(filePath: string): ImportedGraphBund
     }
   };
   for (const r of roots) walk(r, rootNode);
+  for (const n of nodes) n.turns = coalesceImportedTurns(n.turns);
   rootNode.title = snippetTitle(summaryTitle ?? rootNode.turns.find((t) => t.role === 'user')?.content, sessionId);
   return { source: 'claude-code', rootExternalId: sessionId, title: rootNode.title, workspacePath, nodes, edges };
 }

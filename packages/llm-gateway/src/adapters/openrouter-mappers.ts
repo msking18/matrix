@@ -6,6 +6,8 @@ import type { DiscoveredModel, LLMChatRequest } from '../../../shared-types/src/
 import { buildByteStableMessages, toOpenAIChatMessages, toOpenAIToolDefinitions } from './adapter-utils.ts';
 import { applyOpenRouterThinking } from './thinking-mapper.ts';
 
+const OPENROUTER_NON_CHAT_RE = /:batch$|\b(?:embed|embedding|moderation|whisper|tts|audio-preview|realtime|imagen|flux|kling|sora|veo|stable-diffusion|midjourney|dall-e|lyria|rerank|voxtral|transcribe|nano-banana)\b|-tts\b|-image(?:-preview|-generation)?\b|\/(?:imagen|flux|kling|sora|veo|whisper)/i;
+
 /** Upstream host & quantization capability returned by `/models/:slug/endpoints`. */
 export interface OpenRouterEndpointInfo {
   providerName: string;
@@ -30,7 +32,11 @@ export interface OpenRouterRawModel {
   context_length?: number;
   top_provider?: { max_completion_tokens?: number };
   supported_parameters?: string[];
-  architecture?: { modality?: string };
+  architecture?: {
+    modality?: string;
+    input_modalities?: string[];
+    output_modalities?: string[];
+  };
   pricing?: { prompt?: string; completion?: string; input_cache_read?: string };
 }
 
@@ -42,6 +48,7 @@ export interface OpenRouterChatResponse {
     message?: {
       content?: string | null;
       reasoning?: string | null;
+      reasoning_details?: unknown[] | null;
       tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
     };
   }>;
@@ -68,6 +75,34 @@ function per1mUsd(perTokenStr?: string): number {
   return Number.isFinite(num) ? Number((num * 1_000_000).toFixed(6)) : 0;
 }
 
+/** Returns `true` when an OpenRouter model entry is a text-output chat/coding model. */
+export function isOpenRouterChatModel(raw: OpenRouterRawModel): boolean {
+  if (OPENROUTER_NON_CHAT_RE.test(raw.id)) return false;
+  const inMods = raw.architecture?.input_modalities;
+  if (Array.isArray(inMods) && inMods.length > 0 && !inMods.includes('text')) return false;
+  const outMods = raw.architecture?.output_modalities;
+  if (Array.isArray(outMods) && outMods.length > 0) {
+    return outMods.includes('text') && !outMods.some((m) => m === 'image' || m === 'video' || m === 'audio');
+  }
+  const modality = raw.architecture?.modality;
+  if (typeof modality === 'string' && modality.includes('->')) {
+    const [inSide = '', outSide = ''] = modality.split('->');
+    return /text/i.test(inSide) && /text/i.test(outSide) && !/image|video|audio/i.test(outSide);
+  }
+  return true;
+}
+
+function detectOpenRouterVision(arch?: OpenRouterRawModel['architecture']): boolean {
+  if (Array.isArray(arch?.input_modalities)) {
+    return arch.input_modalities.includes('image');
+  }
+  const modality = arch?.modality;
+  if (typeof modality === 'string' && modality.includes('->')) {
+    return /image/i.test(modality.split('->')[0] ?? '');
+  }
+  return /image/i.test(modality ?? '');
+}
+
 /** Maps a raw OpenRouter model record into Matrix `DiscoveredModel`. */
 export function mapOpenRouterModel(
   raw: OpenRouterRawModel,
@@ -86,7 +121,7 @@ export function mapOpenRouterModel(
     supportsTools: params.includes('tools'),
     supportsThinking: params.includes('reasoning') || params.includes('include_reasoning'),
     supportsCaching: Boolean(raw.pricing?.input_cache_read),
-    supportsVision: /image/i.test(raw.architecture?.modality ?? ''),
+    supportsVision: detectOpenRouterVision(raw.architecture),
     isLoadedInVram: false,
     inputCostPer1mUsd: per1mUsd(raw.pricing?.prompt),
     outputCostPer1mUsd: per1mUsd(raw.pricing?.completion),
@@ -107,6 +142,11 @@ export function buildOpenRouterPayload(request: LLMChatRequest): Record<string, 
 
   const ordered = buildByteStableMessages(request.messages);
   const wireMessages = toOpenAIChatMessages(ordered);
+  ordered.forEach((m, i) => {
+    if (m.role === 'assistant' && m.reasoningDetails?.length && wireMessages[i]) {
+      wireMessages[i].reasoning_details = m.reasoningDetails;
+    }
+  });
   if (/^(anthropic|google)\//i.test(request.modelId)) {
     const isAnthropic = /^anthropic\//i.test(request.modelId);
     const cacheCtrl = request.cacheTtl === 'extended' && isAnthropic

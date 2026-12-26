@@ -12,6 +12,7 @@ import type { MatrixDatabase } from '../connection.ts';
 import {
   bulkSetModelVisibilityRecords,
   listDiscoveredModelRecords,
+  pruneDiscoveredModelsForKeyRecord,
   setModelPreferencesRecord,
   upsertDiscoveredModelRecord,
   type DiscoveredModelFilter,
@@ -158,5 +159,10 @@ export class ApiKeysRepository {
   /** Bulk-updates model visibility for all models belonging to `apiKeyId`. */
   bulkSetModelVisibility(apiKeyId: string, modeOrIds: 'all' | 'none' | string[]): number {
     return bulkSetModelVisibilityRecords(this.#db, apiKeyId, modeOrIds);
+  }
+
+  /** Removes stale discovered model rows for `apiKeyId` no longer present in `keepIds`. */
+  pruneDiscoveredModelsForKey(apiKeyId: string, keepIds: string[]): number {
+    return pruneDiscoveredModelsForKeyRecord(this.#db, apiKeyId, keepIds);
   }
 }

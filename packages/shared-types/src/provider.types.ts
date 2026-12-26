@@ -75,12 +75,18 @@ export interface DiscoveredModel {
   lastDiscoveredAt: string;
 }
 
+/** Optional flags controlling model discovery filtering behavior. */
+export interface DiscoverModelsOptions {
+  /** When `true`, include non-chat/media/embedding models normally filtered out. */
+  includeNonChat?: boolean;
+}
+
 /** Common interface implemented by every cloud and local LLM provider adapter. */
 export interface LLMProviderAdapter {
   /** Canonical provider identifier. */
   readonly provider: ProviderId;
   /** Discovers available models and capabilities for the given API key or local endpoint. */
-  discoverModels(apiKeyId: string | null): Promise<DiscoveredModel[]>;
+  discoverModels(apiKeyId: string | null, options?: DiscoverModelsOptions): Promise<DiscoveredModel[]>;
   /** Executes a single normalized completion turn. */
   chat(request: LLMChatRequest, apiKeyId: string | null): Promise<LLMChatResponse>;
   /** Executes a single normalized streaming completion turn. */

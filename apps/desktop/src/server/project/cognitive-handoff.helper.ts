@@ -103,6 +103,7 @@ export function compileParentDigestBody(params: {
   const lines = [
     `### Upstream Source: ${sourceNode.id} (${sourceNode.title})`,
     `phase: ${sourcePhase ?? 'DESIGN'} | model: ${sourceNode.activeProvider}/${sourceNode.activeModelId} | reason: ${reason}`,
+    ...(sourceNode.source && sourceNode.source !== 'matrix' ? [`source_origin: ${sourceNode.source}`] : []),
     `memory_anchors: ${sourceNode.memoryNodeIds.join(', ') || 'none'}`,
     ...(touched.size ? [`touched_files: ${[...touched].slice(0, 10).join(', ')}`] : []),
     ...(ancestors.length ? [`ancestors: ${ancestors.slice(0, 6).join(', ')}`] : []),

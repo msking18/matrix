@@ -153,6 +153,12 @@ export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDae
       && Boolean(w.isFocused?.())
     ));
     ipcMain.handle('window:isFocused', () => isAnyWindowFocused());
+    ipcMain.handle('shell:openExternal', async (_ev, rawUrl) => {
+      const url = String(rawUrl || '').trim();
+      if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Blocked non-HTTP(S) URL' };
+      await shell?.openExternal?.(url);
+      return { ok: true, url };
+    });
     ipcMain.handle('notification:show', (_ev, payload = {}) => {
       const NotificationCtor = electron?.Notification;
       const anyFocused = isAnyWindowFocused();

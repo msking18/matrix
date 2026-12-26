@@ -15,6 +15,7 @@ export interface WorkflowTemplateContext {
 /** Evaluates whether a step should execute given its `when` guard and prior step state. */
 export function shouldRunStep(guard: StepGuard | undefined, prevFailed: boolean, prevOutput: string): boolean {
   const g = guard ?? 'always';
+  if (g === 'on_success') return !prevFailed;
   if (g === 'on_fail') return prevFailed;
   if (g === 'on_non_empty') return !prevFailed && prevOutput.trim().length > 0;
   return true;

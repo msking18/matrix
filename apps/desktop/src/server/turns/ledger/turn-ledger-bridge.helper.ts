@@ -55,7 +55,11 @@ export async function prepareTurnLedger(params: {
   };
   let ledger = loadChatLedger(location);
   if (ledger.lastTurnIndex < 0 && params.history.length > 0) {
-    ledger = updateShadowLedgerAfterTurn({ ledger, transcript: params.history });
+    const lastAsst = !ledger.lastExecutedModel ? [...params.history].reverse().find((t) => t.role === 'assistant') : undefined;
+    const inferredLastModel: LastExecutedModel | undefined = lastAsst
+      ? { provider: lastAsst.provider, modelId: lastAsst.modelId, apiKeyId: null, isStrictCoordinator: false, completedAt: lastAsst.completedAt || lastAsst.createdAt || new Date(0).toISOString() }
+      : undefined;
+    ledger = updateShadowLedgerAfterTurn({ ledger, transcript: params.history, lastExecutedModel: inferredLastModel });
   }
   const cacheState = evaluateCacheAndSwapState({
     lastExecutedModel: ledger.lastExecutedModel,

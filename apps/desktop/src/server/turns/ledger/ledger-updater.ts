@@ -124,7 +124,8 @@ export function updateShadowLedgerAfterTurn(params: {
   const currentTask = lastUserTurn ? truncate(lastUserTurn.content || '', 320) : params.ledger.currentTask;
 
   const sealedEnd = params.ledger.segments.reduce((m, s) => Math.max(m, s.turnEnd), -1);
-  const sealable = sorted.slice(0, Math.max(0, sorted.length - keepTail)).filter((t) => t.turnIndex > sealedEnd);
+  const substantiveSorted = sorted.filter((t) => Boolean(t.content?.trim()));
+  const sealable = substantiveSorted.slice(0, Math.max(0, substantiveSorted.length - keepTail)).filter((t) => t.turnIndex > sealedEnd);
   const segmentsAdd: LedgerSegment[] = [];
   for (let i = 0; i + SEGMENT_SPAN_TURNS <= sealable.length; i += SEGMENT_SPAN_TURNS) {
     const seg = sealSegment(sealable.slice(i, i + SEGMENT_SPAN_TURNS), nowIso);

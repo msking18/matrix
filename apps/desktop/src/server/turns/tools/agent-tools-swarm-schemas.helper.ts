@@ -58,7 +58,7 @@ export const SWARM_COORDINATOR_TOOLS: NormalizedToolDefinition[] = [
   def('spawn_swarm', 'Spawn a coordinated team of peer workers for parallel or task-dependent execution.', {
     title: { type: 'string', description: 'Concise swarm session title.' },
     description: { type: 'string', description: 'Optional overall goal description.' },
-    isolationMode: { type: 'string', enum: ['shared', 'worktree'], description: 'Workspace isolation mode (default "shared").' },
+    isolationMode: { type: 'string', enum: ['shared', 'worktree'], description: 'Workspace isolation mode (default "shared"). In "worktree" mode, completed upstream blockedBy edits sync into dependent worktrees and authored .matrix/{automations,macros,rules,skills}/ files merge back while DB/state files stay isolated.' },
     budgetUsd: { type: 'number', description: 'Optional USD spend cap.' },
     budgetTokens: { type: 'number', description: 'Optional total token budget cap.' },
     maxConcurrentWorkers: { type: 'number', description: 'Max concurrent workers (default 4).' },

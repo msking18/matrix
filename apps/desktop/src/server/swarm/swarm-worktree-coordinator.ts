@@ -23,6 +23,7 @@ import {
   collectRootModifiedBranch,
   collectWorkerFiles,
   fetchBaseFileContent,
+  syncUpstreamWorktreeFiles,
   type SwarmReconcileResult,
   type SwarmWorkerWorktree,
 } from './swarm-worktree.helper.ts';
@@ -100,6 +101,11 @@ export class SwarmWorktreeCoordinator {
     return { removedCount };
   }
 
+  /** Copies completed upstream worktree edits into a dependent worker's worktree. */
+  async syncUpstreamFiles(target: SwarmWorkerWorktree, upstreams: SwarmWorkerWorktree[]): Promise<string[]> {
+    return syncUpstreamWorktreeFiles({ runner: this.runner, target, upstreams });
+  }
+
   /** Reconciles worker branches via 3-way trial merge, writes clean files, and cleans worktrees. */
   async reconcileAndApply(params: {
     workspaceDir: string;
@@ -121,9 +127,12 @@ export class SwarmWorktreeCoordinator {
       const modified = await collectWorkerFiles(this.runner, worker.worktreePath, baseRef);
       const branchFiles: Record<string, string> = {};
       for (const rel of modified) {
-        candidatePaths.add(rel);
         const fullPath = path.join(worker.worktreePath, rel);
-        if (existsSync(fullPath)) branchFiles[rel] = await fs.readFile(fullPath, 'utf8');
+        if (!existsSync(fullPath)) continue;
+        const content = await fs.readFile(fullPath, 'utf8');
+        if (worker.syncedUpstreamContent && Object.hasOwn(worker.syncedUpstreamContent, rel) && worker.syncedUpstreamContent[rel] === content) continue;
+        candidatePaths.add(rel);
+        branchFiles[rel] = content;
       }
       branches.push({ nodeId: worker.workerId, modelId: worker.workerName, files: branchFiles });
     }

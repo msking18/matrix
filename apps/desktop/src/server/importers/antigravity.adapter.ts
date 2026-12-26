@@ -5,7 +5,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
-  asObj, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
+  asObj, coalesceImportedTurns, inferProvider, normalizeWorkspacePath, num, readJsonlRecords, snippetTitle, str, truncateText, workspacePathsMatch,
   type ExternalConversationSummary, type ImportedGraphBundle, type ImportedNodeDraft, type ImportedTurnDraft, type ImportedTurnEventDraft,
 } from './importer-types.ts';
 
@@ -101,7 +101,7 @@ function parseTranscriptFile(filePath: string, conversationId: string): ParsedTr
     } else if (raw) scanMetadata(raw, conversationId, workspaces, children, primaryRef);
   }
   const wsList = [...workspaces];
-  return { turns, workspaces: wsList, primaryWorkspace: primaryRef.path ?? wsList[0], childIds: [...children], modelId, firstUserText, createdAt: firstTs ?? fallbackIso, updatedAt: lastTs ?? fallbackIso };
+  return { turns: coalesceImportedTurns(turns), workspaces: wsList, primaryWorkspace: primaryRef.path ?? wsList[0], childIds: [...children], modelId, firstUserText, createdAt: firstTs ?? fallbackIso, updatedAt: lastTs ?? fallbackIso };
 }
 
 /** Optional live LS metadata enrichment; fails silently to null when unavailable. */

@@ -170,3 +170,23 @@ export function bulkSetModelVisibilityRecords(
     return Number(res.changes);
   });
 }
+
+/** Deletes discovered model rows for `apiKeyId` whose IDs are no longer in `keepIds`. */
+export function pruneDiscoveredModelsForKeyRecord(
+  db: MatrixDatabase,
+  apiKeyId: string,
+  keepIds: string[],
+): number {
+  if (keepIds.length === 0) return 0;
+  const keepSet = new Set(keepIds);
+  return db.transaction(() => {
+    const existing = db.raw.prepare(
+      'SELECT id FROM discovered_models WHERE api_key_id = ?',
+    ).all(apiKeyId) as Array<{ id: string }>;
+    const toDelete = existing.map((r) => String(r.id)).filter((id) => !keepSet.has(id));
+    if (toDelete.length === 0) return 0;
+    const delStmt = db.raw.prepare('DELETE FROM discovered_models WHERE api_key_id = ? AND id = ?');
+    for (const id of toDelete) delStmt.run(apiKeyId, id);
+    return toDelete.length;
+  });
+}

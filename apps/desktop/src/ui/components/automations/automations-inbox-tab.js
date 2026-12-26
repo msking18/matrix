@@ -76,11 +76,31 @@ export async function renderAutomationsInboxPane(host, ctx, onInstalled, section
             h('strong', { className: 'mx-mono' }, r.workflowName),
             h('span', { className: 'mx-meta-line mx-tabular' }, `$${Number(r.costUsd).toFixed(4)} · ${r.generatedTaskIds.length} task(s)`),
           ),
-          !r.readAt ? mxButton({
-            label: 'Mark read',
-            size: 'sm',
-            onClick: async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled, section); },
-          }) : h('span', { className: 'mx-tag' }, 'Read'),
+          h('div', { className: 'mx-inline-actions' },
+            mxButton({
+              label: 'Continue in Chat',
+              size: 'sm',
+              onClick: async (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                try {
+                  const res = await ctx.invokeIpc('automations:promoteRunToChat', {
+                    runId: r.id,
+                    workspaceId: r.workspaceId && r.workspaceId !== 'global' ? r.workspaceId : wsId,
+                  });
+                  if (res?.mode === 'project' && res.nodeId) await ctx?.openNodeHarness?.(res.nodeId, res.title);
+                  else if (res?.conversationId) await ctx?.openQuickChatHarness?.(res.conversationId, res.title);
+                } catch (err) {
+                  ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
+                }
+              },
+            }),
+            !r.readAt ? mxButton({
+              label: 'Mark read',
+              size: 'sm',
+              onClick: async (ev) => { ev.preventDefault(); await ctx.invokeIpc('automations:markInboxRead', { runId: r.id }); await renderAutomationsInboxPane(host, ctx, onInstalled, section); },
+            }) : h('span', { className: 'mx-tag' }, 'Read'),
+          ),
         ),
         h('pre', { className: 'mx-swarm-preview' }, r.summary || '(no summary)'),
         h('div', { className: 'mx-meta-line mx-tabular' }, `Tokens: ${r.totalTokens ?? 0} · Duration: ${r.durationMs ?? 0}ms · ${r.completedAt ? new Date(r.completedAt).toLocaleString() : ''}`),
@@ -93,7 +113,7 @@ export async function renderAutomationsInboxPane(host, ctx, onInstalled, section
       h('div', { className: 'mx-tool-head' }, h('h2', { className: 'mx-sec-title' }, 'Schedules'), h('span', { className: 'mx-tag' }, `${schedules.length} active`)),
       schedules.length ? schedules.map((s) => h('div', { className: 'mx-list-row' },
         h('div', { className: 'mx-field' },
-          h('span', { className: 'mx-mono' }, `${s.name} [${s.cronExpr}] -> ${s.workflowId} (${s.missedRunPolicy})`),
+          h('span', { className: 'mx-mono' }, `${s.name} [${s.cronExpr} · ${s.timezone || 'UTC'}] -> ${s.workflowId} (${s.missedRunPolicy})`),
           h('span', { className: 'mx-meta-line' }, `Next: ${s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'} · Last: ${s.lastRunAt ? new Date(s.lastRunAt).toLocaleString() : 'never'}`),
         ),
         mxButton({

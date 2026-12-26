@@ -86,7 +86,7 @@ export async function syncPooledWorkspace(
 
 /** Wires `AutomationsService` agent/subagent steps to the live streaming `AgentTurnRunner`. */
 export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: GlobalRegistryService, getRunner: () => AgentTurnRunner, worktreeService?: ChatWorktreeService): void {
-  rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId, isolation }) => {
+  rt.automations.setAgentTurnExecutor(async ({ nodeId, prompt, role, provider, modelId, thinkingLevel, isolation }) => {
     const runner = getRunner();
     const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
     let createdNodeId: string | null = null;
@@ -117,12 +117,12 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
     let started;
     try {
       if (rt.hasWorkspace) {
-        started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId });
+        started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId, ...(thinkingLevel ? { thinkingLevel } : {}) });
       } else {
         const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'quick_chat';
         if (noWsMode === 'require_workspace') throw new Error('No active project workspace is open (Settings: require_workspace).');
         createdQuickChatId = globalRegistry.quickChats.create({ title: 'Global Automation Run', provider, modelId }).id;
-        started = await runner.startTurn({ mode: 'quick_chat', conversationId: createdQuickChatId, prompt: effectivePrompt, role, provider, modelId });
+        started = await runner.startTurn({ mode: 'quick_chat', conversationId: createdQuickChatId, prompt: effectivePrompt, role, provider, modelId, ...(thinkingLevel ? { thinkingLevel } : {}) });
       }
     } catch (err) {
       cleanup();

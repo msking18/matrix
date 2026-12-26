@@ -2,10 +2,10 @@
  * @fileoverview 3-primitive (`shell`, `mcp`, `agent`/`subagent`) workflow step-chain runner
  * with real cost/token tracking, DLP scrubbing, budget guards, and `#4` task generation.
  */
-import { narrowSandboxPolicy, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
+import { createDefaultSandboxPolicy, narrowSandboxPolicy, type SandboxPolicy } from '../../../../../packages/sandbox/src/index.ts';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
-import type { AgentRole, ProviderId, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
+import type { AgentRole, ProviderId, ThinkingLevel, WorkflowDefinition } from '../../../../../packages/shared-types/src/index.ts';
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import { interpolateArgs, interpolateTemplateVars, shouldRunStep } from './template-vars.helper.ts';
 
@@ -33,6 +33,7 @@ export type AgentStepExecutor = (params: {
   role: AgentRole;
   provider?: ProviderId;
   modelId?: string;
+  thinkingLevel?: ThinkingLevel;
   isolation: WorkflowDefinition['isolation'];
 }) => Promise<{ output: string; costUsd: number; totalTokens: number; status?: 'COMPLETED' | 'FAILED' }>;
 
@@ -74,7 +75,14 @@ export class WorkflowRunner {
         ...opts.sandboxPolicy,
         ...(opts.isUnattended ? { failClosed: true, allowDegradedHost: false } : {}),
       })
-      : opts.sandboxPolicy;
+      : opts.isUnattended
+        ? createDefaultSandboxPolicy({
+          workspacePath: process.cwd(),
+          scratchPath: process.cwd(),
+          failClosed: true,
+          allowDegradedHost: false,
+        })
+        : opts.sandboxPolicy;
     const stepOutputs: Record<string, string> = {};
     const stepResults: StepExecResult[] = [];
     const generatedTaskIds: string[] = [];
@@ -86,7 +94,7 @@ export class WorkflowRunner {
     let prevOutput = '';
     let finalStatus: WorkflowRunResult['status'] = 'COMPLETED';
 
-    const steps = wf.steps.slice(0, Math.max(1, wf.maxSteps));
+    const steps = wf.steps.slice(0, Math.max(wf.steps.length, wf.maxSteps || 1));
     for (let i = 0; i < steps.length; i += 1) {
       const step = steps[i];
       if (!shouldRunStep(step.when, prevFailed, prevOutput)) {
@@ -128,7 +136,7 @@ export class WorkflowRunner {
           finalStatus = 'FAILED';
         } else {
           const prompt = interpolateTemplateVars(step.prompt ?? '', tplCtx);
-          const agRes = await this.deps.runAgentStep({ prompt, role: step.role ?? 'coder', provider: step.provider, modelId: step.modelId, isolation: wf.isolation });
+          const agRes = await this.deps.runAgentStep({ prompt, role: step.role ?? 'coder', provider: step.provider, modelId: step.modelId, ...(step.thinkingLevel ? { thinkingLevel: step.thinkingLevel } : {}), isolation: wf.isolation });
           rawOutput = agRes.output;
           stepCost = agRes.costUsd;
           stepTokens = agRes.totalTokens;

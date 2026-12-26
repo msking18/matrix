@@ -20,7 +20,7 @@ import {
   type DnsLookupFn,
 } from './browser-policy.helper.ts';
 export { buildHardenedHeadlessArgs, getBrowserBinaryCandidates };
-import { runElectronOffscreenBrowse } from './electron-browser-fallback.helper.ts';
+import { runElectronOffscreenBrowse } from './electron-browser-fallback.helper.ts'; import { normalizeBrowserViewport, type BrowserViewport } from './browser-viewport.helper.ts';
 
 const execFileAsync = promisify(execFile);
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -121,7 +121,7 @@ export function parseDuckDuckGoHtmlResults(html: string, limit = 8): Array<{ tit
 export async function runHeadlessDumpDom(
   chromePath: string,
   url: string,
-  opts: { timeoutMs?: number; captureScreenshot?: boolean; signal?: AbortSignal; proxyUrl?: string; ephemeralSessions?: boolean } = {},
+  opts: { timeoutMs?: number; captureScreenshot?: boolean; signal?: AbortSignal; proxyUrl?: string; ephemeralSessions?: boolean; viewport?: Partial<BrowserViewport> } = {},
 ): Promise<{ html: string; screenshotDataUrl?: string }> {
   const timeout = opts.timeoutMs ?? 15_000;
   const profileDir = opts.ephemeralSessions === false ? '' : mkdtempSync(join(tmpdir(), 'mx-chrome-'));
@@ -130,9 +130,8 @@ export async function runHeadlessDumpDom(
   let shotPath = '';
   try {
     if (opts.captureScreenshot) {
-      shotDir = mkdtempSync(join(tmpdir(), 'mx-shot-'));
-      shotPath = join(shotDir, 'frame.png');
-      await execFileAsync(chromePath, [...args, `--screenshot=${shotPath}`, '--window-size=1280,800', url], { timeout, signal: opts.signal, maxBuffer: 8 * 1024 * 1024 }).catch(() => undefined);
+      shotDir = mkdtempSync(join(tmpdir(), 'mx-shot-')); shotPath = join(shotDir, 'frame.png'); const vp = normalizeBrowserViewport(opts.viewport);
+      await execFileAsync(chromePath, [...args, `--screenshot=${shotPath}`, `--window-size=${vp.width},${vp.height}`, `--force-device-scale-factor=${vp.deviceScaleFactor}`, url], { timeout, signal: opts.signal, maxBuffer: 12 * 1024 * 1024 }).catch(() => undefined);
     }
     const { stdout } = await execFileAsync(chromePath, [...args, '--dump-dom', url], { timeout, signal: opts.signal, maxBuffer: 8 * 1024 * 1024 });
     const screenshotDataUrl = shotPath && existsSync(shotPath) ? `data:image/png;base64,${readFileSync(shotPath).toString('base64')}` : undefined;
@@ -224,7 +223,7 @@ export async function runBuiltInWebBrowse(
         try {
           const res = await runHeadlessDumpDom(chromePath, target, {
             captureScreenshot: Boolean(args.captureScreenshot), signal: deps.signal,
-            proxyUrl: deps.proxyUrl, ephemeralSessions: deps.browserSafety?.ephemeralSessions,
+            proxyUrl: deps.proxyUrl, ephemeralSessions: deps.browserSafety?.ephemeralSessions, viewport: browserPreviewStore.getState() ? { width: browserPreviewStore.getState().viewportWidth, height: browserPreviewStore.getState().viewportHeight, deviceScaleFactor: browserPreviewStore.getState().deviceScaleFactor } : undefined,
           });
           if (res.html.trim()) { html = res.html; engine = 'headless-chrome'; browserName = detectBrowserLabel(chromePath); frameDataUrl = res.screenshotDataUrl; }
         } catch { /* fall back */ }
@@ -233,7 +232,7 @@ export async function runBuiltInWebBrowse(
         const elRes = await runElectronOffscreenBrowse({
           url: target, captureScreenshot: Boolean(args.captureScreenshot), proxyUrl: deps.proxyUrl,
           networkBlocklist: deps.browserSafety?.networkBlocklist, networkAllowlist: deps.browserSafety?.networkAllowlist,
-          ephemeralSessions: deps.browserSafety?.ephemeralSessions,
+          ephemeralSessions: deps.browserSafety?.ephemeralSessions, viewport: { width: browserPreviewStore.getState().viewportWidth, height: browserPreviewStore.getState().viewportHeight },
         }).catch(() => null);
         if (elRes?.html.trim()) { html = elRes.html; engine = 'electron-offscreen'; browserName = 'electron'; frameDataUrl = elRes.screenshotDataUrl; }
       }

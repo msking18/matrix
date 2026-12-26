@@ -2,7 +2,7 @@
  * @fileoverview Dispatch and completion helpers for SwarmOrchestrator.
  */
 import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
-import type { SwarmSessionRecord, SwarmWorkerRecord } from '../../../../../packages/storage/src/index.ts';
+import type { SwarmSessionRecord, SwarmWorkerRecord, WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
 import type { SwarmAdmissionGuard } from './swarm-admission.helper.ts';
 import type { SwarmIpcEnvelope } from './swarm-ipc-mailbox.ts';
 import { cleanupSwarmWorktreesHelper } from './swarm-orchestrator-control.helper.ts';
@@ -10,6 +10,21 @@ import type { SpawnWorkerInput, SwarmOrchestratorDeps, SwarmWorkerRunParams } fr
 import { SwarmWorkerRunner } from './swarm-worker-runner.ts';
 import type { SwarmWorkerWorktree } from './swarm-worktree-coordinator.ts';
 import { reconcileSwarmOnCompletion } from './swarm-worktree-reconcile.helper.ts';
+
+function collectTransitiveBlockerTaskIds(tasksRepo: WorkspaceTasksRepository, taskId: string): Set<string> {
+  const visited = new Set<string>();
+  const queue: string[] = [taskId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const task = tasksRepo.getTaskById(cur);
+    for (const bid of task?.blockedBy ?? []) {
+      if (!bid || visited.has(bid)) continue;
+      visited.add(bid);
+      queue.push(bid);
+    }
+  }
+  return visited;
+}
 
 export async function dispatchWorkerHelper(params: {
   session: SwarmSessionRecord;
@@ -87,6 +102,20 @@ export async function dispatchWorkerHelper(params: {
     modelId: spawnInput?.modelId ?? params.defaultModelId ?? deps.defaultModelId ?? 'gemini-2.5-flash',
     provider: spawnInput?.provider ?? params.defaultProvider ?? deps.defaultProvider ?? 'gemini',
     apiKeyId: spawnInput?.apiKeyId ?? params.defaultApiKeyId ?? deps.defaultApiKeyId ?? null,
+    maxOutputTokens: (deps.defaultMaxOutputTokens && deps.defaultMaxOutputTokens > 0) ? deps.defaultMaxOutputTokens : 16384,
+    syncUpstreamFiles: (worker.isolationMode === 'worktree' && deps.worktreeCoordinator && worker.taskId && deps.tasksRepo)
+      ? async () => {
+        const targetWt = workerWorktrees.get(worker.id);
+        if (!targetWt || !deps.worktreeCoordinator || !deps.tasksRepo || !worker.taskId) return [];
+        const blockerIds = collectTransitiveBlockerTaskIds(deps.tasksRepo, worker.taskId);
+        if (blockerIds.size === 0) return [];
+        const upWts = deps.swarmRepo.listWorkers(session.id)
+          .filter((w) => w.id !== worker.id && w.status === 'COMPLETED' && w.taskId && blockerIds.has(w.taskId))
+          .map((w) => workerWorktrees.get(w.id))
+          .filter((wt): wt is SwarmWorkerWorktree => Boolean(wt));
+        return upWts.length > 0 ? deps.worktreeCoordinator.syncUpstreamFiles(targetWt, upWts) : [];
+      }
+      : undefined,
     workspaceDir: deps.workspaceDir,
     worktreePath,
     workspaceId: deps.workspaceId,
@@ -118,6 +147,38 @@ export async function dispatchWorkerHelper(params: {
     params.workerLoops?.delete(worker.id);
   });
   params.workerLoops?.set(worker.id, loop);
+}
+
+export function abortDeadlockedDependents(params: {
+  swarmId: string;
+  deps: SwarmOrchestratorDeps;
+  runners: Map<string, SwarmWorkerRunner>;
+}): number {
+  const { swarmId, deps, runners } = params;
+  if (!deps.tasksRepo) return 0;
+  const workers = deps.swarmRepo.listWorkers(swarmId);
+  if (workers.some((w) => ['RUNNING', 'QUEUED', 'PAUSED'].includes(w.status))) return 0;
+  const waiting = workers.filter((w) => w.status === 'WAITING');
+  if (waiting.length === 0) return 0;
+  const failedTaskIds = new Set(
+    workers
+      .filter((w) => (w.status === 'FAILED' || w.status === 'ABORTED') && w.taskId)
+      .map((w) => w.taskId!)
+      .filter((tid) => deps.tasksRepo!.getTaskById(tid)?.status === 'blocked'),
+  );
+  if (failedTaskIds.size === 0) return 0;
+  const allDeadlocked = waiting.every((w) => {
+    if (!w.taskId) return false;
+    const blockers = collectTransitiveBlockerTaskIds(deps.tasksRepo!, w.taskId);
+    return [...blockers].some((bid) => failedTaskIds.has(bid));
+  });
+  if (!allDeadlocked) return 0;
+  let aborted = 0;
+  for (const w of waiting) {
+    const runner = runners.get(w.id);
+    if (runner) { runner.cancel('Blocked by failed upstream worker'); aborted += 1; }
+  }
+  return aborted;
 }
 
 export async function finishSwarmIfComplete(params: {

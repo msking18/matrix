@@ -82,7 +82,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const cronScheduler = new DaemonCronScheduler({
     inboxStore: globalRegistry.automationInbox,
     eventBus,
-    executeSchedule: async (sched) => resolveRuntime(sched.workspaceId).automations.invokeWorkflow(sched.workflowId, { nodeId: 'cron-scheduler' }),
+    executeSchedule: async (sched) => resolveRuntime(sched.workspaceId).automations.invokeWorkflow(sched.workflowId, { nodeId: 'cron-scheduler', isUnattended: true }),
   });
   const approvalBroker = new ToolApprovalBroker(eventBus);
   const fileLeaseGuard = new FileLeaseGuard(approvalBroker, eventBus);
@@ -101,13 +101,13 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
       agMemoryDataDir: options.agMemoryDataDir, seedDemo: effectiveSeedDemo, globalDbPath: globalRegistry.dbPath,
-      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
+      globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, approvalBroker, pluginManager,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,
   });
   const unboundRuntime = new WorkspaceRuntime({
     ...options, workspaceDir: null, globalDbPath: globalRegistry.dbPath, globalVault: globalRegistry.vault,
-    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager, eventBus,
+    globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, approvalBroker, pluginManager, eventBus,
     getGlobalSettings: () => globalRegistry.settings.getGlobalSettings(),
   });
   const resolveRuntime = (workspaceId?: string): WorkspaceRuntime => {

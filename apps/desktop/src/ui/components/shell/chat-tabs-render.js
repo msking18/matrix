@@ -127,8 +127,8 @@ export async function mountSplitPaneHarness({ grid, tab, idx, split, wsKey, ctx,
     ...ctx,
     state: paneState,
     invokeIpc: (ch, pl) => ctx.invokeIpc(ch, pl, tab.workspaceId),
-    openNodeHarness: (nid) => openTab({ workspaceId: tab.workspaceId, mode: 'project', nodeId: nid }),
-    openQuickChatHarness: (cid) => openTab({ workspaceId: tab.workspaceId, mode: 'quick_chat', conversationId: cid }),
+    openNodeHarness: (nid, title) => openTab({ workspaceId: tab.workspaceId, mode: 'project', nodeId: nid, ...(title ? { title } : {}) }),
+    openQuickChatHarness: (cid, title) => openTab({ workspaceId: tab.workspaceId, mode: 'quick_chat', conversationId: cid, ...(title ? { title } : {}) }),
   };
   await mountHarness(bodyEl, paneCtx);
   if (isStale?.()) {

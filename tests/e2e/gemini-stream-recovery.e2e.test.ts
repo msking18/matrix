@@ -28,7 +28,9 @@ describe('Gemini streaming, thinking=auto & Quick Chat UI recovery', () => {
     const adapter = new GeminiAdapter({ resolveSecret: () => 'test-gem-key', fetchFn: mockFetch });
     const models = await adapter.discoverModels('k1');
     assert.equal(models.find((m) => m.modelId === 'gemini-3.8-flash')?.supportsThinking, true);
-    assert.equal(models.find((m) => m.modelId === 'gemini-3.8-flash-tts')?.supportsThinking, false);
+    assert.equal(models.find((m) => m.modelId === 'gemini-3.8-flash-tts'), undefined);
+    const allModels = await adapter.discoverModels('k1', { includeNonChat: true });
+    assert.equal(allModels.find((m) => m.modelId === 'gemini-3.8-flash-tts')?.supportsThinking, false);
 
     const g3Auto = buildGeminiPayload({ modelId: 'gemini-3.8-flash', role: 'planner', messages: [{ role: 'user', content: 'hi' }], thinkingLevel: 'auto' });
     assert.deepEqual((g3Auto.generationConfig as Record<string, unknown>)?.thinkingConfig, { includeThoughts: true });

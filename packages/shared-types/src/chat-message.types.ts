@@ -104,6 +104,8 @@ export interface ChatMessage {
   thinkingBlocks?: ThinkingBlockPart[];
   /** Optional raw reasoning content on assistant messages (e.g. DeepSeek reasoner). */
   reasoningContent?: string;
+  /** Optional opaque provider reasoning detail blocks (e.g. OpenRouter `reasoning_details`) for replay. */
+  reasoningDetails?: unknown[];
 }
 
 /** Provider-agnostic chat/generation request accepted by `LLMProviderAdapter`. */
@@ -151,6 +153,8 @@ export interface LLMChatResponse {
   content: string;
   /** Optional reasoning/thinking summary text. */
   reasoningContent?: string;
+  /** Optional opaque provider reasoning detail blocks (e.g. OpenRouter `reasoning_details`). */
+  reasoningDetails?: unknown[];
   /** Tool calls requested by the model. */
   toolCalls: NormalizedToolCall[];
   /** Normalized token and cost telemetry. */

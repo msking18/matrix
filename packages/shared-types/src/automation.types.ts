@@ -1,11 +1,11 @@
 /**
  * @fileoverview Shared TypeScript contracts for Phase 7 (`#7`) Automation & Macros Overhaul.
  */
-import type { AgentRole, ProviderId } from './provider.types.ts';
+import type { AgentRole, ProviderId, ThinkingLevel } from './provider.types.ts';
 
 export type WorkflowKind = 'macro' | 'automation';
 export type PipelineStepKind = 'shell' | 'mcp' | 'agent' | 'subagent';
-export type StepGuard = 'always' | 'on_fail' | 'on_non_empty';
+export type StepGuard = 'always' | 'on_success' | 'on_fail' | 'on_non_empty';
 export type MissedRunPolicy = 'catch_up_once' | 'skip';
 export type AutomationIsolationMode = 'read-only' | 'worktree' | 'shared';
 
@@ -22,6 +22,7 @@ export interface AutomationStepDef {
   role?: AgentRole;
   provider?: ProviderId;
   modelId?: string;
+  thinkingLevel?: ThinkingLevel;
   createReviewTasks?: boolean;
 }
 
@@ -47,6 +48,7 @@ export interface AutomationScheduleRecord {
   workflowId: string;
   name: string;
   cronExpr: string;
+  timezone?: string;
   enabled: boolean;
   missedRunPolicy: MissedRunPolicy;
   isolation: AutomationIsolationMode;

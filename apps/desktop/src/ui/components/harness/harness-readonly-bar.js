@@ -39,7 +39,7 @@ export function buildReadOnlyBanner({ node, ctx }) {
       const nextId = res?.node?.id;
       if (!nextId) throw new Error('Fork did not return a writable child node.');
       ctx?.showToast?.(`Forked writable branch "${res.node.title || nextId}"`);
-      await ctx?.openNodeHarness?.(nextId);
+      await ctx?.openNodeHarness?.(nextId, res.node.title);
     } catch (err) {
       ctx?.showToast?.(err instanceof Error ? err.message : String(err), 'error');
       if (forkBtn.isConnected) forkBtn.disabled = false;

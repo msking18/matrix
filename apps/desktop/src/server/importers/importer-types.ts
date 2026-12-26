@@ -86,3 +86,48 @@ export function readJsonlRecords(filePath: string): Array<Record<string, unknown
   }
   return out;
 }
+
+const joinNonEmpty = (a?: string, b?: string): string => {
+  const ta = (a ?? '').trim();
+  const tb = (b ?? '').trim();
+  if (ta && tb) return `${ta}\n\n${tb}`;
+  return ta || tb;
+};
+
+const sumOpt = (a?: number, b?: number): number | undefined => {
+  if (a === undefined && b === undefined) return undefined;
+  return (a ?? 0) + (b ?? 0);
+};
+
+/**
+ * Coalesces consecutive `assistant` step drafts (e.g., blank tool-call hops followed by
+ * a final reply) into single multi-step assistant turns while preserving role boundaries.
+ */
+export function coalesceImportedTurns(turns: ImportedTurnDraft[]): ImportedTurnDraft[] {
+  const out: ImportedTurnDraft[] = [];
+  for (const raw of turns) {
+    const prev = out[out.length - 1];
+    if (raw.role === 'assistant' && prev?.role === 'assistant') {
+      const mergedContent = joinNonEmpty(prev.content, raw.content);
+      const mergedReasoning = joinNonEmpty(prev.reasoningText, raw.reasoningText);
+      const events = [...(prev.events ?? []), ...(raw.events ?? [])];
+      const inTok = sumOpt(prev.inputTokens, raw.inputTokens);
+      const outTok = sumOpt(prev.outputTokens, raw.outputTokens);
+      const cacheTok = sumOpt(prev.cacheReadTokens, raw.cacheReadTokens);
+      prev.content = mergedContent;
+      if (mergedReasoning) prev.reasoningText = mergedReasoning;
+      if (events.length) prev.events = events;
+      if (inTok !== undefined) prev.inputTokens = inTok;
+      if (outTok !== undefined) prev.outputTokens = outTok;
+      if (cacheTok !== undefined) prev.cacheReadTokens = cacheTok;
+      if (raw.modelId) prev.modelId = raw.modelId;
+      if (raw.provider) prev.provider = raw.provider;
+      continue;
+    }
+    out.push({
+      ...raw,
+      ...(raw.events ? { events: [...raw.events] } : {}),
+    });
+  }
+  return out;
+}

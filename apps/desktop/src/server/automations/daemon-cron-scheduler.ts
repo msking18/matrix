@@ -47,7 +47,7 @@ export class DaemonCronScheduler {
       const nowIso = now.toISOString();
       const due = this.store.listDueSchedules(nowIso);
       for (const sched of due) {
-        const nextRunAt = computeNextCronRun(sched.cronExpr, now).toISOString();
+        const nextRunAt = computeNextCronRun(sched.cronExpr, now, sched.timezone).toISOString();
         const missedMs = now.getTime() - Date.parse(sched.nextRunAt);
         if (sched.missedRunPolicy === 'skip' && missedMs > 120_000) {
           this.store.advanceSchedule(sched.id, null, nextRunAt);
