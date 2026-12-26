@@ -15,7 +15,7 @@ export interface TurnUsageSample {
 }
 export interface TurnUsageAccumulator {
   inTok: number; outTok: number; cRead: number; cWrite: number; rTok: number;
-  totalTok: number; exactCost: number; cacheDiscountUsd: number; lastGenerationId?: string | null;
+  totalTok: number; exactCost: number; cacheDiscountUsd: number; lastGenerationId?: string | null; upstreamProvider?: string | null;
   llmLatencySumMs: number; llmRequestCount: number; resolvedModel: string; samples?: TurnUsageSample[];
 }
 
@@ -25,7 +25,7 @@ export interface TurnUsageSummary {
 }
 
 export function createUsageAccumulator(requestedModel: string): TurnUsageAccumulator {
-  return { inTok: 0, outTok: 0, cRead: 0, cWrite: 0, rTok: 0, totalTok: 0, exactCost: 0, cacheDiscountUsd: 0, lastGenerationId: null, llmLatencySumMs: 0, llmRequestCount: 0, resolvedModel: requestedModel, samples: [] };
+  return { inTok: 0, outTok: 0, cRead: 0, cWrite: 0, rTok: 0, totalTok: 0, exactCost: 0, cacheDiscountUsd: 0, lastGenerationId: null, upstreamProvider: null, llmLatencySumMs: 0, llmRequestCount: 0, resolvedModel: requestedModel, samples: [] };
 }
 
 export function addUsageSample(acc: TurnUsageAccumulator, usage: Partial<NormalizedTokenUsage>): void {
@@ -43,6 +43,7 @@ export function addUsageSample(acc: TurnUsageAccumulator, usage: Partial<Normali
     acc.llmRequestCount += 1;
   }
   if (usage.providerGenerationId) acc.lastGenerationId = usage.providerGenerationId;
+  if (usage.upstreamProviderName && usage.upstreamProviderName !== 'OpenRouter') acc.upstreamProvider = usage.upstreamProviderName;
   (acc.samples ??= []).push(s);
   if (usage.resolvedModelId) acc.resolvedModel = usage.resolvedModelId;
 }

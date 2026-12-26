@@ -96,7 +96,7 @@ export function computeRetryBudgets(params: {
 }
 
 /** Filters valid historical turns eligible for `buildAgentMessages`. */
-export function selectEligibleHistory(history: PersistedTurnView[]): Array<{ role: 'user' | 'assistant'; content: string; createdAt?: string }> {
+export function selectEligibleHistory(history: PersistedTurnView[]): Array<{ role: 'user' | 'assistant'; content: string; createdAt?: string; turnIndex?: number }> {
   return history
     .filter((t): t is PersistedTurnView & { role: 'user' | 'assistant' } =>
       (t.role === 'user' || t.role === 'assistant')
@@ -106,8 +106,8 @@ export function selectEligibleHistory(history: PersistedTurnView[]): Array<{ rol
       && t.status !== 'FAILED'
       && (t.status !== 'ABORTED' || t.role === 'assistant'))
     .map((t) => (t.status === 'ABORTED' && t.role === 'assistant'
-      ? { role: t.role, content: `${t.content.trimEnd()}\n\n[Interrupted by user before completion]`, createdAt: t.createdAt }
-      : { role: t.role, content: t.content, createdAt: t.createdAt }));
+      ? { role: t.role, content: `${t.content.trimEnd()}\n\n[Interrupted by user before completion]`, createdAt: t.createdAt, turnIndex: t.turnIndex }
+      : { role: t.role, content: t.content, createdAt: t.createdAt, turnIndex: t.turnIndex }));
 }
 
 /**

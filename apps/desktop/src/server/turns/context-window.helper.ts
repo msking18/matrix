@@ -6,6 +6,7 @@ import type { ChatMessage, ProviderId, ThinkingLevel } from '../../../../../pack
 import { getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { PersistedTurnView } from '../../ipc/harness-contracts.ts';
 import { selectEligibleHistory } from './prompt-budget.ts';
+import type { FrozenCompactionEpoch } from './ledger/ledger-schema.ts';
 
 /** Rough chars-per-token ratio calibrated for mixed code + English prompts. */
 export const CHARS_PER_TOKEN = 3.6;
@@ -163,11 +164,13 @@ export function buildEpochManagedHistory(params: {
   systemTokens?: number;
   keepRecentTurns?: number;
   focus?: string;
+  frozenEpoch?: FrozenCompactionEpoch;
 }): {
   messages: ChatMessage[];
   compacted: boolean;
   compactedTurnCount: number;
   estimatedHistoryTokens: number;
+  nextFrozenEpoch?: FrozenCompactionEpoch | null;
 } {
   const allEligible = selectEligibleHistory(params.history);
   if (allEligible.length === 0) {
@@ -208,7 +211,27 @@ export function buildEpochManagedHistory(params: {
       compacted: false,
       compactedTurnCount: 0,
       estimatedHistoryTokens: fullTokens,
+      ...(params.frozenEpoch ? { nextFrozenEpoch: null } : {}),
     };
+  }
+
+  // Reuse frozen auto-epoch boundary when tail still fits, preventing per-turn cache busting.
+  if (params.frozenEpoch) {
+    const tail = allEligible.filter((t, idx) => (t.turnIndex ?? idx) > params.frozenEpoch!.compactedUpToTurnIndex);
+    if (tail.length < allEligible.length) {
+      const epochMsg: ChatMessage = { role: 'user', content: params.frozenEpoch.blockContent, cacheBreakpoint: true };
+      const tailMsgs: ChatMessage[] = tail.map((t) => ({ role: t.role, content: t.content }));
+      const est = estimateTokens(params.frozenEpoch.blockContent) + tailMsgs.reduce((s, m) => s + estimateTokens(m.content) + 8, 0);
+      if (est <= availableForHistory) {
+        return {
+          messages: [epochMsg, ...tailMsgs],
+          compacted: true,
+          compactedTurnCount: params.frozenEpoch.compactedTurnCount,
+          estimatedHistoryTokens: est,
+          nextFrozenEpoch: params.frozenEpoch,
+        };
+      }
+    }
   }
 
   // Epoch compaction: fold older turns into a single structured <compacted_history> block and keep recent tail verbatim.
@@ -234,9 +257,12 @@ export function buildEpochManagedHistory(params: {
 
   const summaryBudgetChars = Math.max(1_200, Math.min(8_000, Math.floor(availableForHistory * 0.3 * CHARS_PER_TOKEN)));
   const messages: ChatMessage[] = [];
+  let nextFrozenEpoch: FrozenCompactionEpoch | undefined;
   if (older.length > 0) {
     const compactedBlock = buildCompactedHistoryBlock({ turns: older, focus: params.focus, maxChars: summaryBudgetChars });
+    const cutoffIdx = older.reduce((m, t, idx) => Math.max(m, t.turnIndex ?? idx), -1);
     messages.push({ role: 'user', content: compactedBlock, cacheBreakpoint: true });
+    nextFrozenEpoch = { compactedUpToTurnIndex: cutoffIdx, blockContent: compactedBlock, compactedTurnCount: older.length, budgetTriggerTokens: params.budget.compactTriggerTokens };
   }
   messages.push(...keptRecent);
   const estTokens = messages.reduce((sum, m) => sum + estimateTokens(m.content) + 8, 0);
@@ -246,5 +272,6 @@ export function buildEpochManagedHistory(params: {
     compacted: older.length > 0,
     compactedTurnCount: older.length,
     estimatedHistoryTokens: estTokens,
+    ...(nextFrozenEpoch ? { nextFrozenEpoch } : {}),
   };
 }

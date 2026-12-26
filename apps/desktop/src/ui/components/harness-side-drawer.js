@@ -75,11 +75,13 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
   );
 
   const mkTab = (id, label, badgeKey) => {
-    const bg = badgeKey ? h('span', { className: 'mx-tag mx-tabular', 'data-badge': badgeKey, hidden: true }) : null;
+    const bgCls = `mx-tag mx-tabular inspector-tab-badge${badgeKey === 'processes' ? ' inspector-tab-badge--live' : ''}`;
+    const bg = badgeKey ? h('span', { className: bgCls, 'data-badge': badgeKey, hidden: true }) : null;
     const b = h('button', {
       className: `inspector-tab${id === 'files' ? ' is-active' : ''}`,
       type: 'button',
       'data-tab': id,
+      title: label,
       textContent: label,
     }, bg);
     return [b, bg];
@@ -100,23 +102,33 @@ export function buildHarnessSideDrawer({ mode = 'project', node, conv, handoffMd
     for (const [b, id] of tabDefs) b.classList.toggle('is-active', activeTab === id);
   };
 
-  const setTasksCount = (n) => { const c = Math.max(0, Number(n) || 0); tasksBadge.textContent = String(c); tasksBadge.hidden = c <= 0; tasksBadge.style.display = c > 0 ? 'inline-flex' : 'none'; };
+  const setTasksCount = (n) => {
+    const c = Math.max(0, Number(n) || 0);
+    tasksBadge.textContent = String(c); tasksBadge.hidden = c <= 0; tasksBadge.style.display = c > 0 ? 'inline-flex' : 'none';
+    tasksBtn.title = c > 0 ? `Tasks (${c} active)` : 'Tasks';
+  };
   let procPollTimer = 0;
   const setProcessesCount = (n) => {
     const c = Math.max(0, Number(n) || 0);
     procBadge.textContent = String(c); procBadge.hidden = c <= 0; procBadge.style.display = c > 0 ? 'inline-flex' : 'none';
+    procBtn.title = c > 0 ? `Processes (${c} running)` : 'Processes';
     if (procPollTimer) { clearTimeout(procPollTimer); procPollTimer = 0; }
     if (c > 0 && activeTab === 'processes' && drawer.isConnected !== false) {
       procPollTimer = setTimeout(() => { procPollTimer = 0; if (activeTab === 'processes' && drawer.isConnected !== false) refresh(); }, 2000);
     }
   };
-  const syncAgentsBadge = () => { agentsBadge.textContent = String(liveSubAgents.length); agentsBadge.hidden = liveSubAgents.length <= 0; agentsBadge.style.display = liveSubAgents.length > 0 ? 'inline-flex' : 'none'; };
+  const syncAgentsBadge = () => {
+    const c = liveSubAgents.length;
+    agentsBadge.textContent = String(c); agentsBadge.hidden = c <= 0; agentsBadge.style.display = c > 0 ? 'inline-flex' : 'none';
+    agentsBtn.title = c > 0 ? `Agents (${c})` : 'Agents';
+  };
   const syncSwarmBadge = () => {
     const { total, cls } = getSwarmBadgeState(liveSwarms);
-    swarmBadge.className = `mx-tag ${cls}`;
+    swarmBadge.className = `mx-tag mx-tabular inspector-tab-badge ${cls}`;
     swarmBadge.textContent = String(total);
     swarmBadge.hidden = total <= 0;
     swarmBadge.style.display = total > 0 ? 'inline-flex' : 'none';
+    swarmBtn.title = total > 0 ? `Swarm (${total} active)` : 'Swarm';
   };
   const syncSwarmList = (swarms) => {
     const prev = new Map(liveSwarms);

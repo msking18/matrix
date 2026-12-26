@@ -65,13 +65,16 @@ describe('MX-136: Plugin Roots, Rule skills: Auto-Hydration & Context Preservati
       assert.deepEqual(collectTriggeredRuleSkills(scanner.scanRules(), { mode: 'project', activePaths: ['src/ui/app.ts'] }), ['global-deploy']);
       assert.deepEqual(collectTriggeredRuleSkills(scanner.scanRules(), { mode: 'project', activePaths: ['src/db/init.ts'] }), ['global-deploy', 'ws-schema']);
 
-      const noMatchTurn = buildAgentMessages({ mode: 'project', prompt: 'Edit UI' }, [], { workspaceDir: wsDir, scanner, skillsManager, toolsEnabled: true }).at(-1)!.content;
-      assert.match(noMatchTurn, /### @skill global-deploy/);
-      assert.doesNotMatch(noMatchTurn, /### @skill ws-schema/);
+      const noMatchMsgs = buildAgentMessages({ mode: 'project', prompt: 'Edit UI' }, [], { workspaceDir: wsDir, scanner, skillsManager, toolsEnabled: true });
+      assert.match(noMatchMsgs[0]!.content, /### @skill global-deploy/);
+      assert.doesNotMatch(noMatchMsgs.at(-1)!.content, /### @skill global-deploy/);
+      assert.doesNotMatch(noMatchMsgs.at(-1)!.content, /### @skill ws-schema/);
 
-      const matchTurn = buildAgentMessages({ mode: 'project', prompt: 'Edit DB', filePaths: ['src/db/schema.ts'] }, [], { workspaceDir: wsDir, scanner, skillsManager, toolsEnabled: true }).at(-1)!.content;
-      assert.match(matchTurn, /### @skill global-deploy/);
-      assert.match(matchTurn, /### @skill ws-schema/);
+      const matchMsgs = buildAgentMessages({ mode: 'project', prompt: 'Edit DB', filePaths: ['src/db/schema.ts'] }, [], { workspaceDir: wsDir, scanner, skillsManager, toolsEnabled: true });
+      assert.equal(noMatchMsgs[0]!.content, matchMsgs[0]!.content, 'system prefix must stay byte-stable across glob matches');
+      assert.match(matchMsgs[0]!.content, /### @skill global-deploy/);
+      assert.doesNotMatch(matchMsgs.at(-1)!.content, /### @skill global-deploy/);
+      assert.match(matchMsgs.at(-1)!.content, /### @skill ws-schema/);
     });
   });
 

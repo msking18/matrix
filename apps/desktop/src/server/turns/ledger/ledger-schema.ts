@@ -43,8 +43,16 @@ export interface LastExecutedModel {
   provider: ProviderId;
   modelId: string;
   apiKeyId?: string | null;
+  stickyUpstreamProvider?: string;
   isStrictCoordinator: boolean;
   completedAt: string;
+}
+
+export interface FrozenCompactionEpoch {
+  compactedUpToTurnIndex: number;
+  blockContent: string;
+  compactedTurnCount: number;
+  budgetTriggerTokens: number;
 }
 
 export interface ChatContextLedger {
@@ -53,6 +61,7 @@ export interface ChatContextLedger {
   updatedAt: string;
   lastTurnIndex: number;
   lastExecutedModel?: LastExecutedModel;
+  frozenEpoch?: FrozenCompactionEpoch;
   currentTask: string;
   pinned: LedgerPinnedItem[];
   inherited: string[];
@@ -64,6 +73,7 @@ export interface ChatContextLedger {
 export interface LedgerUpdatePatch {
   lastTurnIndex?: number;
   lastExecutedModel?: LastExecutedModel;
+  frozenEpoch?: FrozenCompactionEpoch | null;
   currentTask?: string;
   pinnedAdd?: LedgerPinnedItem[];
   inherited?: string[];
@@ -131,12 +141,15 @@ export function mergeLedgerUpdate(
     ? [...new Set(patch.inherited.map((x) => x.trim()).filter(Boolean))]
     : [...base.inherited];
 
+  const frozenEpoch = patch.frozenEpoch === null ? undefined : (patch.frozenEpoch ?? base.frozenEpoch);
+
   return {
     version: 1,
     scopeKey: base.scopeKey,
     updatedAt: nowIso,
     lastTurnIndex: patch.lastTurnIndex !== undefined ? Math.max(base.lastTurnIndex, patch.lastTurnIndex) : base.lastTurnIndex,
     lastExecutedModel: patch.lastExecutedModel ?? base.lastExecutedModel,
+    ...(frozenEpoch ? { frozenEpoch } : {}),
     currentTask: patch.currentTask !== undefined ? patch.currentTask : base.currentTask,
     pinned: [...pinnedMap.values()],
     inherited,

@@ -57,7 +57,8 @@ function hasImageBase64Attachment(message: ChatMessage): boolean {
  * Masks bulky non-error `role: 'tool'` outputs older than `keepRecentToolSteps` rounds into
  * 1-line receipts once total history exceeds `maskThresholdChars` (optionally quantized to
  * `maskBatchStride` rounds to preserve prefix KV-cache), omits earlier base64 image
- * attachments after >= 2 tool rounds, and caps `cacheBreakpoint: true` markers at <= 3 per request.
+ * attachments after >= 2 tool rounds when masking is active, and sets up to 4 rolling
+ * `cacheBreakpoint: true` markers (`system`, `pastTail`, `currentUser`, `lastTool`).
  */
 export function buildStepWireMessages(
   messages: ChatMessage[],
@@ -74,14 +75,15 @@ export function buildStepWireMessages(
   const maskBatchStride = Math.max(1, Math.floor(opts?.maskBatchStride ?? 1));
   const callMeta = new Map<string, { round: number; target: string }>();
   const roundsAtIdx = new Array<number>(messages.length);
+  const sysIdx = messages[0]?.role === 'system' ? 0 : -1;
   let totalRounds = 0;
-  let initialUserIdx = -1;
+  let currentUserIdx = -1;
   let totalChars = 0;
 
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]!;
     totalChars += m.content?.length ?? 0;
-    if (m.role === 'user' && totalRounds === 0) initialUserIdx = i;
+    if (m.role === 'user' && totalRounds === 0) currentUserIdx = i;
     if (m.role === 'assistant' && m.toolCalls?.length) {
       totalRounds += 1;
       for (const tc of m.toolCalls) {
@@ -91,19 +93,21 @@ export function buildStepWireMessages(
     roundsAtIdx[i] = totalRounds;
   }
 
+  const pastTailIdx = currentUserIdx > (sysIdx >= 0 ? 1 : 0) ? currentUserIdx - 1 : -1;
   const rawCutoff = totalRounds > keepRecent ? totalRounds - keepRecent : 0;
+  const shouldStripImages = maskThresholdChars === 0 || totalChars > maskThresholdChars;
   const maskCutoffRound = totalChars > maskThresholdChars
     ? (maskBatchStride > 1 ? Math.floor(rawCutoff / maskBatchStride) * maskBatchStride : rawCutoff)
     : 0;
 
-  let lastMaskedToolIdx = -1;
   let lastToolIdx = -1;
   const out: ChatMessage[] = messages.map((m, i) => {
     const base: ChatMessage = { ...m };
     delete base.cacheBreakpoint;
-    if (i === 0 && base.role === 'system') base.cacheBreakpoint = true;
-    if (i === initialUserIdx) base.cacheBreakpoint = true;
-    if (base.role === 'user' && totalRounds - (roundsAtIdx[i] ?? 0) >= 2 && hasImageBase64Attachment(base)) {
+    if (i === sysIdx || (pastTailIdx > sysIdx && i === pastTailIdx && pastTailIdx !== currentUserIdx) || i === currentUserIdx) {
+      base.cacheBreakpoint = true;
+    }
+    if (shouldStripImages && base.role === 'user' && totalRounds - (roundsAtIdx[i] ?? 0) >= 2 && hasImageBase64Attachment(base)) {
       delete (base as { attachments?: unknown }).attachments;
       if (!base.content.includes(IMAGE_MASK_NOTE.trim())) base.content = `${base.content}${IMAGE_MASK_NOTE}`;
     }
@@ -118,12 +122,10 @@ export function buildStepWireMessages(
       const lineCount = base.content.split(/\r?\n/).length;
       const target = meta?.target ? ` ${meta.target}` : '';
       base.content = `[${base.toolName ?? 'tool'}${target} — ${lineCount} lines (${base.content.length} chars) inspected in step ${round}; re-run tool if exact lines are needed]`;
-      lastMaskedToolIdx = i;
     }
     return base;
   });
 
-  const bpIdx = lastMaskedToolIdx >= 0 ? lastMaskedToolIdx : lastToolIdx;
-  if (bpIdx >= 0 && out[bpIdx]) out[bpIdx] = { ...out[bpIdx]!, cacheBreakpoint: true };
+  if (lastToolIdx >= 0 && out[lastToolIdx]) out[lastToolIdx] = { ...out[lastToolIdx]!, cacheBreakpoint: true };
   return out;
 }

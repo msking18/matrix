@@ -37,9 +37,17 @@ function buildAssistantBlocks(
       ...(m.cacheBreakpoint ? { cache_control: cacheControl } : {}),
     });
   }
-  for (const tc of m.toolCalls ?? []) {
-    blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments ?? {} });
-  }
+  const toolCalls = m.toolCalls ?? [];
+  toolCalls.forEach((tc, idx) => {
+    const bpOnTool = Boolean(m.cacheBreakpoint && !m.content && idx === toolCalls.length - 1);
+    blocks.push({
+      type: 'tool_use',
+      id: tc.id,
+      name: tc.name,
+      input: tc.arguments ?? {},
+      ...(bpOnTool ? { cache_control: cacheControl } : {}),
+    });
+  });
   return blocks;
 }
 
@@ -117,6 +125,21 @@ export function buildAnthropicPayload(request: LLMChatRequest): Record<string, u
   const anthTools: Array<Record<string, unknown>> = rawTools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parametersSchema }));
   if (request.nativeWebSearch) {
     anthTools.push({ type: 'web_search_20260318', name: 'web_search' });
+  }
+  if (systemBlocks.length === 0 && anthTools.length > 0 && ordered.some((m) => m.cacheBreakpoint)) {
+    anthTools[anthTools.length - 1] = { ...anthTools[anthTools.length - 1]!, cache_control: cacheControl };
+  }
+  let usedBp = anthTools.filter((t) => 'cache_control' in t).length + systemBlocks.filter((s) => 'cache_control' in s).length;
+  const maxMsgBp = Math.max(0, 4 - usedBp);
+  const msgBpRefs: Array<Record<string, unknown>> = [];
+  for (const msg of messages) {
+    if (!Array.isArray(msg.content)) continue;
+    for (const blk of msg.content) {
+      if (blk && typeof blk === 'object' && 'cache_control' in blk) msgBpRefs.push(blk);
+    }
+  }
+  if (msgBpRefs.length > maxMsgBp) {
+    for (let i = 0; i < msgBpRefs.length - maxMsgBp; i += 1) delete msgBpRefs[i]!.cache_control;
   }
   if (anthTools.length > 0) payload.tools = anthTools;
   return payload;

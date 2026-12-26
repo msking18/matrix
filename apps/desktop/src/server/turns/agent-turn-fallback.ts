@@ -20,6 +20,7 @@ import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from './capabilit
 import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
 import { STRICT_COORDINATOR_SYSTEM_DIRECTIVE } from './strict-coordinator.helper.ts';
 import { formatTaskTurnContext, type TurnTaskSummaryItem } from './turn-tasks-sync.helper.ts';
+import type { FrozenCompactionEpoch } from './ledger/ledger-schema.ts';
 export { validateHarnessAttachments } from './attachment-storage.helper.ts';
 
 /** Execution metadata passed into {@link runFallbackTurnStream}. */
@@ -54,6 +55,8 @@ export interface MessageContextDeps {
   isStrictCoordinator?: boolean;
   coldResumeMessages?: ChatMessage[];
   modelSwapNotice?: string;
+  frozenEpoch?: FrozenCompactionEpoch;
+  onEpochComputed?: (epoch: FrozenCompactionEpoch | null) => void;
 }
 
 /** Returns the static prompt directive for optional phase markers and proportionate summaries. */
@@ -126,10 +129,14 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   const foldersCtx = input.mode === 'project'
     ? hydrateMentionedFolders(ctx.workspaceDir ?? '', partitioned.folders, ctx.workspaceSettings?.folders, ctx.maxFolderContextChars !== undefined ? { maxTotalChars: ctx.maxFolderContextChars } : undefined).join('\n\n')
     : '';
-  const ruleTriggeredSkills = collectTriggeredRuleSkills(filteredRules, { mode: input.mode, activePaths });
+  const alwaysRuleSkills = collectTriggeredRuleSkills(filteredRules, { mode: input.mode, activePaths: [] });
+  const alwaysRuleKeys = new Set(alwaysRuleSkills.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const globRuleSkills = collectTriggeredRuleSkills(filteredRules, { mode: input.mode, activePaths })
+    .filter((s) => !alwaysRuleKeys.has(s.trim().toLowerCase()));
+  const alwaysSkillsCtx = hydrateMentionedSkills(ctx, alwaysRuleSkills);
   const mergedSkillNames: string[] = [];
-  const seenSkillKeys = new Set<string>();
-  for (const s of [...(input.skillNames ?? []), ...ruleTriggeredSkills]) {
+  const seenSkillKeys = new Set<string>(alwaysRuleKeys);
+  for (const s of [...(input.skillNames ?? []), ...globRuleSkills]) {
     const trimmed = s.trim();
     const key = trimmed.toLowerCase();
     if (!trimmed || seenSkillKeys.has(key)) continue;
@@ -172,6 +179,8 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ctx.toolsEnabled === false ? '' : PHASE_AND_SUMMARY_DIRECTIVE,
     ctx.toolsEnabled === false ? '' : TOOL_BATCHING_DIRECTIVE,
     availableSkills,
+    availableMcp,
+    alwaysSkillsCtx ? `Rule-Required Skill Instructions:\n${alwaysSkillsCtx}` : '',
     rules ? `Rules:\n${rules}` : '',
   ].filter(Boolean).join('\n\n');
   let past: ChatMessage[];
@@ -179,11 +188,9 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   if (ctx.coldResumeMessages && ctx.coldResumeMessages.length > 0 && ctx.maxHistoryChars === undefined) {
     past = ctx.coldResumeMessages;
   } else if (ctx.contextBudget && ctx.maxHistoryChars === undefined) {
-    const epoch = buildEpochManagedHistory({ history, budget: ctx.contextBudget, systemTokens: estimateTokens(sys) });
+    const epoch = buildEpochManagedHistory({ history, budget: ctx.contextBudget, systemTokens: estimateTokens(sys), ...(ctx.frozenEpoch ? { frozenEpoch: ctx.frozenEpoch } : {}) });
+    if (epoch.nextFrozenEpoch !== undefined) ctx.onEpochComputed?.(epoch.nextFrozenEpoch);
     past = epoch.messages;
-    if (ctx.modelSwapNotice) {
-      past = [{ role: 'user', content: ctx.modelSwapNotice }, ...past];
-    }
     const rawHandoff = ctx.priorBranchContext?.trim() ?? '';
     if (rawHandoff) {
       const cap = ctx.maxHandoffChars ?? 1600;
@@ -204,6 +211,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   }
   const turnContext = [
     pendingUserHandoff,
+    !ctx.coldResumeMessages?.length && ctx.modelSwapNotice ? ctx.modelSwapNotice : '',
     input.skillNames?.length ? `Pinned skills: ${input.skillNames.join(', ')}` : '',
     skillsCtx ? `Skill Instructions:\n${skillsCtx}` : '',
     partitioned.files.length ? `Mentioned files: ${partitioned.files.join(', ')}` : '',
@@ -213,7 +221,6 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     matchedGlobRules ? `Active Scoped Rules (matched by mentioned files/folders):\n${matchedGlobRules}` : '',
     mcpCtx ? `Attached MCP Servers:\n${mcpCtx}` : '',
     mcpInstr ? `MCP Server Instructions:\n${mcpInstr}` : '',
-    availableMcp,
     formatTaskTurnContext(ctx.activeTasks),
     input.attachments?.length ? `Attachments: ${input.attachments.map((a) => `${a.name} (${a.kind}, ${a.sizeBytes}B)`).join(', ')}` : '',
   ].filter(Boolean).join('\n\n');

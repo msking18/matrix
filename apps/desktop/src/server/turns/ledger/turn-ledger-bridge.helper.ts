@@ -8,7 +8,7 @@ import type { FailedApproachRecord } from '../guidance/loop-detector.ts';
 import { evaluateCacheAndSwapState, type CacheSwapState } from './cache-state.ts';
 import { COLD_RESUME_SHORT_CHAT_THRESHOLD_TOKENS, estimateHistoryTokens, projectColdResumeHistory, type ColdResumeProjection } from './cold-resume-projector.ts';
 import { classifyResumeIntentSemantic, type ResumeProfile } from './intent-router.ts';
-import { createEmptyLedger, type ChatContextLedger, type LastExecutedModel } from './ledger-schema.ts';
+import { createEmptyLedger, type ChatContextLedger, type FrozenCompactionEpoch, type LastExecutedModel } from './ledger-schema.ts';
 import { loadChatLedger, saveChatLedger, type LedgerStoreLocation } from './ledger-store.ts';
 import { updateShadowLedgerAfterTurn } from './ledger-updater.ts';
 import type { ToolApprovalBroker } from '../tool-approval-broker.ts';
@@ -187,6 +187,8 @@ export function persistShadowLedgerAfterTurn(params: {
   provider: ProviderId;
   modelId: string;
   apiKeyId?: string | null;
+  stickyUpstreamProvider?: string;
+  frozenEpoch?: FrozenCompactionEpoch | null;
   isStrictCoordinator: boolean;
   failedApproaches?: readonly FailedApproachRecord[];
   activeTasks?: ReadonlyArray<{ id: string; title: string; status?: string }>;
@@ -196,6 +198,7 @@ export function persistShadowLedgerAfterTurn(params: {
       provider: params.provider,
       modelId: params.modelId,
       apiKeyId: params.apiKeyId ?? null,
+      ...(params.stickyUpstreamProvider ? { stickyUpstreamProvider: params.stickyUpstreamProvider } : {}),
       isStrictCoordinator: params.isStrictCoordinator,
       completedAt: new Date().toISOString(),
     };
@@ -203,6 +206,7 @@ export function persistShadowLedgerAfterTurn(params: {
       ledger: params.prepared.ledger,
       transcript: params.transcript,
       lastExecutedModel,
+      ...(params.frozenEpoch !== undefined ? { frozenEpoch: params.frozenEpoch } : {}),
       failedApproaches: params.failedApproaches,
       activeTasks: params.activeTasks,
     });

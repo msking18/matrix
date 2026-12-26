@@ -67,7 +67,7 @@
 .inspector-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 1px;
+  gap: 0;
   border-bottom: 1px solid var(--mx-line);
   padding-bottom: 0;
   overflow-x: auto;
@@ -75,23 +75,56 @@
 }
 .inspector-tabs::-webkit-scrollbar { display: none; }
 .inspector-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 5px;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 4px 5px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--mx-ink-2);
   font-size: 11px;
   white-space: nowrap;
-  flex: 0 0 auto;
   cursor: pointer;
 }
-.inspector-tab .mx-tag {
-  padding: 0 4px;
-  font-size: 10px;
-  line-height: 1.35;
+.inspector-tab-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--mx-raised);
+  color: var(--mx-ink-1);
+  border: 1px solid var(--mx-line-strong);
+}
+.inspector-tab-badge[hidden] { display: none; }
+.inspector-tab-badge--live {
+  background: color-mix(in srgb, var(--mx-ok) 22%, var(--mx-panel));
+  color: var(--mx-ok);
+  border-color: color-mix(in srgb, var(--mx-ok) 55%, var(--mx-line));
+}
+.inspector-tab-badge.badge-danger {
+  background: color-mix(in srgb, var(--mx-danger) 24%, var(--mx-panel));
+  color: var(--mx-danger);
+  border-color: color-mix(in srgb, var(--mx-danger) 60%, var(--mx-line));
+}
+.inspector-tab-badge.badge-gold {
+  background: color-mix(in srgb, var(--mx-warn) 22%, var(--mx-panel));
+  color: var(--mx-warn);
+  border-color: color-mix(in srgb, var(--mx-warn) 55%, var(--mx-line));
 }
 .inspector-tab.is-active {
   color: var(--mx-ink-1);

@@ -9,6 +9,7 @@ import { stripPhaseMarkers } from '../phase-marker-parser.helper.ts';
 import {
   mergeLedgerUpdate,
   type ChatContextLedger,
+  type FrozenCompactionEpoch,
   type LastExecutedModel,
   type LedgerFailedApproach,
   type LedgerPinnedItem,
@@ -102,6 +103,7 @@ export function updateShadowLedgerAfterTurn(params: {
   ledger: ChatContextLedger;
   transcript: readonly PersistedTurnView[];
   lastExecutedModel?: LastExecutedModel;
+  frozenEpoch?: FrozenCompactionEpoch | null;
   failedApproaches?: readonly FailedApproachRecord[];
   activeTasks?: ReadonlyArray<{ id: string; title: string; status?: string }>;
   keepLiveTailTurns?: number;
@@ -157,6 +159,7 @@ export function updateShadowLedgerAfterTurn(params: {
   return mergeLedgerUpdate(params.ledger, {
     lastTurnIndex: maxTurnIndex,
     lastExecutedModel: params.lastExecutedModel,
+    ...(params.frozenEpoch !== undefined ? { frozenEpoch: params.frozenEpoch } : {}),
     currentTask,
     pinnedAdd,
     ...(openTodos !== undefined ? { openTodos } : {}),

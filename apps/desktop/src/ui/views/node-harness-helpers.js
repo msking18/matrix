@@ -1,14 +1,21 @@
 /** @fileoverview Pure helper utilities for `node-harness.view.js` (stats aggregation, entry mapping, slash commands, live task sync). */
 import { openDaemonEventStream } from '../components/auth-client.js';
 
-export const sumTx = (list) => (list || []).reduce((a, t) => ({
-  cost: a.cost + Number(t.costUsd || 0),
-  tokens: a.tokens + Number(t.tokens ?? t.totalTokens ?? 0),
-  inTok: a.inTok + Number(t.inputTokens || 0),
-  outTok: a.outTok + Number(t.outputTokens || 0),
-  inCost: a.inCost + Number(t.inputCostUsd || 0),
-  outCost: a.outCost + Number(t.outputCostUsd || 0),
-}), { cost: 0, tokens: 0, inTok: 0, outTok: 0, inCost: 0, outCost: 0 });
+const posNum = (a, b) => (Number(a) > 0 ? Number(a) : Number(b) > 0 ? Number(b) : 0);
+
+export const sumTx = (list) => (list || []).reduce((a, t) => {
+  const tc = (Array.isArray(t?.events) ? [...t.events].reverse().find((e) => e?.eventType === 'turn_completed' || (e?.eventType === 'status' && e?.payload?.streamEventType === 'turn_completed'))?.payload : null) || {};
+  return {
+    cost: a.cost + Number(t.costUsd || tc.costUsd || 0),
+    tokens: a.tokens + posNum(t.tokens ?? t.totalTokens, tc.totalTokens),
+    inTok: a.inTok + posNum(t.inputTokens, tc.inputTokens),
+    outTok: a.outTok + posNum(t.outputTokens, tc.outputTokens),
+    cachedRead: a.cachedRead + posNum(t.cachedReadTokens, tc.cachedReadTokens),
+    cachedWrite: a.cachedWrite + posNum(t.cachedWriteTokens, tc.cachedWriteTokens),
+    inCost: a.inCost + Number(t.inputCostUsd || tc.inputCostUsd || 0),
+    outCost: a.outCost + Number(t.outputCostUsd || tc.outputCostUsd || 0),
+  };
+}, { cost: 0, tokens: 0, inTok: 0, outTok: 0, cachedRead: 0, cachedWrite: 0, inCost: 0, outCost: 0 });
 
 export const userEntry = (input, provider, modelId, id, turnIndex) => ({
   id, turnIndex, content: input.prompt, provider, modelId,

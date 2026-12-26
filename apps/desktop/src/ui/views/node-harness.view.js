@@ -69,8 +69,8 @@ export async function mountNodeHarnessView(container, ctx) {
   const txTotals = sumTx(transcript);
   let curCost = mode === 'project' ? Math.max(Number(node.data?.costUsd || 0), txTotals.cost) : Number(conv.totalCostUsd ?? txTotals.cost);
   let curTokens = mode === 'project' ? Math.max(Number(node.data?.tokens || 0), txTotals.tokens) : Number(conv.totalTokens ?? txTotals.tokens);
-  let [curInTok, curOutTok, curInCost, curOutCost] = [txTotals.inTok, txTotals.outTok, txTotals.inCost, txTotals.outCost];
-  const statsExtra = () => ({ inputTokens: curInTok, outputTokens: curOutTok, inputCostUsd: curInCost, outputCostUsd: curOutCost });
+  let [curInTok, curOutTok, curInCost, curOutCost, curCachedRead, curCachedWrite] = [txTotals.inTok, txTotals.outTok, txTotals.inCost, txTotals.outCost, txTotals.cachedRead, txTotals.cachedWrite];
+  const statsExtra = () => ({ inputTokens: curInTok, outputTokens: curOutTok, inputCostUsd: curInCost, outputCostUsd: curOutCost, cachedReadTokens: curCachedRead, cachedWriteTokens: curCachedWrite });
 
   const shell = mk('section', 'harness-shell'), main = mk('div', 'harness-main'), trailEl = mk('div', 'harness-trail');
   let drawer = null, browserPane = null, lastActualPromptTokens = 0;
@@ -131,7 +131,7 @@ export async function mountNodeHarnessView(container, ctx) {
     const live = trail.renderTranscript(transcript, res?.activeRunId); if (res?.activeRunId && live) attachLiveStream(res.activeRunId, live);
     void taskBar?.refresh?.();
     const t = sumTx(transcript); curCost = exactTotals ? t.cost : Math.max(curCost, t.cost); curTokens = exactTotals ? t.tokens : Math.max(curTokens, t.tokens);
-    [curInTok, curOutTok, curInCost, curOutCost] = exactTotals ? [t.inTok, t.outTok, t.inCost, t.outCost] : [Math.max(curInTok, t.inTok), Math.max(curOutTok, t.outTok), Math.max(curInCost, t.inCost), Math.max(curOutCost, t.outCost)];
+    [curInTok, curOutTok, curInCost, curOutCost, curCachedRead, curCachedWrite] = exactTotals ? [t.inTok, t.outTok, t.inCost, t.outCost, t.cachedRead, t.cachedWrite] : [Math.max(curInTok, t.inTok), Math.max(curOutTok, t.outTok), Math.max(curInCost, t.inCost), Math.max(curOutCost, t.outCost), Math.max(curCachedRead, t.cachedRead), Math.max(curCachedWrite, t.cachedWrite)];
     header.syncStats(curCost, curTokens, statsExtra());
     syncComposerContext();
   };
@@ -204,7 +204,7 @@ export async function mountNodeHarnessView(container, ctx) {
       runId, liveTurn, isActive: (es) => !disposed && activeEs === es,
       onTerminal: (evtName, parsed) => {
         stopStream(); const p = parsed?.payload || {};
-        curCost += Number(p.costUsd || 0); curTokens += Number(p.totalTokens || 0); curInTok += Number(p.inputTokens || 0); curOutTok += Number(p.outputTokens || 0); curInCost += Number(p.inputCostUsd || 0); curOutCost += Number(p.outputCostUsd || 0);
+        curCost += Number(p.costUsd || 0); curTokens += Number(p.totalTokens || 0); curInTok += Number(p.inputTokens || 0); curOutTok += Number(p.outputTokens || 0); curInCost += Number(p.inputCostUsd || 0); curOutCost += Number(p.outputCostUsd || 0); curCachedRead += Number(p.cachedReadTokens || 0); curCachedWrite += Number(p.cachedWriteTokens || 0);
         if (Number(p.lastStepPromptTokens) > 0) lastActualPromptTokens = Number(p.lastStepPromptTokens);
         if (evtName === 'turn_completed' && p.content && Array.isArray(transcript)) {
           transcript.push({ id: p.turnId || `a-${Date.now()}`, role: 'assistant', status: p.status || 'COMPLETED', content: String(p.content) });

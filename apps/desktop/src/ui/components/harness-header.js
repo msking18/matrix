@@ -9,11 +9,22 @@ import { mountModal } from './workspace-modals.js';
 const PHASES = ['DESIGN', 'PLAN', 'EXECUTE', 'REVIEW'];
 const normTag = (raw) => String(raw || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 24);
 
+const cachePct = (extra) => (Number(extra?.cachedReadTokens) > 0 && Number(extra?.inputTokens) > 0 ? Math.min(100, Math.round((Number(extra.cachedReadTokens) / Number(extra.inputTokens)) * 100)) : null);
+
 const fmtStats = (costUsd, tokens, extra) => {
+  const pct = cachePct(extra);
+  const cacheSuffix = pct !== null ? ` · ${pct}% cache` : '';
   if (extra?.inputTokens || extra?.outputTokens) {
-    return `In ${Number(extra.inputTokens || 0).toLocaleString()} · Out ${Number(extra.outputTokens || 0).toLocaleString()} · $${Number(costUsd || 0).toFixed(4)}`;
+    return `In ${Number(extra.inputTokens || 0).toLocaleString()} · Out ${Number(extra.outputTokens || 0).toLocaleString()} · $${Number(costUsd || 0).toFixed(4)}${cacheSuffix}`;
   }
-  return `$${Number(costUsd || 0).toFixed(4)} · ${Number(tokens || 0).toLocaleString()} tok`;
+  return `$${Number(costUsd || 0).toFixed(4)} · ${Number(tokens || 0).toLocaleString()} tok${cacheSuffix}`;
+};
+
+const fmtStatsTitle = (costUsd, tokens, extra) => {
+  const cr = Number(extra?.cachedReadTokens || 0), cw = Number(extra?.cachedWriteTokens || 0), pct = cachePct(extra);
+  const base = `Cost $${Number(costUsd || 0).toFixed(6)} · Total ${Number(tokens || 0).toLocaleString()} tok`;
+  if (cr > 0 || cw > 0) return `${base} · Cached read ${cr.toLocaleString()}${cw > 0 ? ` · write ${cw.toLocaleString()}` : ''}${pct !== null ? ` (${pct}% cache hit)` : ''}`;
+  return `${base} (turn cost and tokens)`;
 };
 
 /** Builds the single-row 40px Node Harness header bar. */
@@ -80,7 +91,7 @@ export function buildHarnessHeader(opts) {
   };
   if (folderChip && conv?.workingDir) syncWorkingDir(conv.workingDir);
 
-  const statsEl = h('span', { className: 'harness-stats', title: 'Turn cost and tokens' }, fmtStats(costUsd, totalTokens, opts));
+  const statsEl = h('span', { className: 'harness-stats', title: fmtStatsTitle(costUsd, totalTokens, opts) }, fmtStats(costUsd, totalTokens, opts));
   let phaseSel = null;
   if (isProj && !isSub) {
     const rebuildPhaseOpts = () => {
@@ -159,7 +170,7 @@ export function buildHarnessHeader(opts) {
     const header = h('header', { className: 'harness-header' }, left, right);
     return {
       el: header,
-      syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); },
+      syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); statsEl.title = fmtStatsTitle(c, t, ex); },
       syncModel: (p, m, nextIsOrch) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; if (orchBadge && nextIsOrch !== undefined) orchBadge.hidden = !nextIsOrch; },
       syncArchived: () => {},
       syncWorkingDir,
@@ -191,7 +202,7 @@ export function buildHarnessHeader(opts) {
   const header = h('header', { className: 'harness-header' }, left, right);
   return {
     el: header,
-    syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); },
+    syncStats: (c, t, ex) => { statsEl.textContent = fmtStats(c, t, ex); statsEl.title = fmtStatsTitle(c, t, ex); },
     syncModel: (p, m, nextIsOrch) => { const next = mxProviderChip({ provider: p, modelId: m }, { modelLabel: m || 'default' }); modelChip.replaceWith(next); modelChip = next; if (orchBadge && nextIsOrch !== undefined) orchBadge.hidden = !nextIsOrch; },
     syncArchived: (archAt) => { isArchived = Boolean(archAt); },
     syncWorkingDir,

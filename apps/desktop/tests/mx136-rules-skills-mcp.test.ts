@@ -135,9 +135,9 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       const sys = msgs1[0]!.content;
       const userTurn = msgs1.at(-1)!.content;
 
-      // Deterministic prefix-cache stability (messages[0] unaffected by MCP catalog)
+      // Deterministic prefix-cache stability (messages[0] byte-identical across calls; bare user turn)
       assert.equal(sys, msgs2[0]!.content);
-      assert.equal(sys, msgsPlain[0]!.content);
+      assert.doesNotMatch(msgsPlain[0]!.content, /Available MCP Servers/);
 
       // Skills index in system prompt
       assert.match(sys, /Available Skills \(if a skill matches the current task, call load_skill\(name\)/);
@@ -146,15 +146,15 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       assert.doesNotMatch(sys, /ws-disabled/);
       assert.ok(sys.indexOf('global-deploy') < sys.indexOf('ws-schema'), 'skills should be ordinally sorted');
 
-      // MCP index in <turn_context> (lazy + eager, excluding disabled server/tool)
-      assert.doesNotMatch(sys, /Available MCP Servers/);
-      assert.match(userTurn, /<turn_context>[\s\S]*Available MCP Servers[\s\S]*<\/turn_context>/);
-      assert.match(userTurn, /- alpha-eager \(eager\): search_docs/);
-      assert.match(userTurn, /- zeta-lazy \(lazy\): read_item/);
-      assert.match(userTurn, /- ws-only-mcp \(lazy\): ws_ping/);
-      assert.doesNotMatch(userTurn, /delete_item/);
-      assert.doesNotMatch(userTurn, /off-mcp/);
-      assert.ok(userTurn.indexOf('alpha-eager') < userTurn.indexOf('ws-only-mcp'), 'MCP servers should be ordinally sorted');
+      // Static MCP index cached in system prompt (lazy + eager, excluding disabled server/tool)
+      assert.match(sys, /Available MCP Servers/);
+      assert.match(sys, /- alpha-eager \(eager\): search_docs/);
+      assert.match(sys, /- zeta-lazy \(lazy\): read_item/);
+      assert.match(sys, /- ws-only-mcp \(lazy\): ws_ping/);
+      assert.doesNotMatch(sys, /delete_item/);
+      assert.doesNotMatch(sys, /off-mcp/);
+      assert.ok(sys.indexOf('alpha-eager') < sys.indexOf('ws-only-mcp'), 'MCP servers should be ordinally sorted');
+      assert.doesNotMatch(userTurn, /<turn_context>/, 'routine turn without mentions/tasks should stay bare for cache stability');
 
       // Impromptu mode omits workspace skills, workspace MCP servers, and workspace rules
       const impMsgs = buildAgentMessages({ mode: 'impromptu', prompt: 'Hi' }, [], {
@@ -164,7 +164,8 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       const impTurn = impMsgs.at(-1)!.content;
       assert.match(impSys, /- global-deploy \(global\)/);
       assert.doesNotMatch(impSys, /ws-schema/);
-      assert.match(impTurn, /- alpha-eager \(eager\)/);
+      assert.match(impSys, /- alpha-eager \(eager\)/);
+      assert.doesNotMatch(impSys, /ws-only-mcp/);
       assert.doesNotMatch(impTurn, /ws-only-mcp/);
       assert.match(impSys, /ALWAYS_GLOBAL_MATRIX/);
       assert.doesNotMatch(impSys, /ALWAYS_LOCAL_AGENTS/);

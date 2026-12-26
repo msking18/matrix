@@ -106,8 +106,8 @@ describe('Context & Input Token Optimization', () => {
     assert.match(toolMsgs[2]!.content, /^\[read_file f3\.ts/);
     assert.equal(toolMsgs[3]!.content, big);
     assert.equal(toolMsgs[5]!.content, big);
-    assert.ok(wired.filter((m) => m.cacheBreakpoint).length <= 3);
-    assert.equal(toolMsgs[2]!.cacheBreakpoint, true);
+    assert.ok(wired.filter((m) => m.cacheBreakpoint).length <= 4);
+    assert.equal(toolMsgs[5]!.cacheBreakpoint, true);
 
     const shortWired = buildStepWireMessages(msgs.slice(0, 6));
     assert.equal(shortWired.filter((m) => m.cacheBreakpoint).length, 3);
