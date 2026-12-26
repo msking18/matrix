@@ -12,3 +12,4 @@ export { ALL_PERMISSION_SCOPES } from './api.types.ts';
 export type * from './api.types.ts';
 export type * from './plugin.types.ts';
 export type * from './automation.types.ts';
+export { MATRIX_VERSION, MATRIX_APP_ID } from './version.ts';

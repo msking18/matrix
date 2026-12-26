@@ -41,8 +41,10 @@ const DEFAULT_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 const PROTECTED_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /(^|[/\\])matrix\.db(-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to encrypted Matrix vault database is forbidden' },
+  { pattern: /(^|[/\\])global(?:-pre-vault-v2[^/\\\s'"]*)?\.db(?:-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to Matrix global vault database is forbidden' },
+  { pattern: /(^|[/\\])(?:\.vault-key\.lock|vault\.key(?:\.dpapi)?)($|[\s"'/\\])/i, reason: 'Access to Matrix vault master key file is forbidden' },
   { pattern: /(^|[/\\])userdata([/\\]|$)/i, reason: 'Access to Electron userData vault directory is forbidden' },
-  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch|temp[/\\](?:quick-chat|impromptu))(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
+  { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch|temp[/\\]quick-chat)(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },
   { pattern: /(^|[/\\])app\.asar([/\\]|$)/i, reason: 'Access to packaged Matrix application bundle is forbidden' },
   { pattern: /(^|[/\\])\.git[/\\](hooks|config)([/\\]|$)/i, reason: 'Modification or inspection of .git/hooks or .git/config is forbidden' },
   { pattern: /(^|[~/\\])\.(ssh|aws)([/\\]|$)/i, reason: 'Access to user SSH or AWS credential directories is forbidden' },
@@ -50,6 +52,7 @@ const PROTECTED_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /\/proc\/[^/\s]+\/(mem|environ)\b/i, reason: 'Reading process memory or environment via /proc is forbidden' },
   { pattern: /\b(cmdkey|vaultcmd|get-credential|secret-tool)\b/i, reason: 'OS credential manager CLI access is forbidden' },
   { pattern: /\bsecurity\s+find-generic-password\b/i, reason: 'macOS Keychain credential extraction is forbidden' },
+  { pattern: /\bProtectedData\]?(?:::|\.)Unprotect\b/i, reason: 'Windows DPAPI secret decryption via ProtectedData::Unprotect is forbidden' },
 ];
 
 /**

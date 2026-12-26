@@ -1,6 +1,5 @@
 /**
- * @fileoverview DDL, idempotent column migrations, legacy `impromptu_*` table migration,
- * and row mappers for `QuickChatStore`.
+ * @fileoverview DDL, idempotent column migrations, and row mappers for `QuickChatStore`.
  */
 
 import type { DatabaseSync } from 'node:sqlite';
@@ -57,87 +56,10 @@ const QUICK_CHAT_COLUMN_MIGRATIONS: ReadonlyArray<[string, string, string]> = [
   ['quick_chat_conversations', 'orchestration_json', 'TEXT'],
 ];
 
-// DEV_COMPAT(MX-141): remove legacy impromptu_* table migration before v1.0.0 release
-const LEGACY_TABLE_RENAMES: ReadonlyArray<[string, string]> = [
-  ['impromptu_conversations', 'quick_chat_conversations'],
-  ['impromptu_turns', 'quick_chat_turns'],
-  ['impromptu_events', 'quick_chat_events'],
-  ['impromptu_tasks', 'quick_chat_tasks'],
-  ['impromptu_usage_ledger', 'quick_chat_usage_ledger'],
-];
-
-// DEV_COMPAT(MX-141): remove legacy index drops before v1.0.0 release
-const LEGACY_INDEX_DROPS: readonly string[] = [
-  'idx_impromptu_turns_conv',
-  'idx_impromptu_events_turn',
-  'idx_impromptu_tasks_conv',
-  'idx_imp_usage_conv',
-  'idx_imp_usage_ts',
-  'idx_imp_usage_day',
-  'idx_imp_usage_month',
-];
-
-function tableExists(db: DatabaseSync, name: string): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
-}
-
 function getColumnNames(db: DatabaseSync, table: string): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>)
     .map((c) => c.name)
     .filter((n): n is string => Boolean(n));
-}
-
-function renameOrMergeTable(db: DatabaseSync, oldName: string, newName: string): void {
-  const hasOld = tableExists(db, oldName);
-  if (!hasOld) return;
-  if (!tableExists(db, newName)) {
-    db.exec(`ALTER TABLE ${oldName} RENAME TO ${newName};`);
-    return;
-  }
-  const oldCols = getColumnNames(db, oldName);
-  const newCols = new Set(getColumnNames(db, newName));
-  const common = oldCols.filter((c) => newCols.has(c));
-  if (common.length > 0) {
-    const colList = common.join(', ');
-    db.exec(`INSERT OR IGNORE INTO ${newName} (${colList}) SELECT ${colList} FROM ${oldName};`);
-  }
-  db.exec(`DROP TABLE ${oldName};`);
-}
-
-// DEV_COMPAT(MX-141): remove legacy single-table migration helper before v1.0.0 release
-export function migrateSingleLegacyTable(
-  db: DatabaseSync,
-  oldName: string,
-  newName: string,
-  oldIndexes: readonly string[] = [],
-): void {
-  if (!tableExists(db, oldName)) return;
-  const fkRow = db.prepare('PRAGMA foreign_keys').get() as { foreign_keys?: number } | undefined;
-  const fkWasOn = Boolean(fkRow?.foreign_keys);
-  if (fkWasOn) db.exec('PRAGMA foreign_keys = OFF;');
-  try {
-    renameOrMergeTable(db, oldName, newName);
-    for (const idx of oldIndexes) db.exec(`DROP INDEX IF EXISTS ${idx};`);
-  } finally {
-    if (fkWasOn) db.exec('PRAGMA foreign_keys = ON;');
-  }
-}
-
-// DEV_COMPAT(MX-141): remove legacy impromptu_* table migration before v1.0.0 release
-export function migrateLegacyImpromptuTables(db: DatabaseSync): void {
-  const hasAnyLegacy = LEGACY_TABLE_RENAMES.some(([oldName]) => tableExists(db, oldName));
-  if (!hasAnyLegacy) return;
-  const fkRow = db.prepare('PRAGMA foreign_keys').get() as { foreign_keys?: number } | undefined;
-  const fkWasOn = Boolean(fkRow?.foreign_keys);
-  if (fkWasOn) db.exec('PRAGMA foreign_keys = OFF;');
-  try {
-    for (const [oldName, newName] of LEGACY_TABLE_RENAMES) {
-      renameOrMergeTable(db, oldName, newName);
-    }
-    for (const idx of LEGACY_INDEX_DROPS) db.exec(`DROP INDEX IF EXISTS ${idx};`);
-  } finally {
-    if (fkWasOn) db.exec('PRAGMA foreign_keys = ON;');
-  }
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -148,7 +70,6 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
 }
 
 export function initQuickChatSchema(db: DatabaseSync): void {
-  migrateLegacyImpromptuTables(db);
   db.exec(QUICK_CHAT_DDL);
   for (const [table, col, def] of QUICK_CHAT_COLUMN_MIGRATIONS) {
     ensureColumn(db, table, col, def);

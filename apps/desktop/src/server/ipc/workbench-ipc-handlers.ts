@@ -218,13 +218,6 @@ export function createWorkbenchIpcHandlers(
         },
       }, req);
     },
-    // DEV_COMPAT(MX-141): remove legacy impromptu:* IPC forwarding aliases before v1.0.0 release
-    'impromptu:list': async (req) => handlers['quickChat:list'](req),
-    'impromptu:create': async (req) => handlers['quickChat:create'](req),
-    'impromptu:update': async (req) => handlers['quickChat:update'](req),
-    'impromptu:setArchived': async (req) => handlers['quickChat:setArchived'](req),
-    'impromptu:getTranscript': async (req) => handlers['quickChat:getTranscript'](req),
-    'impromptu:promoteToProject': async (req) => handlers['quickChat:promoteToProject'](req),
   };
 
   if (deps.runInWorkspaceScope) {

@@ -82,9 +82,6 @@ export class VaultEnclave {
    * @returns Sealed binary envelope suitable for SQLite BLOB storage.
    */
   encryptSecret(plaintextSecret: string): Uint8Array {
-    if (this.destroyed) {
-      throw new Error('VaultEnclave has been destroyed');
-    }
     if (plaintextSecret.length === 0) {
       throw new Error('Cannot encrypt an empty secret');
     }
@@ -92,42 +89,45 @@ export class VaultEnclave {
     const byteLen = Buffer.byteLength(plaintextSecret, 'utf8');
     const plainBuf = Buffer.allocUnsafeSlow(byteLen);
     plainBuf.write(plaintextSecret, 'utf8');
-
-    const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', this.derivedKey, iv, {
-      authTagLength: AUTH_TAG_BYTES,
-    });
-
     try {
-      const encryptedHead = cipher.update(plainBuf);
-      const encryptedTail = cipher.final();
-      const authTag = cipher.getAuthTag();
-      const totalLen = HEADER_BYTES + encryptedHead.length + encryptedTail.length;
-      const envelope = new Uint8Array(totalLen);
-
-      envelope[0] = ENVELOPE_VERSION;
-      envelope.set(iv, 1);
-      envelope.set(authTag, 1 + IV_BYTES);
-      envelope.set(encryptedHead, HEADER_BYTES);
-      envelope.set(encryptedTail, HEADER_BYTES + encryptedHead.length);
-      return envelope;
+      return this.encryptSecretBuffer(plainBuf);
     } finally {
       plainBuf.fill(0);
     }
   }
 
   /**
-   * Temporarily decrypts a sealed envelope into a non-pooled `Buffer.allocUnsafeSlow`
-   * buffer, executes `fn`, and unconditionally zeroes the buffer in `finally`.
-   *
-   * @param encryptedBlob Binary envelope produced by `encryptSecret`.
-   * @param fn Callback consuming the ephemeral plaintext secret buffer.
-   * @returns Result resolved from `fn`.
+   * Encrypts raw secret bytes directly via AES-256-GCM without creating an
+   * intermediate JS string, suitable for zero-copy vault migration.
    */
-  async withEphemeralSecret<T>(
-    encryptedBlob: Uint8Array,
-    fn: (secretBuffer: Buffer) => Promise<T> | T,
-  ): Promise<T> {
+  encryptSecretBuffer(plainBuf: Uint8Array): Uint8Array {
+    if (this.destroyed) {
+      throw new Error('VaultEnclave has been destroyed');
+    }
+    if (plainBuf.byteLength === 0) {
+      throw new Error('Cannot encrypt an empty secret');
+    }
+
+    const iv = randomBytes(IV_BYTES);
+    const cipher = createCipheriv('aes-256-gcm', this.derivedKey, iv, {
+      authTagLength: AUTH_TAG_BYTES,
+    });
+
+    const encryptedHead = cipher.update(plainBuf);
+    const encryptedTail = cipher.final();
+    const authTag = cipher.getAuthTag();
+    const totalLen = HEADER_BYTES + encryptedHead.length + encryptedTail.length;
+    const envelope = new Uint8Array(totalLen);
+
+    envelope[0] = ENVELOPE_VERSION;
+    envelope.set(iv, 1);
+    envelope.set(authTag, 1 + IV_BYTES);
+    envelope.set(encryptedHead, HEADER_BYTES);
+    envelope.set(encryptedTail, HEADER_BYTES + encryptedHead.length);
+    return envelope;
+  }
+
+  private unsealToSlowBuffer(encryptedBlob: Uint8Array): Buffer {
     if (this.destroyed) {
       throw new Error('VaultEnclave has been destroyed');
     }
@@ -149,24 +149,67 @@ export class VaultEnclave {
 
     let part1: Buffer | undefined;
     let part2: Buffer | undefined;
-    let secretBuffer: Buffer | undefined;
-
     try {
       part1 = decipher.update(ciphertext);
       part2 = decipher.final();
-      secretBuffer = Buffer.allocUnsafeSlow(part1.length + part2.length);
+      const secretBuffer = Buffer.allocUnsafeSlow(part1.length + part2.length);
       part1.copy(secretBuffer, 0);
       part2.copy(secretBuffer, part1.length);
+      return secretBuffer;
     } finally {
       part1?.fill(0);
       part2?.fill(0);
     }
+  }
 
+  /**
+   * Temporarily decrypts a sealed envelope into a non-pooled `Buffer.allocUnsafeSlow`
+   * buffer, executes `fn`, and unconditionally zeroes the buffer in `finally`.
+   */
+  async withEphemeralSecret<T>(
+    encryptedBlob: Uint8Array,
+    fn: (secretBuffer: Buffer) => Promise<T> | T,
+  ): Promise<T> {
+    const secretBuffer = this.unsealToSlowBuffer(encryptedBlob);
     try {
       return await fn(secretBuffer);
     } finally {
       secretBuffer.fill(0);
     }
+  }
+
+  /**
+   * Synchronous counterpart to `withEphemeralSecret` for transactional migrations.
+   */
+  withEphemeralSecretSync<T>(
+    encryptedBlob: Uint8Array,
+    fn: (secretBuffer: Buffer) => T,
+  ): T {
+    const secretBuffer = this.unsealToSlowBuffer(encryptedBlob);
+    try {
+      return fn(secretBuffer);
+    } finally {
+      secretBuffer.fill(0);
+    }
+  }
+
+  /**
+   * Returns true if `encryptedBlob` decrypts cleanly under this enclave's key.
+   */
+  canDecryptSync(encryptedBlob: Uint8Array): boolean {
+    try {
+      return this.withEphemeralSecretSync(encryptedBlob, () => true);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Constructs a v1 legacy enclave keyed by deterministic OS machine entropy
+   * strictly for one-time migration into an OS Keychain-backed v2 enclave.
+   */
+  static createLegacyMachineEnclave(salt?: string | Uint8Array): VaultEnclave {
+    return new VaultEnclave(VaultEnclave.buildMachineEntropy(), salt);
   }
 
   /**

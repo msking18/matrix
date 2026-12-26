@@ -191,7 +191,7 @@ export function runListTasks(ctx: TaskToolExecContext, args: Record<string, unkn
 
 /** Dispatches `set_tasks`, `update_task`, or `list_tasks` and returns JSON string output. */
 export function executeTaskTool(rawCtx: TaskToolExecContext, call: NormalizedToolCall): string {
-  const ctx = isTaskToolQc(rawCtx.mode) ? { ...rawCtx, mode: 'quick_chat' as const } : rawCtx; // DEV_COMPAT(MX-141)
+  const ctx = isTaskToolQc(rawCtx.mode) ? { ...rawCtx, mode: 'quick_chat' as const } : rawCtx;
   const args = call.arguments ?? {};
   if (call.name === 'set_tasks') return runSetTasks(ctx, args);
   if (call.name === 'update_task') return runUpdateTask(ctx, args);

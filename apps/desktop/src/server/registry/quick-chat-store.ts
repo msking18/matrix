@@ -207,6 +207,3 @@ export class QuickChatStore {
       .run(conversationId, conversationId, conversationId, conversationId, conversationId, conversationId, new Date().toISOString(), conversationId);
   }
 }
-
-// DEV_COMPAT(MX-141): remove ImpromptuStore alias before v1.0.0 release
-export { QuickChatStore as ImpromptuStore };

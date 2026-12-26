@@ -34,15 +34,9 @@ export function resolveLedgerFilePath(loc: LedgerStoreLocation): string | null {
   return join(dir, `${slug}-${hash}.json`);
 }
 
-/** Loads a persisted ledger, checking legacy `impromptu:<id>` filename before returning empty. */
+/** Loads a persisted ledger for `loc`, returning an empty ledger when absent or unreadable. */
 export function loadChatLedger(loc: LedgerStoreLocation): ChatContextLedger {
-  let filePath = resolveLedgerFilePath(loc);
-  // DEV_COMPAT(MX-141): drop legacy impromptu:<id> ledger lookup before v1.0.0 release
-  if ((!filePath || !existsSync(filePath)) && loc.mode === 'quick_chat' && loc.scopeKey.startsWith('quick_chat:')) {
-    const legacyLoc = { ...loc, scopeKey: `impromptu:${loc.scopeKey.slice(11)}` };
-    const legacyPath = resolveLedgerFilePath(legacyLoc);
-    if (legacyPath && existsSync(legacyPath)) filePath = legacyPath;
-  }
+  const filePath = resolveLedgerFilePath(loc);
   if (!filePath || !existsSync(filePath)) return createEmptyLedger(loc.scopeKey);
   try {
     const raw = readFileSync(filePath, 'utf8');

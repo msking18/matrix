@@ -69,7 +69,7 @@ export class GlobalRegistryService {
     this.automationInbox = new AutomationInboxStore(this.#db);
     this.notifications = new NotificationStore(this.#db);
     this.plugins = new PluginsStore(this.#db);
-    this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase });
+    this.vault = createGlobalVaultStore(this.#db, { masterPassphrase: options.masterPassphrase, dbPath: this.#dbPath });
     this.webhooks = new WebhooksStore(this.#db, this.vault.enclave);
   }
 
@@ -80,11 +80,6 @@ export class GlobalRegistryService {
 
   /** Global quick chat conversation and transcript repository backed by `global.db`. */
   get quickChats(): QuickChatStore {
-    return this.#quickChats;
-  }
-
-  // DEV_COMPAT(MX-141): remove legacy impromptu getter before v1.0.0 release
-  get impromptu(): QuickChatStore {
     return this.#quickChats;
   }
 

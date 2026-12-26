@@ -25,8 +25,6 @@ export interface HeadlessRuntimeOptions {
   workspaceDir?: string;
   globalDir?: string;
   quickChat?: boolean;
-  // DEV_COMPAT(MX-141): remove legacy impromptu option before v1.0.0 release
-  impromptu?: boolean;
   permissionMode?: 'read-only' | 'supervised' | 'autonomous';
   allowedTools?: string[];
   maxSteps?: number;
@@ -108,7 +106,7 @@ export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): 
 
   let workspaceRuntime: WorkspaceRuntime | undefined;
   try {
-    const isQuickChat = Boolean(opts.quickChat ?? opts.impromptu);
+    const isQuickChat = Boolean(opts.quickChat);
     const resolvedWorkspaceDir = !isQuickChat && opts.workspaceDir?.trim() ? resolve(opts.workspaceDir.trim()) : undefined;
     if (resolvedWorkspaceDir) {
       workspaceRuntime = new WorkspaceRuntime({

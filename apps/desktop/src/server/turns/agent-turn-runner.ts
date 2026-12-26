@@ -74,7 +74,7 @@ export class AgentTurnRunner {
   }
   /** Validates input/attachments, persists turns, and starts async streaming. */
   async startTurn(rawInput: StartTurnInput & { thinkingLevel?: ThinkingLevel }): Promise<StartTurnResult & { userTurnId?: string; userTurnIndex?: number; assistantTurnId?: string }> {
-    const input = { ...rawInput, mode: normalizeChatMode(rawInput.mode) }; // DEV_COMPAT(MX-141)
+    const input = { ...rawInput, mode: normalizeChatMode(rawInput.mode) };
     const prompt = input.prompt?.trim() ?? ''; if (!prompt) throw new Error('Prompt must be a non-empty string.');
     validateHarnessAttachments(input.attachments);
     const target = resolveTurnTarget(this.deps, input), wsSettings = target.ws?.getWorkspaceSettings?.();

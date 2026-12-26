@@ -91,8 +91,6 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
       return readEffective();
     },
     'quickChat:delete': async (req) => globalRegistry.quickChats.delete(req.conversationId),
-    // DEV_COMPAT(MX-141): remove legacy impromptu:delete alias before v1.0.0 release
-    'impromptu:delete': async (req) => globalRegistry.quickChats.delete(req.conversationId),
     'workspace:remove': async (req) => {
       const rt = getRuntime();
       const res = globalRegistry.removeWorkspace(req.workspaceDir, { deleteWorktrees: req.deleteWorktrees });

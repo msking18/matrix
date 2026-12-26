@@ -20,8 +20,7 @@ const FALLBACK_DLP = new DlpSecretFirewall();
 
 /** Resolves the Matrix-managed root directory for Quick Chat temp folders. */
 export function resolveQuickChatTempRoot(globalDbPath: string): string {
-  // DEV_COMPAT(MX-141): drop MATRIX_IMPROMPTU_TEMP_DIR fallback before v1.0.0 release
-  const override = process.env.MATRIX_QUICK_CHAT_TEMP_DIR?.trim() || process.env.MATRIX_IMPROMPTU_TEMP_DIR?.trim();
+  const override = process.env.MATRIX_QUICK_CHAT_TEMP_DIR?.trim();
   if (override) return resolve(override);
   if (!globalDbPath || globalDbPath === ':memory:' || globalDbPath.startsWith('file:')) {
     return join(tmpdir(), 'matrix-temp', 'quick-chat');

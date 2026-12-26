@@ -14,8 +14,6 @@ function parseTargetFromTabKey(tabKey) {
   if (!tabKey) return null;
   if (tabKey.startsWith('project:')) return { mode: 'project', nodeId: tabKey.slice(8) };
   if (tabKey.startsWith('quick_chat:')) return { mode: 'quick_chat', conversationId: tabKey.slice(11) };
-  // DEV_COMPAT(MX-141): drop legacy impromptu: tabKey parse before v1.0.0 release
-  if (tabKey.startsWith('impromptu:')) return { mode: 'quick_chat', conversationId: tabKey.slice(10) };
   return null;
 }
 

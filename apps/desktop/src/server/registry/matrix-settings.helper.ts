@@ -216,9 +216,7 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
   }
   for (const key of BOOL_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key] as boolean;
   for (const [key, allowed] of ENUM_SETS) {
-    let val = patch[key as string];
-    // DEV_COMPAT(MX-141): normalize legacy 'impromptu' setting value before v1.0.0 release
-    if (key === 'globalAutomationNoWorkspaceMode' && val === 'impromptu') val = 'quick_chat';
+    const val = patch[key as string];
     if (typeof val === 'string' && allowed.includes(val)) nextRec[key as string] = val;
   }
   if (patch.sandboxContainerImage !== undefined) {

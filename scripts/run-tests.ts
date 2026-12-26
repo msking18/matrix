@@ -54,9 +54,14 @@ if (isEntrypoint) {
   }
   const agMemoryTempDir = process.env.AG_MEMORY_DATA_DIR ? null : mkdtempSync(join(tmpdir(), 'matrix-test-ag-memory-'));
   try {
+    const testEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      MATRIX_VAULT_KEY_BACKEND: process.env.MATRIX_VAULT_KEY_BACKEND ?? 'file-fallback',
+      ...(agMemoryTempDir ? { AG_MEMORY_DATA_DIR: agMemoryTempDir } : {}),
+    };
     const result = spawnSync(process.execPath, ['--experimental-strip-types', '--test', ...files], {
       stdio: 'inherit',
-      env: agMemoryTempDir ? { ...process.env, AG_MEMORY_DATA_DIR: agMemoryTempDir } : process.env,
+      env: testEnv,
     });
     if (result.error) {
       console.error(result.error.message);

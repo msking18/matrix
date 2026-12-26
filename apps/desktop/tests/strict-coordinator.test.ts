@@ -180,10 +180,9 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.equal(patched.modelContextCaps?.['anthropic::opus'], 180_000);
   });
 
-  it('isProtectedPathOrCommand allows Quick Chat temp/quick-chat (and legacy temp/impromptu) while blocking .matrix internals', () => {
-    assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\quick-chat\\imp-123').blocked, false);
-    // DEV_COMPAT(MX-141): drop legacy temp/impromptu assertion before v1.0.0 release
-    assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\impromptu\\imp-123').blocked, false);
+  it('isProtectedPathOrCommand allows Quick Chat temp/quick-chat while blocking temp/impromptu and .matrix internals', () => {
+    assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\quick-chat\\qc-123').blocked, false);
+    assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\impromptu\\imp-123').blocked, true);
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\global.db').blocked, true);
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\other').blocked, true);
     assert.match(resolveQuickChatTempRoot('C:\\Users\\foo\\.matrix\\global.db'), /temp[/\\]quick-chat$/);

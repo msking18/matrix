@@ -3,9 +3,21 @@
  * backed by `~/.matrix/global.db` so provider keys are shared across all workspaces.
  */
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { DlpSecretFirewall, VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
+import {
+  DlpSecretFirewall,
+  VaultEnclave,
+  resolveKeyDirForDbPath,
+  resolveOrCreateOsKeychainSecret,
+  type OsKeychainBackend,
+} from '../../../../../packages/security-vault/src/index.ts';
 import { ApiKeysRepository, type MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
 import { GlobalVaultSecretsStore } from './global-vault-secrets.ts';
+import {
+  ensureVaultMetaTable,
+  migrateVaultToKeyVersion2,
+  readVaultMeta,
+  reencryptLegacyBlobForGlobal,
+} from './vault-migration.helper.ts';
 
 /** Global vault facade exposing repositories, enclave, DLP firewall, and named secrets over `global.db`. */
 export interface GlobalVaultStore {
@@ -14,6 +26,8 @@ export interface GlobalVaultStore {
   readonly enclave: VaultEnclave;
   readonly dlpFirewall: DlpSecretFirewall;
   readonly secrets: GlobalVaultSecretsStore;
+  readonly keyBackend: OsKeychainBackend;
+  readonly keyWarning?: string;
   destroy(): void;
 }
 
@@ -92,23 +106,60 @@ function hydrateActiveKeys(keysRepo: ApiKeysRepository, enclave: VaultEnclave, d
 }
 
 /** Creates and initializes the global API key vault store on top of `global.db`. */
-export function createGlobalVaultStore(rawDb: DatabaseSync, options?: { masterPassphrase?: string }): GlobalVaultStore {
+export function createGlobalVaultStore(
+  rawDb: DatabaseSync,
+  options?: { masterPassphrase?: string; dbPath?: string },
+): GlobalVaultStore {
   const vaultDb = createVaultDbFacade(rawDb);
   vaultDb.transaction(() => {
     rawDb.exec(VAULT_DDL);
     ensureColumn(rawDb, 'api_keys', 'is_free_tier', 'INTEGER NOT NULL DEFAULT 0');
     ensureColumn(rawDb, 'discovered_models', 'is_visible', 'INTEGER NOT NULL DEFAULT 1');
     ensureColumn(rawDb, 'discovered_models', 'default_thinking_level', "TEXT NOT NULL DEFAULT 'auto'");
+    ensureVaultMetaTable(rawDb);
   });
 
   const passphrase = options?.masterPassphrase ?? (process.env.MATRIX_VAULT_PASSPHRASE?.trim() || undefined);
-  const enclave = new VaultEnclave(passphrase);
+  const pinnedBackend = !passphrase
+    ? (readVaultMeta(rawDb, 'vault_key_backend') as OsKeychainBackend | null)
+    : null;
+  const keyDir = resolveKeyDirForDbPath(options?.dbPath);
+  const keyResult = resolveOrCreateOsKeychainSecret({
+    keyDir,
+    explicitPassphrase: passphrase,
+    pinnedBackend,
+  });
+
+  let enclave: VaultEnclave;
+  try {
+    enclave = new VaultEnclave(keyResult.secret);
+  } finally {
+    keyResult.secret.fill(0);
+  }
+
+  migrateVaultToKeyVersion2({
+    vaultDb,
+    dbPath: options?.dbPath,
+    newEnclave: enclave,
+    backend: keyResult.backend,
+    isEnvOverride: keyResult.backend === 'env-override',
+  });
+
   const dlpFirewall = new DlpSecretFirewall();
   const keysRepo = new ApiKeysRepository(vaultDb);
   const secrets = new GlobalVaultSecretsStore(vaultDb, enclave, dlpFirewall);
   hydrateActiveKeys(keysRepo, enclave, dlpFirewall);
 
-  return { vaultDb, keysRepo, enclave, dlpFirewall, secrets, destroy: () => { enclave.destroy(); } };
+  return {
+    vaultDb,
+    keysRepo,
+    enclave,
+    dlpFirewall,
+    secrets,
+    keyBackend: keyResult.backend,
+    ...(keyResult.warning ? { keyWarning: keyResult.warning } : {}),
+    destroy: () => { enclave.destroy(); },
+  };
 }
 
 /** Migrates legacy workspace `api_keys` and `discovered_models` rows into `global.db` idempotently. */
@@ -131,9 +182,10 @@ export function migrateWorkspaceKeysToGlobal(
           daily_token_limit, monthly_token_limit, alert_threshold_pct, hard_stop_on_limit, status, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const r of wsDb.raw.prepare('SELECT * FROM api_keys').all() as SqlRow[]) {
+        const sealedKey = reencryptLegacyBlobForGlobal(r.encrypted_key as Uint8Array, globalVault.enclave);
         const res = insertKey.run(
           r.id as SQLInputValue, r.provider as SQLInputValue, r.label as SQLInputValue,
-          r.encrypted_key as SQLInputValue, r.key_hint as SQLInputValue,
+          sealedKey as SQLInputValue, r.key_hint as SQLInputValue,
           (r.daily_budget_usd ?? null) as SQLInputValue, (r.monthly_budget_usd ?? null) as SQLInputValue,
           (r.remote_credit_limit_usd ?? null) as SQLInputValue, (r.remote_credit_remaining_usd ?? null) as SQLInputValue,
           (r.remote_usage_usd ?? null) as SQLInputValue, (r.last_remote_sync_at ?? null) as SQLInputValue,

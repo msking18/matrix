@@ -4,6 +4,15 @@
  */
 
 export { VaultEnclave, extractKeyHint } from './vault-enclave.ts';
+export {
+  resolveOrCreateOsKeychainSecret,
+  resolveKeyDirForDbPath,
+  type OsKeychainBackend,
+  type OsKeychainOptions,
+  type OsKeychainResult,
+  type KeychainExecResult,
+  type KeychainExecRunner,
+} from './os-keychain.ts';
 export { DlpSecretFirewall, DLP_REDACTION_PLACEHOLDER } from './dlp-firewall.ts';
 export { createCleanProcessEnv, maskDotEnvContent } from './clean-env.ts';
 export {

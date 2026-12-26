@@ -4,7 +4,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { migrateSingleLegacyTable } from './quick-chat-store-sql.helper.ts';
 
 export type QuickChatTaskStatus = 'pending' | 'in_progress' | 'blocked' | 'completed' | 'skipped' | 'failed';
 type SqlRow = Record<string, unknown>;
@@ -82,8 +81,6 @@ export class QuickChatTasksStore {
   constructor(db: DatabaseSync) {
     this.#db = db;
     this.#db.exec('PRAGMA foreign_keys = ON;');
-    // DEV_COMPAT(MX-141): remove legacy impromptu_tasks migration before v1.0.0 release
-    migrateSingleLegacyTable(this.#db, 'impromptu_tasks', 'quick_chat_tasks', ['idx_impromptu_tasks_conv']);
     this.#db.exec(QUICK_CHAT_TASKS_DDL);
   }
 

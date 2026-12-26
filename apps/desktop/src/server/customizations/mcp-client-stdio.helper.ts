@@ -3,8 +3,9 @@
  * HTTP clients. The stdio process/session logic lives in `mcp-stdio-session.helper.ts`
  * (`apps/desktop`, ADR D12 & D14).
  */
+import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 export const DEFAULT_MCP_TIMEOUT_MS = 12_000;
-export const MCP_INIT_PARAMS = { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'matrix', version: '0.1.0' } };
+export const MCP_INIT_PARAMS = { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'matrix', version: MATRIX_VERSION } };
 
 export interface ProbedMcpTool {
   name: string; title?: string; description: string; inputSchema: Record<string, unknown>;

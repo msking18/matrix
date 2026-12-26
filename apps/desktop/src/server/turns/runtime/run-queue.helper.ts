@@ -115,17 +115,9 @@ export class RunQueueManager {
   }
 }
 
-/** Resolves an exact, legacy (`project:${nodeId}`), or quick_chat<->impromptu scope key against `activeRunByScope`. */
+/** Resolves an exact or legacy (`project:${nodeId}`) scope key against `activeRunByScope`. */
 export function resolveActiveScopeKey(activeRunByScope: ReadonlyMap<string, string>, scopeKey: string): string | undefined {
   if (activeRunByScope.has(scopeKey)) return scopeKey;
-  // DEV_COMPAT(MX-141): remove impromptu:<id> <-> quick_chat:<id> mapping before v1.0.0 release
-  if (scopeKey.startsWith('quick_chat:')) {
-    const legacy = `impromptu:${scopeKey.slice(11)}`;
-    if (activeRunByScope.has(legacy)) return legacy;
-  } else if (scopeKey.startsWith('impromptu:')) {
-    const modern = `quick_chat:${scopeKey.slice(10)}`;
-    if (activeRunByScope.has(modern)) return modern;
-  }
   if (scopeKey.startsWith('project:') && scopeKey.indexOf(':', 8) === -1) {
     const suffix = `:${scopeKey.slice(8)}`;
     for (const candidate of activeRunByScope.keys()) {

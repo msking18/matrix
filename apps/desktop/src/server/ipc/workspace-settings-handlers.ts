@@ -57,7 +57,7 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
         ...(Array.isArray(req.selectedOptions) ? { selectedOptions: req.selectedOptions } : {}),
       });
       const canPersist = !req.action || req.action === 'approve';
-      if (info && info.mode !== 'quick_chat' && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && info.conflictKind !== 'ask_user' && canPersist && approved && req.alwaysAllow) { // DEV_COMPAT(MX-141)
+      if (info && info.mode !== 'quick_chat' && info.conflictKind !== 'file_lease' && info.conflictKind !== 'ask_user' && canPersist && approved && req.alwaysAllow) {
         const rt = getRuntime(info.workspaceId);
         if (rt.hasWorkspace) {
           if (info.permissionScope === 'workspace') {

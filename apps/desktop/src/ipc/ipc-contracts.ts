@@ -137,9 +137,6 @@ export interface FinOpsDashboardPayload {
     outputCostUsd?: number;
     quickChatSpendUsd?: number;
     quickChatTokens?: number;
-    // DEV_COMPAT(MX-141): remove legacy impromptu* mirrors before v1.0.0 release
-    impromptuSpendUsd?: number;
-    impromptuTokens?: number;
   };
   tokenBreakdown: {
     inputTokens: number;
@@ -158,8 +155,6 @@ export interface FinOpsDashboardPayload {
   modelPricingByKey?: Record<string, ModelPricing>;
   projectBreakdown?: FinOpsProjectBreakdownRow[];
   quickChatBreakdown?: FinOpsQuickChatBreakdownRow[];
-  // DEV_COMPAT(MX-141): remove legacy impromptuBreakdown mirror before v1.0.0 release
-  impromptuBreakdown?: FinOpsQuickChatBreakdownRow[];
 }
 
 /** Aggregated CPU, RAM, GPU VRAM, and local Ollama residency telemetry payload. */

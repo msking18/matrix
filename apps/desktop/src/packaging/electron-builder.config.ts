@@ -52,7 +52,7 @@ export interface LinuxPackagingTarget {
 /** Cross-platform Electron Builder packaging configuration for Matrix. */
 export interface ElectronBuilderConfig {
   /** Reverse-DNS application identifier. */
-  appId: 'ai.matrix.orchestrator';
+  appId: 'matrix.agent.harness';
   /** Human-readable application product name. */
   productName: 'Matrix';
   /** Packages application sources inside an integrity-checked ASAR archive. */
@@ -97,7 +97,7 @@ const EXPECTED_FUSE_INVARIANTS: ReadonlyArray<
  */
 export function buildElectronPackagingConfig(): ElectronBuilderConfig {
   return {
-    appId: 'ai.matrix.orchestrator',
+    appId: 'matrix.agent.harness',
     productName: 'Matrix',
     asar: true,
     asarUnpack: ['**/node_modules/node-pty/build/Release/**'],

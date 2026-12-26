@@ -138,13 +138,6 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'quickChat:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
   'quickChat:getTranscript': { req: { conversationId: string }; res: { conversation: QuickChatConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
   'quickChat:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };
-  // DEV_COMPAT(MX-141): remove legacy impromptu:* IPC contracts before v1.0.0 release
-  'impromptu:list': { req: { includeArchived?: boolean } | undefined; res: { active: QuickChatConversationView[]; archived: QuickChatConversationView[] } };
-  'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null } | undefined; res: { conversation: QuickChatConversationView } };
-  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: QuickChatConversationView } };
-  'impromptu:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
-  'impromptu:getTranscript': { req: { conversationId: string }; res: { conversation: QuickChatConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
-  'impromptu:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };
   'conversation:saveLayout': { req: SaveLayoutInput; res: { savedCount: number; positions: Record<string, { x: number; y: number }> } };
   'automation:update': { req: UpdateAutomationInput; res: AutomationRecord };
   'orchestrator:startTurn': { req: StartTurnInput; res: StartTurnResult };

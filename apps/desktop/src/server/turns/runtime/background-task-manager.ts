@@ -21,8 +21,7 @@ export type {
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-// DEV_COMPAT(MX-141): drop legacy imp- prefix check before v1.0.0 release
-const isQuickChatNodeId = (id?: string): boolean => Boolean(id && (id.startsWith('qc-') || id.startsWith('imp-')));
+const isQuickChatNodeId = (id?: string): boolean => Boolean(id && id.startsWith('qc-'));
 
 /** Tracks running and historical background shell commands and sub-agent tasks. */
 export class BackgroundTaskManager {

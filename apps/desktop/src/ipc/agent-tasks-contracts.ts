@@ -11,8 +11,7 @@ import type {
 
 /** Execution mode of an agent task list. */
 export type AgentTaskMode = 'project' | 'quick_chat';
-// DEV_COMPAT(MX-141): remove legacy 'impromptu' input alias before v1.0.0 release
-export type AgentTaskModeInput = 'project' | 'quick_chat' | 'impromptu';
+export type AgentTaskModeInput = AgentTaskMode;
 
 /** Normalized lifecycle status shared by Project and Quick Chat tasks. */
 export type AgentTaskStatus = TaskStatus;

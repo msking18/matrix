@@ -35,8 +35,6 @@ export const ALLOWED_DESKTOP_IPC_CHANNELS: ReadonlySet<keyof DesktopIpcChannelMa
   'dialog:pickFolder', 'workspace:getContext', 'workspace:switchProject', 'workspace:listDir', 'workspace:createDir',
   'workspace:setArchived', 'workspace:listRegistry', 'workspace:readFile', 'project:openOrCreate', 'settings:update',
   'quickChat:list', 'quickChat:create', 'quickChat:update', 'quickChat:setArchived', 'quickChat:getTranscript', 'quickChat:promoteToProject',
-  // DEV_COMPAT(MX-141): remove legacy impromptu:* allowlist entries before v1.0.0 release
-  'impromptu:list', 'impromptu:create', 'impromptu:update', 'impromptu:setArchived', 'impromptu:getTranscript', 'impromptu:promoteToProject',
   'customizations:getCatalog', 'mcp:upsertServer', 'mcp:deleteServer', 'mcp:probeTools',
   'mcp:inspectServer', 'mcp:setToolEnabled', 'mcp:callTool', 'mcp:readResource', 'mcp:getPrompt',
   'mcp:scanImportSources', 'mcp:parseImportJson', 'mcp:importServers', 'mcp:getDiagnostics', 'mcp:getLogs', 'mcp:restartServer',

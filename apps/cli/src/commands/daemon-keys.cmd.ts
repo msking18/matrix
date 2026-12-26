@@ -6,7 +6,13 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ApiKeyRecord, ApiKeyStatus, ProviderId } from '../../../../packages/shared-types/src/index.ts';
-import { DlpSecretFirewall, VaultEnclave, extractKeyHint } from '../../../../packages/security-vault/src/index.ts';
+import {
+  DlpSecretFirewall,
+  VaultEnclave,
+  extractKeyHint,
+  resolveKeyDirForDbPath,
+  resolveOrCreateOsKeychainSecret,
+} from '../../../../packages/security-vault/src/index.ts';
 import { ApiKeysRepository, MatrixDatabase, UsageLedgerRepository, applyMigrations } from '../../../../packages/storage/src/index.ts';
 import { GlobalRegistryService } from '../../../../packages/agent-runtime/src/index.ts';
 
@@ -100,18 +106,27 @@ export function runMatrixKeysAddCommand(options: KeysAddCommandOptions): KeysAdd
   if (!label) throw new Error('API key label must be non-empty');
   if (!options.plaintextKey.trim()) throw new Error('API key secret must be non-empty');
 
-  const id = `key_${randomUUID()}`, dlp = new DlpSecretFirewall(), enclave = new VaultEnclave(options.masterPassphrase);
+  const id = `key_${randomUUID()}`, dlp = new DlpSecretFirewall();
   dlp.registerSecret(id, options.plaintextKey);
-  let enc: Uint8Array | undefined, db: MatrixDatabase | undefined, reg: GlobalRegistryService | undefined;
+  let enc: Uint8Array | undefined, db: MatrixDatabase | undefined, reg: GlobalRegistryService | undefined, localEnclave: VaultEnclave | undefined;
   try {
-    enc = enclave.encryptSecret(options.plaintextKey);
+    if (useGlobal(options)) {
+      reg = new GlobalRegistryService({ globalDbPath: globalDbOf(options), masterPassphrase: options.masterPassphrase });
+      enc = reg.vault.enclave.encryptSecret(options.plaintextKey);
+    } else {
+      const keyRes = resolveOrCreateOsKeychainSecret({
+        keyDir: resolveKeyDirForDbPath(options.dbPath!),
+        explicitPassphrase: options.masterPassphrase,
+      });
+      try { localEnclave = new VaultEnclave(keyRes.secret); } finally { keyRes.secret.fill(0); }
+      enc = localEnclave.encryptSecret(options.plaintextKey);
+    }
     const rec: ApiKeyRecord = {
       id, provider: options.provider, label, encryptedKey: enc, keyHint: extractKeyHint(options.plaintextKey),
       dailyBudgetUsd: options.dailyBudgetUsd ?? null, monthlyBudgetUsd: options.monthlyBudgetUsd ?? null,
       dailyTokenLimit: null, monthlyTokenLimit: null, alertThresholdPct: 0.8, hardStopOnLimit: true, status: 'ACTIVE', createdAt: new Date().toISOString(),
     };
-    if (useGlobal(options)) {
-      reg = new GlobalRegistryService({ globalDbPath: globalDbOf(options), masterPassphrase: options.masterPassphrase });
+    if (reg) {
       reg.vault.keysRepo.upsertKey(rec);
     } else {
       db = new MatrixDatabase(options.dbPath!); applyMigrations(db); new ApiKeysRepository(db).upsertKey(rec);
@@ -120,7 +135,7 @@ export function runMatrixKeysAddCommand(options: KeysAddCommandOptions): KeysAdd
     return { id: rec.id, provider: rec.provider, label: rec.label, keyHint: rec.keyHint, status: rec.status, output: dlp.scrub(msg).sanitizedText };
   } catch (err: unknown) {
     throw new Error(dlp.scrub(err instanceof Error ? err.message : String(err)).sanitizedText);
-  } finally { enc?.fill(0); enclave.destroy(); db?.close(); reg?.close(); }
+  } finally { enc?.fill(0); localEnclave?.destroy(); db?.close(); reg?.close(); }
 }
 
 /** Permanently revokes an API key and its discovered models from Global Vault or explicit `--db`. */

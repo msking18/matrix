@@ -28,7 +28,7 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
   const permissionScope = payload?.permissionScope ? String(payload.permissionScope) : '';
   const isShellScope = permissionScope === 'shell';
   const isBlanketFolder = !isShellScope && Boolean(folderPath || permissionScope);
-  const isQuickChat = payload?.mode === 'quick_chat' || payload?.mode === 'impromptu'; // DEV_COMPAT(MX-141)
+  const isQuickChat = payload?.mode === 'quick_chat';
   const isFileLease = payload?.conflictKind === 'file_lease';
   const isColdResume = payload?.conflictKind === 'cold_resume';
 

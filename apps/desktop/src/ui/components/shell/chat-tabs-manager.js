@@ -6,8 +6,7 @@ import { mountSplitPaneHarness, renderChatTabStrip } from './chat-tabs-render.js
 import { openWorktreeInspectorModal } from '../modals/worktree-badge-modal.js';
 
 const mk = (tag, cls) => Object.assign(document.createElement(tag), cls ? { className: cls } : {});
-// DEV_COMPAT(MX-141): drop legacy 'impromptu' mode check before v1.0.0 release
-const tabKeyOf = (spec) => (spec.mode === 'quick_chat' || spec.mode === 'impromptu' ? `quick_chat:${spec.conversationId}` : `project:${spec.nodeId}`);
+const tabKeyOf = (spec) => (spec.mode === 'quick_chat' ? `quick_chat:${spec.conversationId}` : `project:${spec.nodeId}`);
 const wsKeyOf = (wsId) => String(wsId || '').trim() || '__global__';
 
 /**

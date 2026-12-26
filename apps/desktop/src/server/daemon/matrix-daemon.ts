@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 import { generateSessionToken } from '../http/daemon-auth.helper.ts';
 import { ControlPlaneServer } from '../http/control-plane-server.ts';
 import {
@@ -59,7 +60,7 @@ export async function startMatrixDaemon(opts: StartMatrixDaemonOptions = {}): Pr
   }
 
   const headless = opts.headless ?? true;
-  const version = opts.version ?? '0.1.0';
+  const version = opts.version ?? MATRIX_VERSION;
   const startedAt = new Date().toISOString();
   const sessionToken = generateSessionToken();
   let stopPromise: Promise<void> | null = null;

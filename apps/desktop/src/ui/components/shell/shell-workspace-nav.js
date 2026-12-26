@@ -41,7 +41,7 @@ export function createWorkspaceNavController({
         harnessTarget: saved.harnessTarget,
       });
       if (saved.activeView === 'harness' && saved.harnessTarget) {
-        if (saved.harnessTarget.mode === 'quick_chat' || saved.harnessTarget.mode === 'impromptu') await openQuickChatHarness(saved.harnessTarget.conversationId); // DEV_COMPAT(MX-141)
+        if (saved.harnessTarget.mode === 'quick_chat') await openQuickChatHarness(saved.harnessTarget.conversationId);
         else await openNodeHarness(saved.harnessTarget.nodeId);
         return;
       }

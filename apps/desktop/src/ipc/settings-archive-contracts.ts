@@ -49,8 +49,6 @@ export interface SettingsArchiveIpcChannelMap {
   'settings:updateProjectOverrides': { req: MatrixSettingsPatch; res: EffectiveSettingsPayload };
   'settings:resetProjectOverrides': { req: undefined; res: EffectiveSettingsPayload };
   'quickChat:delete': { req: { conversationId: string }; res: { conversationId: string; deleted: boolean } };
-  // DEV_COMPAT(MX-141): remove legacy impromptu:delete channel before v1.0.0 release
-  'impromptu:delete': { req: { conversationId: string }; res: { conversationId: string; deleted: boolean } };
   'workspace:remove': {
     req: { workspaceDir: string; deleteWorktrees?: boolean };
     res: { workspaceDir: string; removed: boolean; removedWorktrees: number };
@@ -67,7 +65,7 @@ export interface SettingsArchiveIpcChannelMap {
   'conversation:compactNode': { req: { nodeId: string; focus?: string }; res: CompactNodeResult };
   'conversation:export': {
     req: {
-      mode: 'project' | 'quick_chat' | 'impromptu'; // DEV_COMPAT(MX-141): drop 'impromptu' before v1.0.0
+      mode: 'project' | 'quick_chat';
       format: ConversationExportFormat;
       nodeId?: string;
       conversationId?: string;

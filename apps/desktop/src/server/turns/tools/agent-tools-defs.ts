@@ -116,9 +116,9 @@ const BUILTIN_MEMORY_TOOLS = new Set([
   'search_memory', 'save_project_memory', 'get_file_memories', 'check_dead_ends', 'record_dead_end',
 ]);
 
-/** Returns the tool catalog permitted for `'project'` or `'quick_chat'` (or legacy `'impromptu'`) execution. */
-export function getModeToolDefinitions(mode: 'project' | 'quick_chat' | 'impromptu', opts?: { includeBuiltinMemory?: boolean }): NormalizedToolDefinition[] {
-  const base = isQuickChatMode(mode) ? QUICK_CHAT_TOOLS : PROJECT_TOOLS; // DEV_COMPAT(MX-141)
+/** Returns the tool catalog permitted for `'project'` or `'quick_chat'` execution. */
+export function getModeToolDefinitions(mode: 'project' | 'quick_chat', opts?: { includeBuiltinMemory?: boolean }): NormalizedToolDefinition[] {
+  const base = isQuickChatMode(mode) ? QUICK_CHAT_TOOLS : PROJECT_TOOLS;
   const filtered = opts?.includeBuiltinMemory === false ? base.filter((t) => !BUILTIN_MEMORY_TOOLS.has(t.name)) : base;
   return filtered.map((t) => ({ ...t }));
 }

@@ -106,7 +106,7 @@ const DEFAULT_DLP = new DlpSecretFirewall();
 
 /** Executes a single mode-scoped agent tool call with containment, permissions, snapshots, and DLP scrubbing. */
 export async function executeAgentTool(rawCtx: ToolExecContext, rawCall: NormalizedToolCall): Promise<{ output: string; diffText?: string; editedFile?: string; harnessReminder?: string }> {
-  const ctx = isQuickChatMode(rawCtx.mode) ? { ...rawCtx, mode: 'quick_chat' as const } : rawCtx; // DEV_COMPAT(MX-141)
+  const ctx = isQuickChatMode(rawCtx.mode) ? { ...rawCtx, mode: 'quick_chat' as const } : rawCtx;
   if (rawCall.parseError) throw new Error(rawCall.parseError);
   const call = normalizeToolArguments(rawCall).call;
   const args = call.arguments ?? {}, dlp = ctx.dlpFirewall ?? DEFAULT_DLP;

@@ -31,7 +31,7 @@ function mapEventToNotification(evt: MatrixEvent): CreateNotificationInput | nul
   const p = (evt.payload && typeof evt.payload === 'object' ? evt.payload : {}) as Record<string, unknown>;
   const wsId = evt.workspaceId ?? str(p.workspaceId);
   const nodeId = str(p.nodeId) ?? str(p.parentNodeId);
-  const conversationId = (p.mode === 'quick_chat' || p.mode === 'impromptu') ? str(p.conversationId) ?? str(p.scopeKey) : str(p.conversationId); // DEV_COMPAT(MX-141)
+  const conversationId = p.mode === 'quick_chat' ? str(p.conversationId) ?? str(p.scopeKey) : str(p.conversationId);
 
   switch (evt.topic) {
     case 'turn.failed': {

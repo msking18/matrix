@@ -39,8 +39,7 @@ export class SubAgentManager {
   private readonly runProjects = new Map<string, string>();
   private readonly batchTracker = new SubAgentBatchTracker();
   private readonly completionListeners = new Set<(evt: SubAgentCompletionEvent) => void>();
-  // DEV_COMPAT(MX-141): drop legacy imp- prefix check before v1.0.0 release
-  private isQuickChatRun(run: Pick<SubAgentRunView, 'parentNodeId'>): boolean { return run.parentNodeId.startsWith('qc-') || run.parentNodeId.startsWith('imp-'); }
+  private isQuickChatRun(run: Pick<SubAgentRunView, 'parentNodeId'>): boolean { return run.parentNodeId.startsWith('qc-'); }
   private storePath(dir = this.workspaceDir): string { return join(resolve(dir), '.matrix', 'subagent-runs.json'); }
   private writeRunStore(filePath: string, runs: SubAgentRunView[]): void {
     try {

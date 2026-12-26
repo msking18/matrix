@@ -89,5 +89,3 @@ export interface FinOpsQuickChatBreakdownRow extends FinOpsUsageMetrics {
   provider: ProviderId;
   modelId: string;
 }
-// DEV_COMPAT(MX-141): remove FinOpsImpromptuBreakdownRow alias before v1.0.0 release
-export type FinOpsImpromptuBreakdownRow = FinOpsQuickChatBreakdownRow;

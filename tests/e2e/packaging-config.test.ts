@@ -18,7 +18,7 @@ describe('Electron cross-platform packaging configuration', () => {
   it('configures Windows (nsis), macOS (dmg + hardenedRuntime), and Linux (AppImage) across x64 and arm64', () => {
     const config: ElectronBuilderConfig = buildElectronPackagingConfig();
 
-    assert.equal(config.appId, 'ai.matrix.orchestrator');
+    assert.equal(config.appId, 'matrix.agent.harness');
     assert.equal(config.productName, 'Matrix');
 
     assert.deepEqual(config.win.target, [

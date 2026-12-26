@@ -31,9 +31,6 @@ export interface BuildFinOpsDashboardInput {
   nowIso?: string;
   quickChatSummary?: { spendUsd: number; tokens: number };
   quickChatUsageRows?: QuickChatUsageInput[];
-  // DEV_COMPAT(MX-141): remove legacy impromptuSummary / impromptuUsageRows before v1.0.0 release
-  impromptuSummary?: { spendUsd: number; tokens: number };
-  impromptuUsageRows?: QuickChatUsageInput[];
   projectUsageGroups?: ProjectUsageGroupInput[];
   nodeTitlesById?: Record<string, string>;
   customPricingCatalog?: Record<string, ModelPricing>;
@@ -76,8 +73,8 @@ function toMaskedApiKeyView(record: ApiKeyRecord): MaskedApiKeyView {
 
 /** Builds the aggregated FinOps dashboard view-model payload for the Electron Renderer. */
 export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput): FinOpsDashboardPayload {
-  const qcRowsInput = input.quickChatUsageRows ?? input.impromptuUsageRows;
-  const qcSummaryInput = input.quickChatSummary ?? input.impromptuSummary;
+  const qcRowsInput = input.quickChatUsageRows;
+  const qcSummaryInput = input.quickChatSummary;
   const qcAsUsage = (qcRowsInput ?? []).map(toSyntheticUsageRow);
   const allUsage = [...input.usageRows, ...qcAsUsage];
   const keyBuckets = new Map<string, KeyUsageAccumulator>();
@@ -219,9 +216,8 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     : qcSummaryInput
       ? { spend: roundMetric(Math.max(0, qcSummaryInput.spendUsd)), tokens: Math.max(0, qcSummaryInput.tokens) }
       : null;
-  // DEV_COMPAT(MX-141): drop impromptuSpendUsd/impromptuTokens mirrors before v1.0.0 release
   const quickChatTotals = qcTotals
-    ? { quickChatSpendUsd: qcTotals.spend, quickChatTokens: qcTotals.tokens, impromptuSpendUsd: qcTotals.spend, impromptuTokens: qcTotals.tokens }
+    ? { quickChatSpendUsd: qcTotals.spend, quickChatTokens: qcTotals.tokens }
     : {};
   const quickChatBreakdown = buildQuickChatBreakdown(scopedQc);
 
@@ -251,7 +247,5 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     modelBreakdown, modelPricingByKey: Object.fromEntries(modelBreakdown.map((m) => [`${m.provider}::${m.modelId}`, getModelPricing(m.provider, m.modelId, input.customPricingCatalog)])),
     ...(input.projectUsageGroups ? { projectBreakdown: buildProjectBreakdown(input.projectUsageGroups, input.dateDay, input.dateMonth, input.timeframe, input.nowIso) } : {}),
     quickChatBreakdown,
-    // DEV_COMPAT(MX-141): drop legacy impromptuBreakdown mirror before v1.0.0 release
-    impromptuBreakdown: quickChatBreakdown,
   };
 }

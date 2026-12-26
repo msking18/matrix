@@ -33,7 +33,7 @@ export interface PendingToolApproval {
   workspaceId?: string;
   runId: string;
   nodeId: string;
-  mode?: 'project' | 'quick_chat' | 'impromptu'; // DEV_COMPAT(MX-141)
+  mode?: 'project' | 'quick_chat';
   conversationId?: string;
   capability: ToolCapability;
   toolName: string;
@@ -63,7 +63,7 @@ export interface ToolApprovalRequest {
   workspaceId?: string;
   runId: string;
   nodeId: string;
-  mode?: 'project' | 'quick_chat' | 'impromptu'; // DEV_COMPAT(MX-141)
+  mode?: 'project' | 'quick_chat';
   conversationId?: string;
   capability: ToolCapability;
   toolName: string;

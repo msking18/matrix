@@ -21,7 +21,7 @@ let windowManager = null;
 let daemonStopped = false;
 
 if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') {
-  app.setAppUserModelId('com.matrix.desktop');
+  app.setAppUserModelId('matrix.agent.harness');
 }
 
 async function ensureDaemonLock() {
@@ -37,6 +37,10 @@ async function ensureDaemonLock() {
     MATRIX_DAEMON_LOCK_PATH: lockPath,
     MATRIX_HEADLESS: process.env.MATRIX_HEADLESS === 'true' ? 'true' : 'false',
   };
+  if (app.isPackaged) {
+    childEnv.MATRIX_ENV = 'production';
+    delete childEnv.MATRIX_SEED_DEMO;
+  }
   if (explicitWorkspace) childEnv.MATRIX_WORKSPACE_DIR = resolve(explicitWorkspace);
   else delete childEnv.MATRIX_WORKSPACE_DIR;
 

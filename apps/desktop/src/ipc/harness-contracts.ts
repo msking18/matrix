@@ -12,13 +12,10 @@ export type FinOpsTimeframe = 'live' | 'today' | '7d' | '30d' | 'all';
 
 /** Primary chat execution mode. */
 export type ChatMode = 'project' | 'quick_chat';
-// DEV_COMPAT(MX-141): drop legacy 'impromptu' mode union member before v1.0.0 release
-export type ChatModeInput = 'project' | 'quick_chat' | 'impromptu';
-// DEV_COMPAT(MX-141): drop legacy 'impromptu' normalization before v1.0.0 release
+export type ChatModeInput = ChatMode;
 export const normalizeChatMode = (mode?: string): ChatMode => (mode === 'project' ? 'project' : 'quick_chat');
-/** True if a mode string represents Quick Chat (including legacy 'impromptu'). */
-// DEV_COMPAT(MX-141): simplify to mode === 'quick_chat' before v1.0.0 release
-export const isQuickChatMode = (mode?: string): boolean => mode === 'quick_chat' || mode === 'impromptu';
+/** True if a mode string represents Quick Chat. */
+export const isQuickChatMode = (mode?: string): boolean => mode === 'quick_chat';
 
 /** Request payload for native OS folder selection (`dialog:pickFolder`). */
 export interface PickFolderInput { title?: string; defaultPath?: string; }
@@ -54,8 +51,6 @@ export interface QuickChatConversationView {
   promotedWorkspaceDir: string | null; promotedNodeId: string | null;
   thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride; createdAt: string; updatedAt: string;
 }
-// DEV_COMPAT(MX-141): remove ImpromptuConversationView alias before v1.0.0 release
-export type ImpromptuConversationView = QuickChatConversationView;
 
 /** Request payload for promoting a quick chat into a workspace project. */
 export interface PromoteProjectInput {

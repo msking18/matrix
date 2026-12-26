@@ -6,7 +6,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
-import { migrateSingleLegacyTable } from './quick-chat-store-sql.helper.ts';
 
 /** Input payload for recording or updating a quick chat turn's usage telemetry. */
 export interface QuickChatUsageEntry {
@@ -75,10 +74,6 @@ export class QuickChatUsageLedger {
 
   constructor(db: DatabaseSync) {
     this.#db = db;
-    // DEV_COMPAT(MX-141): remove legacy impromptu_usage_ledger migration before v1.0.0 release
-    migrateSingleLegacyTable(this.#db, 'impromptu_usage_ledger', 'quick_chat_usage_ledger', [
-      'idx_imp_usage_conv', 'idx_imp_usage_ts', 'idx_imp_usage_day', 'idx_imp_usage_month',
-    ]);
     this.#db.exec(QUICK_CHAT_USAGE_DDL);
     this.backfillFromTurns();
   }
