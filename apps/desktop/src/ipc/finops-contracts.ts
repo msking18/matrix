@@ -1,6 +1,6 @@
 /**
  * @fileoverview Shared FinOps breakdown row contracts for provider, model,
- * project, and impromptu cost/token analytics (`apps/desktop`).
+ * project, and quick chat cost/token analytics (`apps/desktop`).
  */
 
 import type { ProviderId } from '../../../../packages/shared-types/src/index.ts';
@@ -82,10 +82,12 @@ export interface FinOpsProjectBreakdownRow extends FinOpsUsageMetrics {
   deadEndUsd: number;
 }
 
-/** Impromptu conversation FinOps breakdown row. */
-export interface FinOpsImpromptuBreakdownRow extends FinOpsUsageMetrics {
+/** Quick Chat conversation FinOps breakdown row. */
+export interface FinOpsQuickChatBreakdownRow extends FinOpsUsageMetrics {
   conversationId: string;
   conversationTitle: string;
   provider: ProviderId;
   modelId: string;
 }
+// DEV_COMPAT(MX-141): remove FinOpsImpromptuBreakdownRow alias before v1.0.0 release
+export type FinOpsImpromptuBreakdownRow = FinOpsQuickChatBreakdownRow;

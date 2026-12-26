@@ -4,7 +4,7 @@ import {
   buildInlineMentionToken,
   hydrateDraftInlineMentions,
   parseInlineMentions,
-} from '../src/ui/components/harness-composer-mentions.js';
+} from '../src/ui/components/harness/harness-composer-mentions.js';
 
 describe('Composer @ mentions with spaces and parentheses', () => {
   it('quotes paths with spaces/parentheses on insertion and keeps simple paths unquoted', () => {

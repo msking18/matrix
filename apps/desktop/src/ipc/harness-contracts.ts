@@ -4,11 +4,21 @@
  */
 
 import type { AgentRole, ProviderId, ThinkingLevel } from '../../../../packages/shared-types/src/index.ts';
-import type { TurnConcurrencyMode } from '../server/turns/run-queue.helper.ts';
+import type { TurnConcurrencyMode } from '../server/turns/runtime/run-queue.helper.ts';
 import type { McpApprovalPolicy, McpOAuthConfig } from '../server/customizations/mcp-registry.helper.ts';
 
 /** Supported FinOps dashboard time aggregation windows. */
 export type FinOpsTimeframe = 'live' | 'today' | '7d' | '30d' | 'all';
+
+/** Primary chat execution mode. */
+export type ChatMode = 'project' | 'quick_chat';
+// DEV_COMPAT(MX-141): drop legacy 'impromptu' mode union member before v1.0.0 release
+export type ChatModeInput = 'project' | 'quick_chat' | 'impromptu';
+// DEV_COMPAT(MX-141): drop legacy 'impromptu' normalization before v1.0.0 release
+export const normalizeChatMode = (mode?: string): ChatMode => (mode === 'project' ? 'project' : 'quick_chat');
+/** True if a mode string represents Quick Chat (including legacy 'impromptu'). */
+// DEV_COMPAT(MX-141): simplify to mode === 'quick_chat' before v1.0.0 release
+export const isQuickChatMode = (mode?: string): boolean => mode === 'quick_chat' || mode === 'impromptu';
 
 /** Request payload for native OS folder selection (`dialog:pickFolder`). */
 export interface PickFolderInput { title?: string; defaultPath?: string; }
@@ -36,21 +46,23 @@ export interface WorkspaceRegistryItem {
   workspaceId: string; workspaceDir: string; workspaceName: string; vcsKind: string; lastOpenedAt: string; archivedAt: string | null;
 }
 
-/** Global impromptu conversation summary and metadata (`~/.matrix/global.db`). */
-export interface ImpromptuConversationView {
+/** Global quick chat conversation summary and metadata (`~/.matrix/global.db`). */
+export interface QuickChatConversationView {
   id: string; title: string; provider: ProviderId; modelId: string; activeApiKeyId?: string | null; totalCostUsd: number; totalTokens: number;
   totalInputTokens?: number; totalOutputTokens?: number; totalInputCostUsd?: number; totalOutputCostUsd?: number;
   archivedAt: string | null; workingDir?: string | null; defaultTempDir?: string; approvedCapabilities?: string[];
   promotedWorkspaceDir: string | null; promotedNodeId: string | null;
   thinkingLevel?: ThinkingLevel; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride; createdAt: string; updatedAt: string;
 }
+// DEV_COMPAT(MX-141): remove ImpromptuConversationView alias before v1.0.0 release
+export type ImpromptuConversationView = QuickChatConversationView;
 
-/** Request payload for promoting an impromptu chat into a workspace project. */
+/** Request payload for promoting a quick chat into a workspace project. */
 export interface PromoteProjectInput {
   conversationId: string; mode: 'NEW' | 'LOCAL'; path: string; name?: string; initGit?: boolean; title?: string;
 }
 
-/** Result returned after promoting an impromptu conversation into a project node. */
+/** Result returned after promoting a quick chat conversation into a project node. */
 export interface PromoteProjectResult {
   workspace: Record<string, unknown>; nodeId: string; migratedTurns: number;
 }
@@ -84,7 +96,7 @@ export interface PersistedTurnView {
 
 /** Request payload for initiating a streaming turn (`orchestrator:startTurn`). */
 export interface StartTurnInput {
-  mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
+  mode: ChatModeInput; nodeId?: string; conversationId?: string; workspaceId?: string; concurrencyMode?: TurnConcurrencyMode;
   prompt: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel; orchestrate?: boolean;
   skillNames?: string[]; filePaths?: string[]; folderPaths?: string[]; mcpServerIds?: string[]; attachments?: HarnessAttachmentInput[];
 }
@@ -98,7 +110,7 @@ export interface StartTurnResult {
 
 /** Request payload for editing a still-pending queued or steered message before consumption. */
 export interface UpdatePendingMessageInput {
-  mode: 'project' | 'impromptu';
+  mode: ChatModeInput;
   nodeId?: string;
   conversationId?: string;
   workspaceId?: string;
@@ -110,7 +122,7 @@ export interface UpdatePendingMessageInput {
 
 /** Request payload for deleting a still-pending queued or steered message before consumption. */
 export interface DeletePendingMessageInput {
-  mode: 'project' | 'impromptu';
+  mode: ChatModeInput;
   nodeId?: string;
   conversationId?: string;
   workspaceId?: string;
@@ -130,7 +142,7 @@ export interface AvailableModelOption {
 
 /** Request payload for reverting a conversation to a prior user turn (`orchestrator:revertTurn`). */
 export interface RevertTurnInput {
-  mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; targetTurnId: string;
+  mode: ChatModeInput; nodeId?: string; conversationId?: string; targetTurnId: string;
 }
 
 /** Result returned after aborting any active run, restoring files, and returning a pre-fill draft. */
@@ -143,7 +155,7 @@ export interface RevertTurnResult {
   };
 }
 
-/** Request payload for reading a contained text file from the active workspace or impromptu folder (`workspace:readFile`). */
+/** Request payload for reading a contained text file from the active workspace or quick chat folder (`workspace:readFile`). */
 export interface WorkspaceReadFileInput { filePath: string; conversationId?: string; }
 
 /** Bounded UTF-8 text preview returned by `workspace:readFile`. */

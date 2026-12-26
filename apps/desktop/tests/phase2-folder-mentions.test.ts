@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { MatrixDatabase, applyMigrations, DagRepository, TurnsRepository } from '../../../packages/storage/src/index.ts';
 import { fuzzySearchWorkspaceFolders } from '../src/server/workspace/folder-search.helper.ts';
 import { WorkspaceService } from '../src/server/workspace/workspace-service.ts';
-import { hydrateMentionedFolders, partitionFileAndFolderPaths } from '../src/server/turns/folder-context.helper.ts';
+import { hydrateMentionedFolders, partitionFileAndFolderPaths } from '../src/server/turns/context/folder-context.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { computeRetryBudgets } from '../src/server/turns/prompt-budget.ts';
+import { computeRetryBudgets } from '../src/server/turns/context/prompt-budget.ts';
 import { createProjectTurnStore } from '../src/server/turns/turn-store.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';
 

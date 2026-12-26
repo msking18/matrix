@@ -11,7 +11,7 @@ import { buildAgentMessages } from '../../apps/desktop/src/server/turns/agent-tu
 import { GlobalRegistryService } from '../../apps/desktop/src/server/registry/global-registry-service.ts';
 import { WorkspaceRuntime } from '../../apps/desktop/src/server/workspace/workspace-runtime.ts';
 import { AgentTurnRunner } from '../../apps/desktop/src/server/turns/agent-turn-runner.ts';
-import { executeAgentTool } from '../../apps/desktop/src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool } from '../../apps/desktop/src/server/turns/tools/agent-tools-executor.ts';
 
 const ndjson = (objs: unknown[]): Response => new Response(
   new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(`${objs.map((o) => JSON.stringify(o)).join('\n')}\n`)); c.close(); } }),
@@ -43,7 +43,7 @@ describe('Agenda 3: Rules CRUD, Ollama Think Fallback & Sub-Agent Lifecycle', ()
 
       const scanner = new CustomizationsScanner(wsDir, { rulesGlobalDir });
       const projSys = buildAgentMessages({ mode: 'project', prompt: 'hi' }, [], { workspaceDir: wsDir, scanner })[0]!.content;
-      const impSys = buildAgentMessages({ mode: 'impromptu', prompt: 'hi' }, [], { workspaceDir: wsDir, scanner })[0]!.content;
+      const impSys = buildAgentMessages({ mode: 'quick_chat', prompt: 'hi' }, [], { workspaceDir: wsDir, scanner })[0]!.content;
       assert.equal(projSys.includes('Use strict mode.') && projSys.includes('No any.'), true);
       assert.equal(impSys.includes('Use strict mode.') && !impSys.includes('No any.'), true);
 

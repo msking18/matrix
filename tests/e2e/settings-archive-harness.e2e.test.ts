@@ -12,13 +12,13 @@ import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-p
 import { bindServerAuth, ipcOk, readSseEvents } from './workbench-harness-d14.helpers.ts';
 
 const NEW_UI_ASSETS = [
-  { path: '/styles/settings-palette.css', mime: 'text/css' },
+  { path: '/styles/views/settings-palette.css', mime: 'text/css' },
   { path: '/views/settings.view.js', mime: 'application/javascript' },
-  { path: '/components/settings-tabs-core.js', mime: 'application/javascript' },
-  { path: '/components/settings-tabs-extra.js', mime: 'application/javascript' },
-  { path: '/components/confirm-modal.js', mime: 'application/javascript' },
-  { path: '/components/finops-charts.js', mime: 'application/javascript' },
-  { path: '/components/composer-palette.js', mime: 'application/javascript' },
+  { path: '/components/settings/settings-tabs-core.js', mime: 'application/javascript' },
+  { path: '/components/settings/settings-tabs-extra.js', mime: 'application/javascript' },
+  { path: '/components/modals/confirm-modal.js', mime: 'application/javascript' },
+  { path: '/components/finops/finops-charts.js', mime: 'application/javascript' },
+  { path: '/components/harness/composer-palette.js', mime: 'application/javascript' },
 ];
 
 describe('Phase 14: Archive/Remove, Full Settings, FinOps Series, @/ Composer & Clean Harness E2E', () => {
@@ -91,7 +91,7 @@ describe('Phase 14: Archive/Remove, Full Settings, FinOps Series, @/ Composer & 
     assert.equal(reset.result.effective.maxAgentSteps, 12);
   });
 
-  it('3. archives, restores, reparents, cascade-deletes DAG nodes, impromptu chats, and removes projects safely', async () => {
+  it('3. archives, restores, reparents, cascade-deletes DAG nodes, quick chat chats, and removes projects safely', async () => {
     const rootNode = await ipcOk<{ node: { id: string } }>(baseUrl, 'conversation:createNode', { title: 'Lifecycle Root', phase: 'DESIGN' });
     const nA = await ipcOk<{ node: { id: string } }>(baseUrl, 'conversation:createNode', { title: 'Parent A', parentNodeId: rootNode.result.node.id });
     const nB = await ipcOk<{ node: { id: string } }>(baseUrl, 'conversation:createNode', { title: 'Child B', parentNodeId: nA.result.node.id });
@@ -117,8 +117,8 @@ describe('Phase 14: Archive/Remove, Full Settings, FinOps Series, @/ Composer & 
     const delRoot = await ipcOk<{ deleted: boolean }>(baseUrl, 'conversation:deleteNode', { nodeId: rootNode.result.node.id, cascade: true });
     assert.equal(delRoot.result.deleted, true);
 
-    const imp = await ipcOk<{ conversation: { id: string } }>(baseUrl, 'impromptu:create', { title: 'Disposable Chat' });
-    const delImp = await ipcOk<{ deleted: boolean }>(baseUrl, 'impromptu:delete', { conversationId: imp.result.conversation.id });
+    const imp = await ipcOk<{ conversation: { id: string } }>(baseUrl, 'quickChat:create', { title: 'Disposable Chat' });
+    const delImp = await ipcOk<{ deleted: boolean }>(baseUrl, 'quickChat:delete', { conversationId: imp.result.conversation.id });
     assert.equal(delImp.result.deleted, true);
 
     await ipcOk(baseUrl, 'workspace:switchProject', { workspaceDir: wsOther });

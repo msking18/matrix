@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyFileToolAction, extractFileArgPath, extractTranscriptFiles, mergeConversationFile,
-} from '../src/ui/components/harness-inspector-files.js';
+} from '../src/ui/components/inspector/harness-inspector-files.js';
 
 describe('Inspector Files conversation scoping', () => {
   it('classifies file tools and extracts file paths only for individual file tools', () => {

@@ -23,7 +23,7 @@ const sse = (frames: unknown[]) => new Response(
 );
 
 async function runAndCollect(runner: AgentTurnRunner, convId: string, prompt: string, provider: 'gemini' | 'groq', modelId: string) {
-  const started = await runner.startTurn({ mode: 'impromptu', conversationId: convId, prompt, provider, modelId });
+  const started = await runner.startTurn({ mode: 'quick_chat', conversationId: convId, prompt, provider, modelId });
   const events: TurnStreamEvent[] = [];
   await new Promise<void>((resolve) => {
     runner.subscribe(started.runId!, (e) => {
@@ -97,7 +97,7 @@ describe('Telemetry Reconciliation, Gemini Alias & Free Tier Key', () => {
         },
       });
 
-      const conv = reg.impromptu.create({ title: 'groq free', provider: 'groq', modelId: 'openai/gpt-oss-120b' });
+      const conv = reg.quickChats.create({ title: 'groq free', provider: 'groq', modelId: 'openai/gpt-oss-120b' });
       const paid = await runAndCollect(runner, conv.id, 'hi', 'groq', 'openai/gpt-oss-120b');
       const paidDone = paid.events.at(-1)!.payload;
       assert.equal(paidDone.totalTokens, 984);
@@ -120,30 +120,30 @@ describe('Telemetry Reconciliation, Gemini Alias & Free Tier Key', () => {
       const failed = await runAndCollect(runner, conv.id, 'run tools', 'groq', 'openai/gpt-oss-120b');
       assert.equal(failed.events.at(-1)!.eventType, 'turn_error');
       assert.equal(failed.events.at(-1)!.payload.totalTokens, 1013);
-      assert.equal(reg.impromptu.getUsageTotals().tokens, 984 + 984 + 1013);
+      assert.equal(reg.quickChats.getUsageTotals().tokens, 984 + 984 + 1013);
 
-      await revertConversationToTurn({ impromptuStore: reg.impromptu, turnRunner: runner }, { mode: 'impromptu', conversationId: conv.id, targetTurnId: failed.started.userTurnId! });
-      reg.impromptu.delete(conv.id);
-      const ledgerAfterDelete = reg.impromptu.listUsage();
-      assert.equal(reg.impromptu.getUsageTotals().tokens, 2981);
+      await revertConversationToTurn({ quickChatStore: reg.quickChats, turnRunner: runner }, { mode: 'quick_chat', conversationId: conv.id, targetTurnId: failed.started.userTurnId! });
+      reg.quickChats.delete(conv.id);
+      const ledgerAfterDelete = reg.quickChats.listUsage();
+      assert.equal(reg.quickChats.getUsageTotals().tokens, 2981);
       assert.equal(ledgerAfterDelete.some((r) => r.wasDeadEnd && r.totalTokens === 1013), true);
 
       reg.vault.keysRepo.upsertKey({
         id: 'key-gem', provider: 'gemini', label: 'gem-free', encryptedKey: reg.vault.enclave.encryptSecret('AIza_test_key'),
         keyHint: '...key', alertThresholdPct: 0.8, hardStopOnLimit: true, isFreeTier: true, status: 'ACTIVE', createdAt: new Date().toISOString(),
       });
-      const gemConv = reg.impromptu.create({ title: 'gemini free', provider: 'gemini', modelId: 'gemini-3.5-flash' });
+      const gemConv = reg.quickChats.create({ title: 'gemini free', provider: 'gemini', modelId: 'gemini-3.5-flash' });
       mode = 'gem_alias';
       const gemRun = await runAndCollect(runner, gemConv.id, 'hi', 'gemini', 'gemini-3.5-flash');
       assert.equal(gemRun.events.some((e) => e.eventType === 'status' && e.payload.state === 'MODEL_ALIAS_RESOLVED' && e.payload.resolvedModelId === 'gemini-3.6-flash'), true);
-      assert.equal(reg.impromptu.listUsage().at(-1)?.modelId, 'gemini-3.6-flash');
+      assert.equal(reg.quickChats.listUsage().at(-1)?.modelId, 'gemini-3.6-flash');
     } finally {
       reg.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('reconstructs inclusive proxy wire usage and builds FinOps provider/model/project/impromptu breakdowns', () => {
+  it('reconstructs inclusive proxy wire usage and builds FinOps provider/model/project/quick chat breakdowns', () => {
     const proxyRes = formatOpenAIChatResponse({
       content: 'ok', toolCalls: [],
       usage: { requestedModelId: 'gpt-4.1', resolvedModelId: 'gpt-4.1', inputTokens: 700, cachedReadTokens: 300, cachedWriteTokens: 0, outputTokens: 80, reasoningTokens: 20, totalTokens: 1100, exactCostUsd: 0, latencyMs: 10, timeToFirstTokenMs: 5, wasProviderSwapped: false },
@@ -166,7 +166,7 @@ describe('Telemetry Reconciliation, Gemini Alias & Free Tier Key', () => {
       keys: [keyRec], usageRows: [projRow], provenanceSpans: [], dateDay: '2026-11-24', dateMonth: '2026-11', timeframe: 'today',
       nowIso: '2026-11-24T12:00:00Z',
       projectUsageGroups: [{ projectId: 'proj-1', projectName: 'Matrix', workspaceDir: '/ws/matrix', usageRows: [projRow] }],
-      impromptuUsageRows: [{
+      quickChatUsageRows: [{
         id: 'iu1', turnId: 't1', conversationId: 'imp-1', conversationTitle: 'groq free', timestamp: '2026-11-24T10:35:00Z',
         dateDay: '2026-11-24', dateMonth: '2026-11', apiKeyId: 'k-groq', provider: 'groq', requestedModelId: 'openai/gpt-oss-20b',
         modelId: 'openai/gpt-oss-20b', inputTokens: 980, outputTokens: 16, cachedReadTokens: 0, cachedWriteTokens: 0,
@@ -176,11 +176,11 @@ describe('Telemetry Reconciliation, Gemini Alias & Free Tier Key', () => {
     assert.equal(finops.providerBreakdown?.[0]?.totalTokens, 1587);
     assert.equal(finops.modelBreakdown?.length, 2);
     assert.equal(finops.projectBreakdown?.[0]?.projectName, 'Matrix');
-    assert.equal(finops.impromptuBreakdown?.[0]?.conversationTitle, 'groq free');
+    assert.equal(finops.quickChatBreakdown?.[0]?.conversationTitle, 'groq free');
     assert.equal(finops.keyCards[0]?.dailyTokens, 1587);
     assert.equal(finops.keyCards[0]?.dailyInputTokens, 1480);
     assert.equal(finops.keyCards[0]?.dailyOutputTokens, 107);
-    assert.equal(finops.totals.impromptuTokens, 1012);
-    assert.equal(finops.totals.impromptuSpendUsd, 0);
+    assert.equal(finops.totals.quickChatTokens, 1012);
+    assert.equal(finops.totals.quickChatSpendUsd, 0);
   });
 });

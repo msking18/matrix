@@ -73,11 +73,11 @@ describe('cold-resume & context ledger', () => {
       assert.equal(reloaded.lastTurnIndex, 3);
       assert.equal(reloaded.pinned.length, 1);
 
-      const impLoc = { mode: 'impromptu' as const, globalDbPath: join(dir, 'global.db'), scopeKey: 'impromptu:c1' };
+      const impLoc = { mode: 'quick_chat' as const, globalDbPath: join(dir, 'global.db'), scopeKey: 'quick_chat:c1' };
       const impPath = resolveLedgerFilePath(impLoc);
       assert.ok(impPath && impPath.includes('ledgers'));
       saveChatLedger(impLoc, createEmptyLedger(impLoc.scopeKey));
-      assert.equal(loadChatLedger(impLoc).scopeKey, 'impromptu:c1');
+      assert.equal(loadChatLedger(impLoc).scopeKey, 'quick_chat:c1');
     } finally {
       try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
     }

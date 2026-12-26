@@ -7,7 +7,7 @@ import { classifyToolError, formatStructuredToolError } from '../src/server/turn
 import { ToolLoopDetector } from '../src/server/turns/guidance/loop-detector.ts';
 import { evaluatePrematureFailure } from '../src/server/turns/guidance/failure-gate.ts';
 import { lintToolDefinitions } from '../src/server/turns/guidance/tool-registry-lint.ts';
-import { getModeToolDefinitions } from '../src/server/turns/agent-tools-defs.ts';
+import { getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-defs.ts';
 import { detectSubAgentIssues } from '../src/server/subagents/subagent-completion.helper.ts';
 
 describe('Agent Guidance & Tool-Error Recovery', () => {
@@ -46,7 +46,7 @@ describe('Agent Guidance & Tool-Error Recovery', () => {
   });
 
   it('classifyToolError and formatStructuredToolError enforce error classes, repetition detail, and untrusted delimiters', () => {
-    const perm = classifyToolError('read_file', 'Access denied for protected folder "C:\\x\\.matrix"', 'impromptu');
+    const perm = classifyToolError('read_file', 'Access denied for protected folder "C:\\x\\.matrix"', 'quick_chat');
     assert.equal(perm.class, 'permission');
     assert.equal(perm.retryable, false);
 
@@ -56,7 +56,7 @@ describe('Agent Guidance & Tool-Error Recovery', () => {
     const state = classifyToolError('edit_file', 'File changed since last read');
     assert.equal(state.class, 'state');
 
-    const missing = classifyToolError('read_file', 'Path not found: "test_file.txt"', 'impromptu');
+    const missing = classifyToolError('read_file', 'Path not found: "test_file.txt"', 'quick_chat');
     assert.equal(missing.code, 'PATH_NOT_FOUND');
     assert.equal(missing.retryable, false);
 
@@ -137,9 +137,9 @@ describe('Agent Guidance & Tool-Error Recovery', () => {
     assert.equal(n3.shouldNudge, false);
   });
 
-  it('lintToolDefinitions reports 0 issues for built-in project and impromptu tool catalogs', () => {
+  it('lintToolDefinitions reports 0 issues for built-in project and quick chat tool catalogs', () => {
     assert.deepEqual(lintToolDefinitions(getModeToolDefinitions('project')), []);
-    const impTools = getModeToolDefinitions('impromptu');
+    const impTools = getModeToolDefinitions('quick_chat');
     assert.deepEqual(lintToolDefinitions(impTools), []);
     const impNames = new Set(impTools.map((t) => t.name));
     assert.equal(impNames.has('check_subagent'), true);

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
-import { extractMcpImageAttachments, normalizeValidBase64 } from '../src/server/turns/agent-tools-image.helper.ts';
-import { runCallMcpToolWithImages, type McpToolRegistryLike } from '../src/server/turns/agent-tools-mcp.helper.ts';
+import { extractMcpImageAttachments, normalizeValidBase64 } from '../src/server/turns/tools/agent-tools-image.helper.ts';
+import { runCallMcpToolWithImages, type McpToolRegistryLike } from '../src/server/turns/tools/agent-tools-mcp.helper.ts';
 
 describe('MCP image extraction & DLP regression', () => {
   it('prefers intact imageDataUrl over omitted/redacted content[] blocks', () => {

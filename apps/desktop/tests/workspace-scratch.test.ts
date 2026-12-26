@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureMatrixGitExcluded, resolveProjectScratchDir } from '../src/server/workspace/workspace-scratch.helper.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
 import { isProtectedPathOrCommand } from '../../../packages/security-vault/src/index.ts';
 
 describe('Hybrid Storage: .git/info/exclude & global per-conversation scratchDir', () => {

@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { resolveSandboxSpawnSpec } from '../../../packages/sandbox/src/index.ts';
 import { CustomizationsScanner } from '../src/server/customizations/customizations-scanner.ts';
 import { SkillsManagerService } from '../src/server/customizations/skills-manager-service.ts';
-import { BackgroundTaskManager } from '../src/server/turns/background-task-manager.ts';
+import { BackgroundTaskManager } from '../src/server/turns/runtime/background-task-manager.ts';
 
 describe('Wave 4: Sandbox Overhaul & Matrix Bundled Skills', () => {
   it('resolves docker, bwrap, sandbox-exec, and honest HOST_CLEAN_ENV_AST fallback specs', () => {

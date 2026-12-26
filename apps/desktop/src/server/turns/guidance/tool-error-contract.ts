@@ -40,7 +40,7 @@ const TOOL_EXAMPLES: Record<string, string> = {
 export function classifyToolError(
   toolName: string,
   rawError: string,
-  mode?: 'project' | 'impromptu',
+  mode?: 'project' | 'quick_chat',
 ): ErrorClassification {
   const err = String(rawError || '');
 
@@ -49,7 +49,7 @@ export function classifyToolError(
       code: 'PERMISSION_DENIED',
       class: 'permission',
       retryable: false,
-      fix: mode === 'impromptu'
+      fix: mode === 'quick_chat'
         ? 'Do NOT retry this denied action. Omit targetDir to use the Quick Chat scratch folder, or ask the user to approve a different folder.'
         : 'Do NOT retry this denied action. Stay within the approved project workspace and report the blocked path to the user.',
       alternative: 'Stop targeting the blocked path and explain what folder or approval is needed from the user.',
@@ -116,7 +116,7 @@ export function classifyToolError(
       code: 'PATH_NOT_FOUND',
       class: 'input',
       retryable: false,
-      fix: mode === 'impromptu'
+      fix: mode === 'quick_chat'
         ? 'Verify the file name with list_files or search_files, and omit targetDir to stay in the Quick Chat scratch folder.'
         : 'Use list_files or search_files to confirm the exact workspace-relative path before retrying.',
       example: TOOL_EXAMPLES.list_files,
@@ -146,7 +146,7 @@ export function formatStructuredToolError(params: {
   toolName: string;
   rawError: string;
   attempt: number;
-  mode?: 'project' | 'impromptu';
+  mode?: 'project' | 'quick_chat';
   untrustedDetail?: string;
 }): { structured: StructuredToolError; wireText: string } {
   const cls = classifyToolError(params.toolName, params.rawError, params.mode);

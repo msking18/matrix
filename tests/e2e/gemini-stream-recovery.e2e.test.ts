@@ -12,7 +12,7 @@ import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-p
 import { handleTurnSseStream } from '../../apps/desktop/src/server/http/sse-turn-route.ts';
 import { installMockDom, MockDomNode } from './agenda4-workbench-governance.helpers.ts';
 
-describe('Gemini streaming, thinking=auto & Impromptu UI recovery', () => {
+describe('Gemini streaming, thinking=auto & Quick Chat UI recovery', () => {
   it('1. GeminiAdapter: detects 3.x thinking, enables includeThoughts on auto, surfaces fetch cause & chunk errors', async () => {
     const mockFetch: FetchLike = async (url) => {
       if (String(url).endsWith('/models')) {
@@ -104,7 +104,7 @@ describe('Gemini streaming, thinking=auto & Impromptu UI recovery', () => {
     const prevES = globalThis.EventSource;
     (globalThis as unknown as { EventSource: typeof MockES }).EventSource = MockES;
     try {
-      const { openTurnSseStream } = await import('../../apps/desktop/src/ui/components/harness-composer-helpers.js');
+      const { openTurnSseStream } = await import('../../apps/desktop/src/ui/components/harness/harness-composer-helpers.js');
       let disconnects = 0;
       const es = openTurnSseStream({ runId: 'r1', liveTurn: { applyEvent: () => false }, isActive: () => true, onTerminal: () => undefined, onDisconnect: () => { disconnects += 1; } }) as unknown as MockES;
       for (let i = 0; i < 4; i++) es.onerror?.();
@@ -126,9 +126,9 @@ describe('Gemini streaming, thinking=auto & Impromptu UI recovery', () => {
     const { mountNodeHarnessView } = await import('../../apps/desktop/src/ui/views/node-harness.view.js');
     const container = new MockDomNode('MAIN');
     await mountNodeHarnessView(container as never, {
-      state: { harnessTarget: { mode: 'impromptu', conversationId: 'imp-orphan' }, activeProvider: 'gemini', activeModelId: 'gemini-3.8-flash' },
+      state: { harnessTarget: { mode: 'quick_chat', conversationId: 'imp-orphan' }, activeProvider: 'gemini', activeModelId: 'gemini-3.8-flash' },
       invokeIpc: async (ch: string) => {
-        if (ch === 'impromptu:getTranscript') {
+        if (ch === 'quickChat:getTranscript') {
           return {
             conversation: { id: 'imp-orphan', title: 'Quick Chat', provider: 'gemini', modelId: 'gemini-3.8-flash' },
             transcript: [
@@ -144,7 +144,7 @@ describe('Gemini streaming, thinking=auto & Impromptu UI recovery', () => {
     const textDump = (n: MockDomNode): string => [n.textContent, ...n.children.map(textDump)].join(' ');
     assert.ok(textDump(container).includes('INTERRUPTED'), 'Expected orphaned STREAMING turn without activeRunId to render INTERRUPTED rather than stuck STREAMING');
 
-    const { createHarnessTrailController } = await import('../../apps/desktop/src/ui/components/harness-stream-renderer.js');
+    const { createHarnessTrailController } = await import('../../apps/desktop/src/ui/components/harness/harness-stream-renderer.js');
     const trailHost = new MockDomNode('DIV');
     const tr = createHarnessTrailController(trailHost as never, {});
     const live = tr.beginStreamingTurn('t-err', 'gemini', 'gemini-3.8-flash');

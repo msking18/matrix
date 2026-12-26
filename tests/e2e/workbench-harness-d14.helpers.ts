@@ -14,22 +14,22 @@ export interface SseFrame {
 }
 
 export const D14_NEW_UI_ASSETS: ReadonlyArray<{ path: string; mime: string }> = [
-  { path: '/styles/harness.css', mime: 'text/css' },
-  { path: '/components/folder-picker-modal.js', mime: 'application/javascript' },
-  { path: '/components/launchpad-lists.js', mime: 'application/javascript' },
-  { path: '/components/promote-project-modal.js', mime: 'application/javascript' },
-  { path: '/components/dag-layout-engine.js', mime: 'application/javascript' },
-  { path: '/components/dag-canvas-interactions.js', mime: 'application/javascript' },
-  { path: '/components/dag-canvas-toolbar.js', mime: 'application/javascript' },
-  { path: '/components/dag-node-card.js', mime: 'application/javascript' },
-  { path: '/components/automations-modal.js', mime: 'application/javascript' },
-  { path: '/components/harness-header.js', mime: 'application/javascript' },
-  { path: '/components/harness-side-drawer.js', mime: 'application/javascript' },
-  { path: '/components/harness-stream-renderer.js', mime: 'application/javascript' },
-  { path: '/components/harness-composer.js', mime: 'application/javascript' },
+  { path: '/styles/harness/harness.css', mime: 'text/css' },
+  { path: '/components/modals/folder-picker-modal.js', mime: 'application/javascript' },
+  { path: '/components/shell/launchpad-lists.js', mime: 'application/javascript' },
+  { path: '/components/modals/promote-project-modal.js', mime: 'application/javascript' },
+  { path: '/components/dag/dag-layout-engine.js', mime: 'application/javascript' },
+  { path: '/components/dag/dag-canvas-interactions.js', mime: 'application/javascript' },
+  { path: '/components/dag/dag-canvas-toolbar.js', mime: 'application/javascript' },
+  { path: '/components/dag/dag-node-card.js', mime: 'application/javascript' },
+  { path: '/components/automations/automations-modal.js', mime: 'application/javascript' },
+  { path: '/components/harness/harness-header.js', mime: 'application/javascript' },
+  { path: '/components/inspector/harness-side-drawer.js', mime: 'application/javascript' },
+  { path: '/components/harness/harness-stream-renderer.js', mime: 'application/javascript' },
+  { path: '/components/harness/harness-composer.js', mime: 'application/javascript' },
   { path: '/views/node-harness.view.js', mime: 'application/javascript' },
-  { path: '/components/mcp-skill-modals.js', mime: 'application/javascript' },
-  { path: '/components/memory-inspector.js', mime: 'application/javascript' },
+  { path: '/components/vault/mcp-skill-modals.js', mime: 'application/javascript' },
+  { path: '/components/vault/memory-inspector.js', mime: 'application/javascript' },
 ];
 
 type IpcEnvelope<T> = { ok: boolean; result?: T; error?: string };
@@ -113,7 +113,7 @@ export function seedAgMemoryFixtures(agMemoryDataDir: string, workspaceDir: stri
     `);
     const insMem = wsDb.prepare('INSERT OR REPLACE INTO memories (id, slug, title, summary, category, tags_json, files_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     insMem.run('mem-arch-1', 'arch', 'OAuth Gateway Arch', 'Loopback-only SSE + SQLite WAL.', 'architecture', '["sse","sqlite"]', '["src/auth.ts"]', 'active', '2026-11-19T10:00:00Z', '2026-11-19T10:00:00Z');
-    insMem.run('mem-dec-1', 'adr-1', 'ADR-01 Session Isolation', 'Impromptu chats remain read-only.', 'decision', '["adr"]', '["src/policy.ts"]', 'active', '2026-11-19T11:00:00Z', '2026-11-19T11:00:00Z');
+    insMem.run('mem-dec-1', 'adr-1', 'ADR-01 Session Isolation', 'Quick Chats remain read-only.', 'decision', '["adr"]', '["src/policy.ts"]', 'active', '2026-11-19T11:00:00Z', '2026-11-19T11:00:00Z');
     insMem.run('mem-ses-1', 'ses-1', 'Session Log: Init', 'Promoted chat into workspace.', 'session', '["session"]', '["README.md"]', 'active', '2026-11-19T12:00:00Z', '2026-11-19T12:00:00Z');
     wsDb.prepare('INSERT OR REPLACE INTO dead_ends (id, error_pattern, attempted_solution, root_cause, files_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       'de-e2e-1', 'EBUSY unlinking SQLite WAL', 'Immediate rmSync while open', 'Handle stayed open across workspace switch', '["src/runtime.ts"]', '2026-11-19T09:00:00Z',

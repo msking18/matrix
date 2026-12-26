@@ -59,8 +59,8 @@ export function openGlobalRegistry(
   }
 }
 
-/** Computes an ISO-8601 lower bound for Impromptu usage totals based on the active FinOps timeframe. */
-export function resolveImpromptuSinceIso(dateDay: string, timeframe?: FinOpsTimeframe): string | undefined {
+/** Computes an ISO-8601 lower bound for Quick Chat usage totals based on the active FinOps timeframe. */
+export function resolveQuickChatSinceIso(dateDay: string, timeframe?: FinOpsTimeframe): string | undefined {
   if (!timeframe || timeframe === 'all') return undefined;
   if (timeframe === 'today') return dateDay ? `${dateDay}T00:00:00.000Z` : undefined;
   if (timeframe === 'live') return new Date(Date.now() - 86_400_000).toISOString();

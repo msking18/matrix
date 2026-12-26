@@ -11,7 +11,7 @@ import { CustomizationsScanner } from '../src/server/customizations/customizatio
 import { formatScopedRulesContext, parseRuleFrontmatter } from '../src/server/customizations/rule-frontmatter.helper.ts';
 import { openOrCreateProjectWorkspace } from '../src/server/project/project-init-helper.ts';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
-import { getModeToolDefinitions } from '../src/server/turns/agent-tools-defs.ts';
+import { getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-defs.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import { WorkspaceService } from '../src/server/workspace/workspace-service.ts';
 

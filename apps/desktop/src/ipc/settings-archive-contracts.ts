@@ -1,6 +1,6 @@
 /**
  * @fileoverview Typed IPC channel contracts for Global+Project Settings, Archive/Delete
- * lifecycle (Conversations, Features, Impromptu, Workspaces), File Search, Stack Detection,
+ * lifecycle (Conversations, Features, Quick Chat, Workspaces), File Search, Stack Detection,
  * and Context Compaction.
  */
 import type {
@@ -48,6 +48,8 @@ export interface SettingsArchiveIpcChannelMap {
   'settings:updateGlobal': { req: MatrixSettingsPatch; res: EffectiveSettingsPayload };
   'settings:updateProjectOverrides': { req: MatrixSettingsPatch; res: EffectiveSettingsPayload };
   'settings:resetProjectOverrides': { req: undefined; res: EffectiveSettingsPayload };
+  'quickChat:delete': { req: { conversationId: string }; res: { conversationId: string; deleted: boolean } };
+  // DEV_COMPAT(MX-141): remove legacy impromptu:delete channel before v1.0.0 release
   'impromptu:delete': { req: { conversationId: string }; res: { conversationId: string; deleted: boolean } };
   'workspace:remove': {
     req: { workspaceDir: string; deleteWorktrees?: boolean };
@@ -65,7 +67,7 @@ export interface SettingsArchiveIpcChannelMap {
   'conversation:compactNode': { req: { nodeId: string; focus?: string }; res: CompactNodeResult };
   'conversation:export': {
     req: {
-      mode: 'project' | 'impromptu';
+      mode: 'project' | 'quick_chat' | 'impromptu'; // DEV_COMPAT(MX-141): drop 'impromptu' before v1.0.0
       format: ConversationExportFormat;
       nodeId?: string;
       conversationId?: string;

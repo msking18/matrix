@@ -1,9 +1,9 @@
 /** @fileoverview Perspective 0: Home (Recent Projects, Add Project drawer, and Quick Chats). */
-import { h } from '../components/dom.js';
-import { mxButton, mxSegmented, mxStatus, mxSwitch } from '../components/mx-primitives.js';
-import { openMxDrawer } from '../components/mx-overlays.js';
-import { attachBrowseButton } from '../components/folder-picker-modal.js';
-import { buildWorkspaceBuckets, createImpromptuCard, createWorkspacesCard } from '../components/launchpad-lists.js';
+import { h } from '../components/core/dom.js';
+import { mxButton, mxSegmented, mxStatus, mxSwitch } from '../components/core/mx-primitives.js';
+import { openMxDrawer } from '../components/core/mx-overlays.js';
+import { attachBrowseButton } from '../components/modals/folder-picker-modal.js';
+import { buildWorkspaceBuckets, createQuickChatCard, createWorkspacesCard } from '../components/shell/launchpad-lists.js';
 
 const baseName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop() || String(dir || '');
 
@@ -135,7 +135,7 @@ function renderActiveBanner(ctx) {
 export async function mountLaunchpadView(container, ctx) {
   const [regRes, impRes] = await Promise.allSettled([
     ctx?.invokeIpc?.('workspace:listRegistry', { includeArchived: true }),
-    ctx?.invokeIpc?.('impromptu:list', { includeArchived: true }),
+    ctx?.invokeIpc?.('quickChat:list', { includeArchived: true }),
   ]);
   const regData = regRes.status === 'fulfilled' && regRes.value ? regRes.value : { active: [], archived: [] };
   const impData = impRes.status === 'fulfilled' && impRes.value ? impRes.value : { active: [], archived: [] };
@@ -149,11 +149,11 @@ export async function mountLaunchpadView(container, ctx) {
   const refresh = () => mountLaunchpadView(container, ctx);
 
   const workspaces = createWorkspacesCard(ctx, buckets, refresh, openProjectAndNavigate);
-  const impromptu = createImpromptuCard(ctx, impData, refresh);
+  const quickChat = createQuickChatCard(ctx, impData, refresh);
   const repaint = () => {
     const q = filterIn.value || '';
     workspaces.render(viewMode, q);
-    impromptu.render(viewMode, q);
+    quickChat.render(viewMode, q);
   };
   filterIn.addEventListener('input', repaint);
   repaint();
@@ -185,5 +185,5 @@ export async function mountLaunchpadView(container, ctx) {
     ),
   );
 
-  container.replaceChildren(h('div', { className: 'mx-home-view' }, header, renderActiveBanner(ctx), workspaces.card, impromptu.card));
+  container.replaceChildren(h('div', { className: 'mx-home-view' }, header, renderActiveBanner(ctx), workspaces.card, quickChat.card));
 }

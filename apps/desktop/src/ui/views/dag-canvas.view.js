@@ -2,17 +2,17 @@
  * @fileoverview Interactive Full-Viewport Project Conversation Graph Canvas (`ADR D14`)
  * with Warm Obsidian Glass nodes, drag-to-connect ports, group holsters, auto-layout, and marquee selection.
  */
-import { addOpts, mk } from '../components/dag-workbench-drawer.js';
-import { openCreateConversationModal, openGroupManagerModal, openLinkConversationsModal } from '../components/dag-graph-modals.js';
-import { promptArchiveNode, promptDeleteNode } from '../components/confirm-modal.js';
-import { openAutomationsModal } from '../components/automations-modal.js';
-import { openImportConversationsModal } from '../components/import-conversations-modal.js';
-import { computeChildSpawnPos, computeNodeLayout, NODE_H, NODE_W } from '../components/dag-layout-engine.js';
-import { buildDagToolbar } from '../components/dag-canvas-toolbar.js';
-import { accentOf, renderNodeCards } from '../components/dag-node-card.js';
-import { attachCanvasInteractions } from '../components/dag-canvas-interactions.js';
-import { buildDagSelectionBar } from '../components/dag-selection-bar.js';
-import { filterGraph, mkSvg, renderEdges, renderGroupFrames } from '../components/dag-canvas-render.js';
+import { addOpts, mk } from '../components/dag/dag-workbench-drawer.js';
+import { openCreateConversationModal, openGroupManagerModal, openLinkConversationsModal } from '../components/dag/dag-graph-modals.js';
+import { promptArchiveNode, promptDeleteNode } from '../components/modals/confirm-modal.js';
+import { openAutomationsModal } from '../components/automations/automations-modal.js';
+import { openImportConversationsModal } from '../components/modals/import-conversations-modal.js';
+import { computeChildSpawnPos, computeNodeLayout, NODE_H, NODE_W } from '../components/dag/dag-layout-engine.js';
+import { buildDagToolbar } from '../components/dag/dag-canvas-toolbar.js';
+import { accentOf, renderNodeCards } from '../components/dag/dag-node-card.js';
+import { attachCanvasInteractions } from '../components/dag/dag-canvas-interactions.js';
+import { buildDagSelectionBar } from '../components/dag/dag-selection-bar.js';
+import { filterGraph, mkSvg, renderEdges, renderGroupFrames } from '../components/dag/dag-canvas-render.js';
 
 const PAD = 48;
 const mkBtn = (cls, text, onclick, aria) => { const b = mk('button', cls, text, null, { type: 'button', onclick }); if (aria) b.setAttribute('aria-label', aria); return b; };

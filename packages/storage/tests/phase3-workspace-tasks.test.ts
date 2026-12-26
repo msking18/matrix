@@ -1,12 +1,12 @@
 /**
  * @fileoverview TDD tests for Phase 3 SQLite Task Graph Storage
- * (`workspace_tasks`, `task_dependencies`, `WorkspaceTasksRepository`, & `ImpromptuTasksStore`).
+ * (`workspace_tasks`, `task_dependencies`, `WorkspaceTasksRepository`, & `QuickChatTasksStore`).
  */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { applyMigrations, MatrixDatabase, WorkspaceTasksRepository } from '../src/index.ts';
-import { ImpromptuStore } from '../../../apps/desktop/src/server/registry/quick-chat-store.ts';
+import { QuickChatStore } from '../../../apps/desktop/src/server/registry/quick-chat-store.ts';
 
 function openRepo(): { db: MatrixDatabase; repo: WorkspaceTasksRepository } {
   const db = new MatrixDatabase(':memory:');
@@ -146,10 +146,10 @@ test('4. cloneIncompleteTasksForBranch clones non-terminal tasks & remaps intra-
   } finally { db.close(); }
 });
 
-test('5. ImpromptuTasksStore checklist CRUD, reconcile, and ON DELETE CASCADE', () => {
+test('5. QuickChatTasksStore checklist CRUD, reconcile, and ON DELETE CASCADE', () => {
   const rawDb = new DatabaseSync(':memory:');
   try {
-    const store = new ImpromptuStore(rawDb);
+    const store = new QuickChatStore(rawDb);
     const conv = store.create({ id: 'imp-1', title: 'Scratch' });
     const setRes = store.tasks.setTasks(conv.id, [{ title: 'Step 1', status: 'completed' }, { title: 'Step 2', status: 'in_progress' }]);
     assert.equal(setRes.length, 2);
@@ -166,7 +166,7 @@ test('5. ImpromptuTasksStore checklist CRUD, reconcile, and ON DELETE CASCADE', 
     assert.equal(store.tasks.list(conv.id).length, 2);
 
     store.delete(conv.id);
-    const remaining = rawDb.prepare('SELECT COUNT(*) AS cnt FROM impromptu_tasks WHERE conversation_id = ?').get(conv.id) as { cnt: number };
+    const remaining = rawDb.prepare('SELECT COUNT(*) AS cnt FROM quick_chat_tasks WHERE conversation_id = ?').get(conv.id) as { cnt: number };
     assert.equal(Number(remaining.cnt), 0);
   } finally { rawDb.close(); }
 });

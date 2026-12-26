@@ -9,14 +9,14 @@ import type { ModelPricing } from '../../../../../packages/metering/src/index.ts
 import type { TurnsRepository } from '../../../../../packages/storage/src/index.ts';
 import type { TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
-import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
-import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator } from '../turns/turn-usage-recorder.ts';
-import { buildStepWireMessages } from '../turns/context-compactor.helper.ts';
+import type { ToolExecContext } from '../turns/tools/agent-tools-executor.ts';
+import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator } from '../turns/context/turn-usage-recorder.ts';
+import { buildStepWireMessages } from '../turns/context/context-compactor.helper.ts';
 import { registerSubCheckpoint } from '../turns/turn-revert-service.ts';
 import { resolveEffectiveMaxOutputTokens } from '../registry/matrix-settings.helper.ts';
 import { buildSubAgentContext, executeSubAgentToolCalls, finalizeSubAgentFailure, finalizeSubAgentSuccess, isModel404, setupSubAgentDagAndStore } from './subagent-context.helper.ts';
 import { ToolLoopDetector } from '../turns/guidance/loop-detector.ts';
-import { appendReminderToLastToolMessage, formatSystemReminder } from '../turns/step-reminders.helper.ts';
+import { appendReminderToLastToolMessage, formatSystemReminder } from '../turns/runtime/step-reminders.helper.ts';
 
 type RoleCfg = { provider: ProviderId; modelId: string; apiKeyId?: string | null; thinkingLevel?: ThinkingLevel };
 /** Orchestration & role model routing settings shape (compatible with MatrixSettings). */
@@ -34,7 +34,7 @@ export interface SubAgentDelegationParams {
   subagentId?: string; fastPath?: boolean; task: string; role?: string; targetFiles?: string[]; thinkingLevel?: ThinkingLevel;
   priorMessages?: ChatMessage[]; consumeUserInputs?: () => string[]; onStep?: (step: SubAgentStepLog) => void; onCleanupNode?: (childNodeId: string) => void;
   workspaceSettings?: ToolExecContext['workspaceSettings']; authorizeTool?: ToolExecContext['authorizeTool']; depth: number; isolation?: 'shared' | 'worktree';
-  parentTarget: { mode: 'project' | 'impromptu'; workspaceId?: string; projectId?: string; nodeId?: string; turnId?: string; checkpointId?: string; provider: ProviderId; modelId: string; apiKeyId?: string | null; isTemporary?: boolean };
+  parentTarget: { mode: 'project' | 'quick_chat'; workspaceId?: string; projectId?: string; nodeId?: string; turnId?: string; checkpointId?: string; provider: ProviderId; modelId: string; apiKeyId?: string | null; isTemporary?: boolean };
   parentTurnId?: string; parentCheckpointId?: string;
   budgetUsd?: number | null; budgetTokens?: number | null; maxSteps?: number;
   getLiveBudget?: () => { budgetUsd?: number | null; budgetTokens?: number | null; maxSteps?: number };

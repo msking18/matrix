@@ -11,8 +11,8 @@ import { parseToolCallArgs } from '../../../packages/llm-gateway/src/adapters/ad
 import { streamOpenAICompatChat } from '../../../packages/llm-gateway/src/adapters/cloud-streams.ts';
 import type { StreamChunk } from '../../../packages/shared-types/src/index.ts';
 import { applySettingsPatch, DEFAULT_MATRIX_SETTINGS, resolveEffectiveMaxOutputTokens } from '../src/server/registry/matrix-settings.helper.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { createToolAuthorizer } from '../src/server/turns/turn-runner-helpers.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';

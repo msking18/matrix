@@ -10,8 +10,8 @@ import type {
 import type { AgentTaskStatus, AgentTaskView } from '../../ipc/agent-tasks-contracts.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
-import type { ImpromptuTaskItemInput, ImpromptuTaskRecord } from '../registry/impromptu-tasks-store.ts';
-import type { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
+import type { QuickChatTaskItemInput, QuickChatTaskRecord } from '../registry/quick-chat-tasks-store.ts';
+import type { TaskMutationTracker } from '../turns/runtime/turn-tasks-sync.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 
 /** Dependencies shared by `agentTasks:*` IPC handler factories. */
@@ -32,9 +32,9 @@ export function toProjectTaskView(t: WorkspaceTaskRecord): AgentTaskView {
   };
 }
 
-export function toImpromptuTaskView(t: ImpromptuTaskRecord): AgentTaskView {
+export function toQuickChatTaskView(t: QuickChatTaskRecord): AgentTaskView {
   return {
-    id: t.id, mode: 'impromptu', projectId: null, nodeId: null, conversationId: t.conversationId,
+    id: t.id, mode: 'quick_chat', projectId: null, nodeId: null, conversationId: t.conversationId,
     parentTaskId: null, title: t.title, description: t.description, status: t.status,
     ownerKind: 'node', ownerId: t.conversationId, sortOrder: t.sortOrder, resultSummary: t.resultSummary,
     sourceKind: null, sourceId: null, blockedBy: [], isReady: t.status === 'pending',
@@ -43,13 +43,13 @@ export function toImpromptuTaskView(t: ImpromptuTaskRecord): AgentTaskView {
 }
 
 export function assertChecklistOnly(item: Record<string, unknown>, op: string): void {
-  if (item.parentTaskId != null && item.parentTaskId !== '') throw new Error(`Impromptu ${op} does not support parentTaskId.`);
-  if (Array.isArray(item.blockedBy) && item.blockedBy.length > 0) throw new Error(`Impromptu ${op} does not support blockedBy.`);
-  if (item.ownerKind !== undefined && item.ownerKind !== 'node') throw new Error(`Impromptu ${op} does not support ownerKind.`);
-  if (item.ownerId != null && item.ownerId !== '') throw new Error(`Impromptu ${op} does not support ownerId.`);
+  if (item.parentTaskId != null && item.parentTaskId !== '') throw new Error(`Quick Chat ${op} does not support parentTaskId.`);
+  if (Array.isArray(item.blockedBy) && item.blockedBy.length > 0) throw new Error(`Quick Chat ${op} does not support blockedBy.`);
+  if (item.ownerKind !== undefined && item.ownerKind !== 'node') throw new Error(`Quick Chat ${op} does not support ownerKind.`);
+  if (item.ownerId != null && item.ownerId !== '') throw new Error(`Quick Chat ${op} does not support ownerId.`);
 }
 
-export function toImpromptuItem(item: SetTaskItemInput): ImpromptuTaskItemInput {
+export function toQuickChatItem(item: SetTaskItemInput): QuickChatTaskItemInput {
   assertChecklistOnly(item as unknown as Record<string, unknown>, 'task');
   return { id: item.id, title: item.title, description: item.description, status: item.status, sortOrder: item.sortOrder, resultSummary: item.resultSummary };
 }
@@ -77,7 +77,7 @@ export function resolveProjectScope(deps: AgentTasksIpcHandlerDeps, workspaceId?
 
 export function requireConvId(conversationId?: string): string {
   const id = conversationId?.trim();
-  if (!id) throw new Error('conversationId is required in impromptu mode.');
+  if (!id) throw new Error('conversationId is required in quick_chat mode.');
   return id;
 }
 
@@ -90,7 +90,7 @@ export function filterTaskStatus(tasks: AgentTaskView[], status?: AgentTaskStatu
 export function notifyTaskUpdated(
   deps: AgentTasksIpcHandlerDeps,
   p: {
-    mode: 'project' | 'impromptu'; scopeKey: string; workspaceId?: string; projectId?: string | null;
+    mode: 'project' | 'quick_chat'; scopeKey: string; workspaceId?: string; projectId?: string | null;
     nodeId?: string | null; conversationId?: string | null; action: string; tasks: AgentTaskView[];
     task?: AgentTaskView; deletedTaskId?: string; editSummary?: string;
   },

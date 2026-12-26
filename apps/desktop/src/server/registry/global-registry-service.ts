@@ -1,6 +1,6 @@
 /**
  * @fileoverview Global Matrix registry SQLite service (`~/.matrix/global.db`) managing
- * cross-workspace project history, archival state, and the global {@link ImpromptuStore} (ADR D14).
+ * cross-workspace project history, archival state, and the global {@link QuickChatStore} (ADR D14).
  */
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -22,8 +22,8 @@ import { NotificationStore } from './notifications-store.ts';
 import { PluginsStore } from './plugins-store.ts';
 import { WebhooksStore } from './webhooks-store.ts';
 import { createGlobalVaultStore, type GlobalVaultStore } from './global-vault-store.ts';
-import { ImpromptuStore } from './quick-chat-store.ts';
-import { resolveImpromptuTempRoot } from '../turns/quick-chat-workspace.helper.ts';
+import { QuickChatStore } from './quick-chat-store.ts';
+import { resolveQuickChatTempRoot } from '../turns/guards/quick-chat-workspace.helper.ts';
 
 /** Configuration options for {@link GlobalRegistryService}. */
 export interface GlobalRegistryOptions {
@@ -37,11 +37,11 @@ function resolveGlobalDbPath(explicitPath?: string): string {
   return resolve(candidate);
 }
 
-/** Manages the machine-wide `~/.matrix/global.db` workspace registry and impromptu chats. */
+/** Manages the machine-wide `~/.matrix/global.db` workspace registry and quick chats. */
 export class GlobalRegistryService {
   readonly #dbPath: string;
   readonly #db: DatabaseSync;
-  readonly #impromptu: ImpromptuStore;
+  readonly #quickChats: QuickChatStore;
   readonly #settings: GlobalSettingsStore;
   readonly apiTokens: ApiTokensStore;
   readonly automationInbox: AutomationInboxStore;
@@ -63,7 +63,7 @@ export class GlobalRegistryService {
     if (!isMemory) this.#db.exec('PRAGMA journal_mode = WAL;');
     this.#db.exec('PRAGMA foreign_keys = ON;');
     ensureWorkspaceRegistrySchema(this.#db);
-    this.#impromptu = new ImpromptuStore(this.#db, resolveImpromptuTempRoot(this.#dbPath));
+    this.#quickChats = new QuickChatStore(this.#db, resolveQuickChatTempRoot(this.#dbPath));
     this.#settings = new GlobalSettingsStore(this.#db);
     this.apiTokens = new ApiTokensStore(this.#db);
     this.automationInbox = new AutomationInboxStore(this.#db);
@@ -78,9 +78,14 @@ export class GlobalRegistryService {
     return this.#dbPath;
   }
 
-  /** Global impromptu conversation and transcript repository backed by `global.db`. */
-  get impromptu(): ImpromptuStore {
-    return this.#impromptu;
+  /** Global quick chat conversation and transcript repository backed by `global.db`. */
+  get quickChats(): QuickChatStore {
+    return this.#quickChats;
+  }
+
+  // DEV_COMPAT(MX-141): remove legacy impromptu getter before v1.0.0 release
+  get impromptu(): QuickChatStore {
+    return this.#quickChats;
   }
 
   /** Global user preferences store backed by `user_settings` in `global.db`. */

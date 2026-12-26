@@ -124,7 +124,7 @@ export class TurnsRepository {
     return hydrateTurnsWithEvents(turnRows, eventRows);
   }
 
-  /** Transactionally inserts a batch of turns and their nested events (used for Impromptu promotion). */
+  /** Transactionally inserts a batch of turns and their nested events (used for Quick Chat promotion). */
   insertBatch(turns: Array<PersistedNodeTurn>): void {
     if (turns.length === 0) return;
     this.#db.transaction(() => {

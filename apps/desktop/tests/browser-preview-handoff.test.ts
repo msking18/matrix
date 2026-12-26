@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyHeadlessBrowserArgs, extractBrowserImageFrame, isBrowserMcpServer } from '../src/server/customizations/browser-preview.helper.ts';
-import { parseCognitiveHandoff } from '../src/ui/components/harness-handoff-card.js';
+import { parseCognitiveHandoff } from '../src/ui/components/harness/harness-handoff-card.js';
 
 describe('browser-preview.helper', () => {
   it('detects browser MCP servers and enforces headless args by default', () => {

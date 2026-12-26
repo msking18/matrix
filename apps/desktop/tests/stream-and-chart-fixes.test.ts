@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTurnStreamEmitter } from '../src/server/turns/stream-event-emitter.ts';
-import { computeRetryBudgets, parsePayloadTooLargeError, resolveProactiveHistoryCharLimit, trimHistoryToCharBudget } from '../src/server/turns/prompt-budget.ts';
+import { computeRetryBudgets, parsePayloadTooLargeError, resolveProactiveHistoryCharLimit, trimHistoryToCharBudget } from '../src/server/turns/context/prompt-budget.ts';
 import { buildFinOpsSpendSeries } from '../src/features/dashboard/finops-timeframe.ts';
 import type { UsageLedgerRecord } from '../../../packages/shared-types/src/index.ts';
 
@@ -94,7 +94,7 @@ describe('Stream & FinOps Chart Fixes', () => {
       createTextNode: (t: string) => Object.assign(new MockEl('#text'), { textContent: t }),
     } as never;
     try {
-      const { buildSpendVelocityChart } = await import('../src/ui/components/finops-charts.js');
+      const { buildSpendVelocityChart } = await import('../src/ui/components/finops/finops-charts.js');
       const card = buildSpendVelocityChart([
         { label: '10:00', spendUsd: 0.0001746, tokens: 22000 },
         { label: '11:00', spendUsd: 0, tokens: 0 },
@@ -126,7 +126,7 @@ describe('Stream & FinOps Chart Fixes', () => {
       createTextNode: (t: string) => Object.assign(new MockEl('#text'), { textContent: t }),
     } as never;
     try {
-      const { createHarnessTrailController } = await import('../src/ui/components/harness-stream-renderer.js');
+      const { createHarnessTrailController } = await import('../src/ui/components/harness/harness-stream-renderer.js');
       const host = new MockEl('DIV');
       const trail = createHarnessTrailController(host as never, {});
       const live = trail.beginStreamingTurn('t-1', 'groq', 'openai/gpt-oss-20b');
@@ -155,12 +155,12 @@ describe('Stream & FinOps Chart Fixes', () => {
     assert.ok(trimmed[0]!.content.length <= 10_000);
     const parsed = parsePayloadTooLargeError(new Error('groq HTTP 413: Limit 8000, Requested 9494'));
     assert.deepEqual(parsed, { matched: true, limitTokens: 8000 });
-    const budgets = computeRetryBudgets({ input: { mode: 'impromptu', prompt: 'build an RPS game' }, limitTokens: 8000, sysLen: 4000, toolsActive: true });
+    const budgets = computeRetryBudgets({ input: { mode: 'quick_chat', prompt: 'build an RPS game' }, limitTokens: 8000, sysLen: 4000, toolsActive: true });
     assert.ok(budgets.maxHistoryChars <= 4000 && budgets.maxRulesChars <= 2400);
   });
 
   it('createThoughtPacer paces fast reasoning bursts word-by-word in rAF mode and drains immediately in headless mode', async () => {
-    const { createThoughtPacer } = await import('../src/ui/components/stream-frame-scheduler.js');
+    const { createThoughtPacer } = await import('../src/ui/components/core/stream-frame-scheduler.js');
     const sample = 'First analyze the board geometry, then compare win conditions across Rock Paper Scissors mechanics.';
     const paced = createThoughtPacer({ canRaf: true, baseCharsPerSec: 220 });
     paced.enqueue(sample);

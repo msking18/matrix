@@ -16,8 +16,8 @@ import { buildUpsertStoredEntry } from '../src/server/customizations/mcp-pool-ro
 import { detectInlineSecretKeys, importSelectedMcpServers } from '../src/server/customizations/mcp-import-wizard.helper.ts';
 import { McpDiagnosticsService } from '../src/server/customizations/mcp-diagnostics.helper.ts';
 import { McpHttpSessionPool } from '../src/server/customizations/mcp-http-pool.helper.ts';
-import { resolveMcpToolApprovalDecision } from '../src/server/turns/mcp-approval-policy.helper.ts';
-import { mapToolToCapability } from '../src/server/turns/tool-approval-broker.ts';
+import { resolveMcpToolApprovalDecision } from '../src/server/turns/guards/mcp-approval-policy.helper.ts';
+import { mapToolToCapability } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { createHeadlessMatrixRuntime } from '../../../packages/agent-runtime/src/headless-runtime.ts';
 
 const safeRm = (d: string) => { try { rmSync(d, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore */ } };
@@ -110,7 +110,7 @@ describe('Final Architect Review Targeted Fixes', () => {
     assert.equal(statusAtDelete, 'stopped');
 
     const root = mkdtempSync(join(tmpdir(), 'matrix-headless-vault-'));
-    const rt = createHeadlessMatrixRuntime({ globalDir: join(root, 'global'), impromptu: true });
+    const rt = createHeadlessMatrixRuntime({ globalDir: join(root, 'global'), quickChat: true });
     try {
       assert.equal(rt.mcpRegistry.getVaultStore(), rt.globalRegistry.vault);
     } finally { rt.close(); safeRm(root); }

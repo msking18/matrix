@@ -35,9 +35,9 @@ import { McpOAuthService } from '../customizations/mcp-oauth-service.ts';
 import { McpSessionPool } from '../customizations/mcp-session-pool.helper.ts';
 import { createWorkbenchIpcHandlers } from '../ipc/workbench-ipc-handlers.ts';
 import { AgentTurnRunner } from '../turns/agent-turn-runner.ts';
-import { FileLeaseGuard } from '../turns/file-lease-guard.ts';
-import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
-import { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
+import { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
+import { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
+import { TaskMutationTracker } from '../turns/runtime/turn-tasks-sync.helper.ts';
 
 export type { ProvenanceBlamePayload };
 
@@ -67,8 +67,10 @@ export interface BootstrappedControlPlane {
  * `ToolApprovalBroker`, `AgentTurnRunner`, and `DesktopIpcRouter`.
  */
 export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspaceOptions = {}): Promise<BootstrappedControlPlane> {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.MATRIX_ENV === 'production';
+  const effectiveSeedDemo = isProd ? false : options.seedDemo;
   const initialDir = options.workspaceDir === null ? null : resolve(options.workspaceDir ?? process.cwd());
-  const globalRegistry = openGlobalRegistry(options, initialDir);
+  const globalRegistry = openGlobalRegistry({ ...options, seedDemo: effectiveSeedDemo }, initialDir);
   const eventBus = new DaemonEventBus();
   const notificationService = new NotificationService({ store: globalRegistry.notifications, eventBus });
   notificationService.start();
@@ -98,7 +100,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
     runtimeOptions: {
       masterPassphrase: options.masterPassphrase, mcpGlobalPath: options.mcpGlobalPath,
       skillsGlobalDir: options.skillsGlobalDir, rulesGlobalDir: options.rulesGlobalDir,
-      agMemoryDataDir: options.agMemoryDataDir, seedDemo: options.seedDemo, globalDbPath: globalRegistry.dbPath,
+      agMemoryDataDir: options.agMemoryDataDir, seedDemo: effectiveSeedDemo, globalDbPath: globalRegistry.dbPath,
       globalMcpPool, globalMcpHttpPool, mcpDiagnostics, mcpOAuth, fileLeaseGuard, pluginManager,
     },
     getActiveTurnCount: (wsId) => turnRunner?.getActiveTurnCount(wsId) ?? 0,

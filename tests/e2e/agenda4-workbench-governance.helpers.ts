@@ -67,8 +67,9 @@ export function installMockDom(): { createFragment: () => MockDomNode } {
 }
 
 export function collectTextTokens(node: MockDomNode, out: Array<{ parent: string; text: string }> = []): Array<{ parent: string; text: string }> {
+  const parentTag = (node as unknown as { _p?: string })._p || 'ROOT';
   if (node.tagName === '#text') {
-    if (/(?:^|\s)#{1,6}\s|\*\*|__|~~|`/.test(node.textContent)) out.push({ parent: (node as unknown as { _p?: string })._p || 'ROOT', text: node.textContent });
+    if (parentTag !== 'CODE' && parentTag !== 'PRE' && /(?:^|\s)#{1,6}\s|\*\*|__|~~|`/.test(node.textContent)) out.push({ parent: parentTag, text: node.textContent });
   }
   for (const c of node.children) {
     (c as unknown as { _p?: string })._p = node.tagName;

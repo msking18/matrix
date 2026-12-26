@@ -8,11 +8,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { applyMigrations, DagRepository, MatrixDatabase, UsageLedgerRepository } from '../../../packages/storage/src/index.ts';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
-import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
-import { resolveCoordinatorTurnConfig } from '../src/server/turns/strict-coordinator.helper.ts';
-import { recordTurnUsageLedger } from '../src/server/turns/turn-usage-recorder.ts';
+import { QuickChatStore } from '../src/server/registry/quick-chat-store.ts';
+import { resolveCoordinatorTurnConfig } from '../src/server/turns/guards/strict-coordinator.helper.ts';
+import { recordTurnUsageLedger } from '../src/server/turns/context/turn-usage-recorder.ts';
 
-test('conversation_nodes and impromptu_conversations persist thinkingLevel and orchestrateEnabled', () => {
+test('conversation_nodes and quick_chat_conversations persist thinkingLevel and orchestrateEnabled', () => {
   const dir = mkdtempSync(join(tmpdir(), 'matrix-persist-'));
   try {
     const db = new MatrixDatabase(join(dir, 'matrix.db'));
@@ -31,7 +31,7 @@ test('conversation_nodes and impromptu_conversations persist thinkingLevel and o
     db.close();
 
     const impDb = new DatabaseSync(join(dir, 'global.db'));
-    const imp = new ImpromptuStore(impDb, join(dir, 'tmp'));
+    const imp = new QuickChatStore(impDb, join(dir, 'tmp'));
     const conv = imp.create({ title: 'Imp Flash', provider: 'gemini', modelId: 'gemini-3.8-flash', thinkingLevel: 'high', orchestrateEnabled: true });
     assert.equal(conv.thinkingLevel, 'high');
     assert.equal(conv.orchestrateEnabled, true);

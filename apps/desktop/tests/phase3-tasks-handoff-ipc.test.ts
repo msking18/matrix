@@ -84,23 +84,23 @@ describe('Phase 3 Task 4: agentTasks:* IPC, Preload & Branch/Handoff/Arena/Promo
       const bgTasks = await cp.router.handle('tasks:list', undefined);
       assert.deepEqual(bgTasks, { tasks: [] });
 
-      const { conversation } = await cp.router.handle('impromptu:create', { title: 'Scratchpad' });
-      const impScope = `impromptu:${conversation.id}`;
-      await cp.router.handle('agentTasks:set', { mode: 'impromptu', conversationId: conversation.id, tasks: [{ id: 'i1', title: 'Step A' }] });
-      const impCreated = await cp.router.handle('agentTasks:create', { mode: 'impromptu', conversationId: conversation.id, task: { title: 'Step B' } });
-      await cp.router.handle('agentTasks:update', { mode: 'impromptu', conversationId: conversation.id, taskId: 'i1', patch: { status: 'completed' } });
-      const impReordered = await cp.router.handle('agentTasks:reorder', { mode: 'impromptu', conversationId: conversation.id, orderedIds: [impCreated.task.id, 'i1'] });
+      const { conversation } = await cp.router.handle('quickChat:create', { title: 'Scratchpad' });
+      const impScope = `quick_chat:${conversation.id}`;
+      await cp.router.handle('agentTasks:set', { mode: 'quick_chat', conversationId: conversation.id, tasks: [{ id: 'i1', title: 'Step A' }] });
+      const impCreated = await cp.router.handle('agentTasks:create', { mode: 'quick_chat', conversationId: conversation.id, task: { title: 'Step B' } });
+      await cp.router.handle('agentTasks:update', { mode: 'quick_chat', conversationId: conversation.id, taskId: 'i1', patch: { status: 'completed' } });
+      const impReordered = await cp.router.handle('agentTasks:reorder', { mode: 'quick_chat', conversationId: conversation.id, orderedIds: [impCreated.task.id, 'i1'] });
       assert.deepEqual(impReordered.tasks.map((t: AgentTaskView) => t.id), [impCreated.task.id, 'i1']);
-      assert.equal(impReordered.tasks[0]!.mode, 'impromptu');
-      await cp.router.handle('agentTasks:delete', { mode: 'impromptu', conversationId: conversation.id, taskId: impCreated.task.id });
-      const impList = await cp.router.handle('agentTasks:list', { mode: 'impromptu', conversationId: conversation.id });
+      assert.equal(impReordered.tasks[0]!.mode, 'quick_chat');
+      await cp.router.handle('agentTasks:delete', { mode: 'quick_chat', conversationId: conversation.id, taskId: impCreated.task.id });
+      const impList = await cp.router.handle('agentTasks:list', { mode: 'quick_chat', conversationId: conversation.id });
       assert.equal(impList.tasks.length, 1);
       assert.equal(cp.taskMutationTracker.consumeUserEdits(impScope).length, 5);
-      assert.ok(busEvents.some((e) => e.payload.mode === 'impromptu' && e.payload.scopeKey === impScope));
+      assert.ok(busEvents.some((e) => e.payload.mode === 'quick_chat' && e.payload.scopeKey === impScope));
     } finally { cp.close(); safeRm(dir); }
   });
 
-  it('2. clones incomplete tasks across forkNode, createNode, hotSwapNodeModel, forkArena, and impromptu:promoteToProject in isolation', async () => {
+  it('2. clones incomplete tasks across forkNode, createNode, hotSwapNodeModel, forkArena, and quickChat:promoteToProject in isolation', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'p3-t4-clone-'));
     const cp = await makeControlPlane(dir);
     try {
@@ -160,9 +160,9 @@ describe('Phase 3 Task 4: agentTasks:* IPC, Preload & Branch/Handoff/Arena/Promo
       await assert.rejects(() => cp.router.handle('agentTasks:set', { mode: 'project', workspaceId: wsId, nodeId: srcId, tasks: [{ title: '  ' }] }), /empty/);
       await assert.rejects(() => cp.router.handle('agentTasks:list', { mode: 'project', workspaceId: wsId, scope: 'node' }), /requires nodeId/);
 
-      const { conversation } = await cp.router.handle('impromptu:create', { title: 'Promote Chat' });
+      const { conversation } = await cp.router.handle('quickChat:create', { title: 'Promote Chat' });
       await cp.router.handle('agentTasks:set', {
-        mode: 'impromptu', conversationId: conversation.id,
+        mode: 'quick_chat', conversationId: conversation.id,
         tasks: [
           { id: 'imp-done', title: 'Finished', status: 'completed' },
           { id: 'imp-act', title: 'Build UI', status: 'in_progress' },
@@ -171,20 +171,20 @@ describe('Phase 3 Task 4: agentTasks:* IPC, Preload & Branch/Handoff/Arena/Promo
       });
       const promoteDir = join(dir, 'promoted-ws');
       mkdirSync(promoteDir, { recursive: true });
-      const promoted = await cp.router.handle('impromptu:promoteToProject', {
+      const promoted = await cp.router.handle('quickChat:promoteToProject', {
         conversationId: conversation.id, mode: 'LOCAL', path: promoteDir, title: 'Promoted Epic',
       });
       const promotedTasks = await cp.router.handle('agentTasks:list', { mode: 'project', nodeId: promoted.nodeId });
       assert.equal(promotedTasks.tasks.length, 2);
       assert.equal(promotedTasks.tasks[0]!.title, 'Build UI');
       assert.equal(promotedTasks.tasks[0]!.status, 'pending');
-      assert.equal(promotedTasks.tasks[0]!.sourceKind, 'impromptu_promote');
+      assert.equal(promotedTasks.tasks[0]!.sourceKind, 'quick_chat_promote');
       assert.equal(promotedTasks.tasks[0]!.sourceId, 'imp-act');
 
       await cp.router.handle('agentTasks:update', {
         mode: 'project', taskId: promotedTasks.tasks[0]!.id, patch: { status: 'completed', title: 'Changed in project' },
       });
-      const impAfter = await cp.router.handle('agentTasks:list', { mode: 'impromptu', conversationId: conversation.id });
+      const impAfter = await cp.router.handle('agentTasks:list', { mode: 'quick_chat', conversationId: conversation.id });
       assert.equal(impAfter.tasks.find((t: AgentTaskView) => t.id === 'imp-act')?.status, 'in_progress');
       assert.equal(impAfter.tasks.find((t: AgentTaskView) => t.id === 'imp-act')?.title, 'Build UI');
     } finally { cp.close(); safeRm(dir); }

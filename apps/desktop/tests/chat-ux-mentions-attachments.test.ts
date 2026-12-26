@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildInlineMentionToken, collectSubmitMentions, hydrateDraftInlineMentions, parseInlineMentions,
-} from '../src/ui/components/harness-composer-mentions.js';
+} from '../src/ui/components/harness/harness-composer-mentions.js';
 import {
   persistTurnAttachments, readStoredAttachmentBase64, resolveStoredAttachmentPath,
-} from '../src/server/turns/attachment-storage.helper.ts';
+} from '../src/server/turns/context/attachment-storage.helper.ts';
 import {
   isRedundantSubAgentSystemMsg, isSubAgentAckContent,
-} from '../src/ui/components/harness-suback-card.js';
+} from '../src/ui/components/harness/harness-suback-card.js';
 import { buildHandoffMarkdown } from '../src/server/project/project-graph-overlay.helper.ts';
 
 describe('Chat UX: Inline @ Mentions (1A), Disk Attachments (2A), Sub-Agent Ack Cards (3A)', () => {

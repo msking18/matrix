@@ -4,7 +4,7 @@
  */
 import type { ChatMessage, ProviderId } from '../../../../../../packages/shared-types/src/index.ts';
 import type { PersistedTurnView } from '../../../ipc/harness-contracts.ts';
-import { estimateTokens } from '../context-window.helper.ts';
+import { estimateTokens } from '../context/context-window.helper.ts';
 import type { CacheSwapState } from './cache-state.ts';
 import { classifyResumeIntent, type ResumeProfile } from './intent-router.ts';
 import type { ChatContextLedger, LedgerSegment } from './ledger-schema.ts';

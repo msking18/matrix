@@ -16,7 +16,7 @@ export interface ParsedCliArgs {
   printPrompt?: string; outputFormat: CliOutputFormat;
   provider?: ProviderId; modelId?: string; thinkingLevel?: ThinkingLevel;
   files: string[]; dirs: string[];
-  continueLatest: boolean; resumeNodeId?: string; forkNodeId?: string; impromptu: boolean;
+  continueLatest: boolean; resumeNodeId?: string; forkNodeId?: string; quickChat: boolean;
   permissionMode?: CliPermissionMode; allowedTools: string[]; yes: boolean;
   maxSteps?: number; maxBudgetUsd?: number; noConfidenceGate: boolean; noWebSearch: boolean; showThinking: boolean;
   json: boolean; stdin: boolean; readOnly: boolean; forkable: boolean;
@@ -39,7 +39,7 @@ function parsePositiveNum(flag: string, raw: string, integer: boolean): number {
 export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): ParsedCliArgs {
   const out: ParsedCliArgs = {
     positionals: [], help: false, explicitDb: false, cwd: resolve(defaultCwd),
-    outputFormat: 'text', files: [], dirs: [], continueLatest: false, impromptu: false,
+    outputFormat: 'text', files: [], dirs: [], continueLatest: false, quickChat: false,
     allowedTools: [], yes: false, noConfidenceGate: false, noWebSearch: false, showThinking: false,
     json: false, stdin: false, readOnly: false, forkable: false, trust: false,
   };
@@ -76,7 +76,7 @@ export function parseCliArgs(argv: string[], defaultCwd = process.cwd()): Parsed
       case '-h': case '--help': out.help = true; break;
       case '-c': case '--continue': out.continueLatest = true; break;
       case '-y': case '--yes': out.yes = true; break;
-      case '--impromptu': out.impromptu = true; break;
+      case '--quick-chat': case '--impromptu': out.quickChat = true; break; // DEV_COMPAT(MX-141)
       case '--no-confidence-gate': out.noConfidenceGate = true; break;
       case '--no-web-search': out.noWebSearch = true; break;
       case '--show-thinking': out.showThinking = true; break;

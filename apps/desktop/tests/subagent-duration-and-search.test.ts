@@ -7,9 +7,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { runSearchFiles } from '../src/server/turns/agent-tools-fs.helper.ts';
-import { addUsageSample, createUsageAccumulator, resolveAvgLlmLatencyMs } from '../src/server/turns/turn-usage-recorder.ts';
-import { buildSubAgentTranscript } from '../src/ui/components/harness-composer-helpers.js';
+import { runSearchFiles } from '../src/server/turns/tools/agent-tools-fs.helper.ts';
+import { addUsageSample, createUsageAccumulator, resolveAvgLlmLatencyMs } from '../src/server/turns/context/turn-usage-recorder.ts';
+import { buildSubAgentTranscript } from '../src/ui/components/harness/harness-composer-helpers.js';
 
 describe('sub-agent duration & search_files single-file dirPath', () => {
   it('preserves start and completion timestamps on single-turn sub-agent transcript', () => {

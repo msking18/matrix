@@ -1,7 +1,7 @@
 /** @fileoverview Unit tests verifying historical replay does not auto-open browser pane or emit browser_idle. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyStreamStatusEvent } from '../src/ui/components/harness-stream-status.helper.js';
+import { applyStreamStatusEvent } from '../src/ui/components/harness/harness-stream-status.helper.js';
 
 function createStubEnv() {
   const stepEvents: any[] = [];

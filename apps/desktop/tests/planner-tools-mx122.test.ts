@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NormalizedToolDefinition } from '../../../packages/shared-types/src/index.ts';
-import { createCoordinatorEditGuard, filterStrictCoordinatorTools } from '../src/server/turns/strict-coordinator.helper.ts';
-import { buildStepWireMessages } from '../src/server/turns/context-compactor.helper.ts';
-import { getModeToolDefinitions } from '../src/server/turns/agent-tools-defs.ts';
+import { createCoordinatorEditGuard, filterStrictCoordinatorTools } from '../src/server/turns/guards/strict-coordinator.helper.ts';
+import { buildStepWireMessages } from '../src/server/turns/context/context-compactor.helper.ts';
+import { getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-defs.ts';
 
 const mkTool = (name: string): NormalizedToolDefinition => ({
   name,

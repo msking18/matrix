@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { DagRepository, TurnsRepository } from '../../packages/storage/src/index.ts';
 import { listAllProjectMemories } from '../../packages/memory-bridge/src/index.ts';
 import { bootstrapWorkspaceControlPlane } from '../../apps/desktop/src/index.ts';
-import { executeAgentTool } from '../../apps/desktop/src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool } from '../../apps/desktop/src/server/turns/tools/agent-tools-executor.ts';
 import { revertConversationToTurn } from '../../apps/desktop/src/server/turns/turn-revert-service.ts';
 import { resolveSubAgentModel, runSubAgentDelegation } from '../../apps/desktop/src/server/subagents/subagent-runner.ts';
 
@@ -49,9 +49,9 @@ describe('Wave 11-Points E2E Integration (Items 2, 4, 5, 7, 11)', () => {
       assert.equal(graph.nodes.some((n) => n.type === 'FeatureEpicNode'), false);
       assert.equal(graph.nodes.filter((n) => n.id === created.node.id).length, 1);
 
-      const { conversation } = await plane.router.handle('impromptu:create', { title: 'Scratchpad' });
+      const { conversation } = await plane.router.handle('quickChat:create', { title: 'Scratchpad' });
       const promoDir = join(rootDir, 'promoted-parent');
-      const promo = await plane.router.handle('impromptu:promoteToProject', {
+      const promo = await plane.router.handle('quickChat:promoteToProject', {
         conversationId: conversation.id, mode: 'NEW', path: promoDir, name: 'promoted-app', nodeTitle: 'Promoted',
       });
       const promoGraph = await plane.router.handle('dag:getWorkspaceGraph', {});
@@ -130,7 +130,7 @@ describe('Wave 11-Points E2E Integration (Items 2, 4, 5, 7, 11)', () => {
 
       const res = await revertConversationToTurn({
         db: plane.db, workspaceDir: wsDir, dagRepo: new DagRepository(plane.db),
-        impromptuStore: { getTurnById: () => undefined, deleteTurnsFromIndex: () => 0 } as never,
+        quickChatStore: { getTurnById: () => undefined, deleteTurnsFromIndex: () => 0 } as never,
         turnRunner: { abortAndAwaitScope: async () => false },
       }, { mode: 'project', nodeId: rootNodeId, targetTurnId: 'turn-1' });
 

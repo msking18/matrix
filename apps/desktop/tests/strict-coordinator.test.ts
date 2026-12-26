@@ -1,23 +1,23 @@
 /** @fileoverview Unit and integration tests for Strict Coordinator orchestration, fast-path sub-agents, Quick Chat delegation, and swarm continuations. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getModeToolDefinitions, executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { createCoordinatorEditGuard, filterStrictCoordinatorTools, resolveCoordinatorTurnConfig } from '../src/server/turns/strict-coordinator.helper.ts';
+import { getModeToolDefinitions, executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { createCoordinatorEditGuard, filterStrictCoordinatorTools, resolveCoordinatorTurnConfig } from '../src/server/turns/guards/strict-coordinator.helper.ts';
 import { areSpawnCallsParallelSafe } from '../src/server/turns/turn-finalizer.helper.ts';
 import { setupSubAgentDagAndStore } from '../src/server/subagents/subagent-context.helper.ts';
 import { buildSubAgentToolHooks } from '../src/server/subagents/turn-subagent-wiring.helper.ts';
 import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
 import { NodeContinuationQueue } from '../src/server/turns/turn-continuation-queue.ts';
-import { subscribeSwarmContinuations } from '../src/server/turns/swarm-continuation.helper.ts';
+import { subscribeSwarmContinuations } from '../src/server/turns/runtime/swarm-continuation.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import { applySettingsPatch, DEFAULT_MATRIX_SETTINGS, resolveSweetSpotCapTokens } from '../src/server/registry/matrix-settings.helper.ts';
-import { computeEffectiveContextBudget } from '../src/server/turns/context-window.helper.ts';
+import { computeEffectiveContextBudget } from '../src/server/turns/context/context-window.helper.ts';
 import { isProtectedPathOrCommand } from '../../../packages/security-vault/src/index.ts';
 import { applyOpenRouterThinking } from '../../../packages/llm-gateway/src/adapters/thinking-mapper.ts';
-import { createImpromptuToolAuthorizer, execImpromptuShellCommandAsync, resolveImpromptuCallTarget, resolveImpromptuTempRoot } from '../src/server/turns/quick-chat-workspace.helper.ts';
-import { IMPROMPTU_SPAWN_SUBAGENT_TOOL } from '../src/server/turns/agent-tools-schemas.helper.ts';
+import { createQuickChatToolAuthorizer, execQuickChatShellCommandAsync, resolveQuickChatCallTarget, resolveQuickChatTempRoot } from '../src/server/turns/guards/quick-chat-workspace.helper.ts';
+import { QUICK_CHAT_SPAWN_SUBAGENT_TOOL } from '../src/server/turns/tools/agent-tools-schemas.helper.ts';
 import { SubAgentManager } from '../src/server/subagents/subagent-manager.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 
 describe('Strict Coordinator & Fast-Path Delegation', () => {
   it('resolveCoordinatorTurnConfig switches to Orchestrator only when enabled & distinct, preserving Executor defaults', () => {
@@ -94,13 +94,13 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.equal(createdNodes, 1);
   });
 
-  it('Quick Chat (impromptu) exposes spawn_subagent and wires shared-tree sub-agent execution', async () => {
-    assert.ok(getModeToolDefinitions('impromptu').some((t) => t.name === 'spawn_subagent'));
+  it('Quick Chat exposes spawn_subagent and wires shared-tree sub-agent execution', async () => {
+    assert.ok(getModeToolDefinitions('quick_chat').some((t) => t.name === 'spawn_subagent'));
     let seenTask = '';
     const hooks = buildSubAgentToolHooks({
       ws: null,
       fsWorkingDir: process.cwd(),
-      parentTarget: { mode: 'impromptu', provider: 'gemini', modelId: 'gemini-2.5-flash' },
+      parentTarget: { mode: 'quick_chat', provider: 'gemini', modelId: 'gemini-2.5-flash' },
       sig: new AbortController().signal,
       emitProgress: () => {},
       resolveAdapter: async () => ({
@@ -108,17 +108,17 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
         adapter: {
           chatStream: async function* (req) {
             seenTask = String(req.messages.at(-1)?.content ?? '');
-            yield { type: 'text', text: 'Impromptu sub-agent done.' };
+            yield { type: 'text', text: 'Quick Chat sub-agent done.' };
           },
         } as any,
       }),
       executeTool: async () => ({ output: 'ok' }),
     });
-    const res = await executeAgentTool({ mode: 'impromptu', spawnSubagent: hooks.spawnSubagent, authorizeTool: async () => ({ allowed: true, workingDir: process.cwd() }) }, { id: 's1', name: 'spawn_subagent', arguments: { task: 'Check quick chat file', isolation: 'worktree' } });
+    const res = await executeAgentTool({ mode: 'quick_chat', spawnSubagent: hooks.spawnSubagent, authorizeTool: async () => ({ allowed: true, workingDir: process.cwd() }) }, { id: 's1', name: 'spawn_subagent', arguments: { task: 'Check quick chat file', isolation: 'worktree' } });
     const parsed = JSON.parse(res.output);
     assert.equal(parsed.ok, true);
     assert.equal(seenTask, 'Check quick chat file');
-    assert.match(parsed.summary, /Impromptu sub-agent done/);
+    assert.match(parsed.summary, /Quick Chat sub-agent done/);
   });
 
   it('subscribeSwarmContinuations wakes parent node once per swarm on completion/conflict', async () => {
@@ -182,10 +182,11 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
 
   it('isProtectedPathOrCommand allows Quick Chat temp/quick-chat (and legacy temp/impromptu) while blocking .matrix internals', () => {
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\quick-chat\\imp-123').blocked, false);
+    // DEV_COMPAT(MX-141): drop legacy temp/impromptu assertion before v1.0.0 release
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\impromptu\\imp-123').blocked, false);
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\global.db').blocked, true);
     assert.equal(isProtectedPathOrCommand('C:\\Users\\foo\\.matrix\\temp\\other').blocked, true);
-    assert.match(resolveImpromptuTempRoot('C:\\Users\\foo\\.matrix\\global.db'), /temp[/\\]quick-chat$/);
+    assert.match(resolveQuickChatTempRoot('C:\\Users\\foo\\.matrix\\global.db'), /temp[/\\]quick-chat$/);
   });
 
   it('applyOpenRouterThinking forwards xhigh and max directly across OpenRouter models', () => {
@@ -203,7 +204,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.deepEqual(p4.reasoning, { effort: 'max' });
   });
 
-  it('createImpromptuToolAuthorizer coalesces concurrent in-flight approvals and SubAgentManager tracks Quick Chat runs', async () => {
+  it('createQuickChatToolAuthorizer coalesces concurrent in-flight approvals and SubAgentManager tracks Quick Chat runs', async () => {
     let reqCount = 0;
     const broker = new ToolApprovalBroker();
     const origReq = broker.requestApproval.bind(broker);
@@ -215,7 +216,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
       return out;
     };
     const store: any = { get: () => ({ id: 'imp-1', workingDir: undefined, approvedCapabilities: [] }), getDefaultTempDir: () => process.cwd(), setWorkspacePolicy: () => {} };
-    const auth = createImpromptuToolAuthorizer({ runId: 'r1', conversationId: 'imp-1', impromptuStore: store, approvalBroker: broker, signal: new AbortController().signal, emitStatus: () => {} });
+    const auth = createQuickChatToolAuthorizer({ runId: 'r1', conversationId: 'imp-1', quickChatStore: store, approvalBroker: broker, signal: new AbortController().signal, emitStatus: () => {} });
     const pA = auth('subAgentSpawn', { id: '1', name: 'spawn_subagent', arguments: { task: 'a' } });
     const pB = auth('subAgentSpawn', { id: '2', name: 'spawn_subagent', arguments: { task: 'b' } });
     assert.equal(reqCount, 1);
@@ -229,7 +230,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
       ws: null,
       subagentManager: mgr,
       fsWorkingDir: process.cwd(),
-      parentTarget: { mode: 'impromptu', nodeId: 'imp-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
+      parentTarget: { mode: 'quick_chat', nodeId: 'imp-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
       sig: new AbortController().signal,
       emitProgress: () => {},
       resolveAdapter: async () => ({ apiKeyId: null, adapter: { chatStream: async function* () { yield { type: 'text', text: 'done' }; } } as any }),
@@ -241,7 +242,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
 
   it('Quick Chat resolves relative targetDir against fallbackDir, keeps workingDir on Allow Once, blocks app.asar, and exposes background', async () => {
     const scratch = 'C:\\Users\\foo\\.matrix\\temp\\quick-chat\\imp-1';
-    const tgt = resolveImpromptuCallTarget({ id: '1', name: 'read_file', arguments: { filePath: 'a.txt', targetDir: '.' } }, scratch);
+    const tgt = resolveQuickChatCallTarget({ id: '1', name: 'read_file', arguments: { filePath: 'a.txt', targetDir: '.' } }, scratch);
     assert.equal(tgt.proposedDir, scratch);
 
     const updates: Array<Record<string, unknown>> = [];
@@ -254,7 +255,7 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
       getDefaultTempDir: () => scratch,
       setWorkspacePolicy: (_id: string, patch: Record<string, unknown>) => { updates.push(patch); },
     };
-    const auth = createImpromptuToolAuthorizer({ runId: 'r2', conversationId: 'imp-1', impromptuStore: store, approvalBroker: broker, signal: new AbortController().signal, emitStatus: () => {} });
+    const auth = createQuickChatToolAuthorizer({ runId: 'r2', conversationId: 'imp-1', quickChatStore: store, approvalBroker: broker, signal: new AbortController().signal, emitStatus: () => {} });
     const p = auth('fileRead', { id: '2', name: 'read_file', arguments: { filePath: 'C:\\Temp\\other\\note.txt' } });
     broker.resolveApproval(ids[0]!, { approved: true, alwaysAllow: false, workingDir: 'C:\\Temp\\other' });
     const res = await p;
@@ -262,14 +263,14 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
     assert.equal(updates.length, 0);
 
     assert.equal(isProtectedPathOrCommand('C:\\Program Files\\Matrix\\resources\\app.asar\\index.js').blocked, true);
-    assert.equal('background' in (IMPROMPTU_SPAWN_SUBAGENT_TOOL.parametersSchema.properties as Record<string, unknown>), true);
+    assert.equal('background' in (QUICK_CHAT_SPAWN_SUBAGENT_TOOL.parametersSchema.properties as Record<string, unknown>), true);
   });
 
-  it('execImpromptuShellCommandAsync does not block event loop and cancels promptly on AbortSignal', async () => {
+  it('execQuickChatShellCommandAsync does not block event loop and cancels promptly on AbortSignal', async () => {
     const ac = new AbortController();
     let timerFired = false;
     const t0 = Date.now();
-    const p = execImpromptuShellCommandAsync({
+    const p = execQuickChatShellCommandAsync({
       cwd: process.cwd(),
       command: 'node -e "setTimeout(()=>{}, 10000)"',
       bypassSandbox: true,

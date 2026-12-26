@@ -17,7 +17,7 @@ import {
 import { createEmptyLedger, mergeLedgerUpdate } from '../src/server/turns/ledger/ledger-schema.ts';
 import { loadChatLedger, saveChatLedger } from '../src/server/turns/ledger/ledger-store.ts';
 import { createColdResumeConfirmer, prepareTurnLedger, rebuildLedgerFromTranscript } from '../src/server/turns/ledger/turn-ledger-bridge.helper.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 
 function makeTurn(turnIndex: number, role: 'user' | 'assistant', content: string): PersistedTurnView {
   return {

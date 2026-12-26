@@ -1,22 +1,22 @@
 /**
  * @fileoverview FinOps breakdown aggregators for providers, models, registered
- * projects, and impromptu conversations (`apps/desktop`).
+ * projects, and quick chat conversations (`apps/desktop`).
  */
 
 import type { ProviderId, UsageLedgerRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type {
-  FinOpsImpromptuBreakdownRow,
   FinOpsModelBreakdownRow,
   FinOpsProjectBreakdownRow,
   FinOpsProviderBreakdownRow,
+  FinOpsQuickChatBreakdownRow,
   FinOpsUsageMetrics,
 } from '../../ipc/finops-contracts.ts';
 import type { FinOpsTimeframe } from '../../ipc/harness-contracts.ts';
-import type { ImpromptuUsageRecord } from '../../server/registry/impromptu-usage-ledger.ts';
+import type { QuickChatUsageRecord } from '../../server/registry/quick-chat-usage-ledger.ts';
 import { filterUsageAndSpansByTimeframe } from './finops-timeframe.ts';
 
-/** Impromptu usage record input for FinOps breakdown aggregation. */
-export type ImpromptuUsageInput = ImpromptuUsageRecord;
+/** Quick Chat usage record input for FinOps breakdown aggregation. */
+export type QuickChatUsageInput = QuickChatUsageRecord;
 
 /** Project usage group input for cross-project FinOps breakdown aggregation. */
 export interface ProjectUsageGroupInput {
@@ -61,10 +61,10 @@ function finalizeMetrics<T extends FinOpsUsageMetrics>(m: T): T {
   };
 }
 
-/** Projects an {@link ImpromptuUsageRecord} into a synthetic {@link UsageLedgerRecord}. */
-export function toSyntheticUsageRow(r: ImpromptuUsageInput): UsageLedgerRecord {
+/** Projects a {@link QuickChatUsageRecord} into a synthetic {@link UsageLedgerRecord}. */
+export function toSyntheticUsageRow(r: QuickChatUsageInput): UsageLedgerRecord {
   return {
-    id: r.id, projectId: 'impromptu', conversationNodeId: r.conversationId, apiKeyId: r.apiKeyId,
+    id: r.id, projectId: 'quick_chat', conversationNodeId: r.conversationId, apiKeyId: r.apiKeyId,
     provider: r.provider, requestedModelId: r.requestedModelId, modelId: r.modelId,
     wasModelSwapped: r.requestedModelId !== r.modelId, role: 'planner',
     inputTokens: r.inputTokens, outputTokens: r.outputTokens,
@@ -146,10 +146,10 @@ export function buildProjectBreakdown(
   return rows.sort((a, b) => (b.totalSpendUsd !== a.totalSpendUsd ? b.totalSpendUsd - a.totalSpendUsd : b.totalTokens !== a.totalTokens ? b.totalTokens - a.totalTokens : a.projectName.localeCompare(b.projectName)));
 }
 
-/** Aggregates scoped impromptu usage rows by `conversationId::provider::modelId`. */
-export function buildImpromptuBreakdown(scopedImpromptu: ImpromptuUsageInput[]): FinOpsImpromptuBreakdownRow[] {
-  const byConv = new Map<string, FinOpsImpromptuBreakdownRow>();
-  for (const r of scopedImpromptu) {
+/** Aggregates scoped quick chat usage rows by `conversationId::provider::modelId`. */
+export function buildQuickChatBreakdown(scopedQuickChat: QuickChatUsageInput[]): FinOpsQuickChatBreakdownRow[] {
+  const byConv = new Map<string, FinOpsQuickChatBreakdownRow>();
+  for (const r of scopedQuickChat) {
     const key = `${r.conversationId}::${r.provider}::${r.modelId}`;
     const cur = byConv.get(key) ?? { conversationId: r.conversationId, conversationTitle: r.conversationTitle, provider: r.provider, modelId: r.modelId, ...emptyMetrics() };
     if (!cur.conversationTitle && r.conversationTitle) cur.conversationTitle = r.conversationTitle;

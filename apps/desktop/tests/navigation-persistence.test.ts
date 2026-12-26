@@ -4,10 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createChatTabsManager } from '../src/ui/components/chat-tabs-manager.js';
-import { createShellNavHistory } from '../src/ui/components/shell-nav-history.js';
-import { DEFAULT_SHORTCUTS, matchesShortcut, normalizeChord } from '../src/ui/components/keyboard-shortcuts.js';
-import { renderGroupFrames } from '../src/ui/components/dag-canvas-render.js';
+import { createChatTabsManager } from '../src/ui/components/shell/chat-tabs-manager.js';
+import { createShellNavHistory } from '../src/ui/components/shell/shell-nav-history.js';
+import { DEFAULT_SHORTCUTS, matchesShortcut, normalizeChord } from '../src/ui/components/core/keyboard-shortcuts.js';
+import { renderGroupFrames } from '../src/ui/components/dag/dag-canvas-render.js';
 
 type MockEl = {
   tagName: string; className: string; textContent: string; title: string; hidden: boolean; disabled: boolean;
@@ -106,7 +106,7 @@ describe('Navigation persistence & return-to-chat UX', () => {
         state: {
           workspaceId: 'ws-1', workspaceDir: '/repo', workspaceName: 'Repo', activeView: 'harness',
           conversations: [{ id: 'n1', data: { label: 'Auth Fix' } }, { id: 'n2', data: { label: 'Tests' } }],
-          impromptuConversations: [], openWorkspaces: [], visibleHarnessTargets: [],
+          quickChatConversations: [], openWorkspaces: [], visibleHarnessTargets: [],
         },
         invokeIpc: async () => ({}), switchView: async () => {}, showToast: () => {},
       };
@@ -196,7 +196,7 @@ describe('Navigation persistence & return-to-chat UX', () => {
 
       tabs = [
         { key: 'project:n1', mode: 'project', workspaceId: 'ws-1', title: 'Auth Fix' },
-        { key: 'impromptu:q1', mode: 'impromptu', workspaceId: 'ws-1', title: 'Scratchpad' },
+        { key: 'quick_chat:q1', mode: 'quick_chat', workspaceId: 'ws-1', title: 'Scratchpad' },
       ];
       state.activeView = 'settings';
       nav.record({ view: 'settings', workspaceId: 'ws-1' });

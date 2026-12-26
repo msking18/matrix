@@ -14,28 +14,28 @@ type TurnStreamEvent = Parameters<RunEventListener>[0];
 
 /** Injectable I/O and transport hooks for {@link runMatrixAgentHeadless}. */
 export interface AgentRunIo { stdout: (s: string) => void; stderr: (s: string) => void; stdinText?: string; fetchFn?: FetchLike; ollamaBaseUrl?: string; }
-/** Resolved execution target (project DAG node or global impromptu conversation). */
-export interface ResolvedAgentTarget { mode: 'project' | 'impromptu'; nodeId: string; provider: ProviderId; modelId: string; }
+/** Resolved execution target (project DAG node or global quick chat conversation). */
+export interface ResolvedAgentTarget { mode: 'project' | 'quick_chat'; nodeId: string; provider: ProviderId; modelId: string; }
 
 const dedupe = (items: string[]): string[] => Array.from(new Set(items.map((s) => s.trim()).filter(Boolean)));
 
-/** Resolves or creates the target DAG node or impromptu conversation based on session continuity flags. */
+/** Resolves or creates the target DAG node or quick chat conversation based on session continuity flags. */
 export function resolveAgentTarget(runtime: HeadlessMatrixRuntime, parsed: ParsedCliArgs, titleHint: string): ResolvedAgentTarget {
   const orch = runtime.globalRegistry.settings.getGlobalSettings().orchestration?.orchestrator;
   const fallbackProvider: ProviderId = parsed.provider ?? orch?.provider ?? 'gemini';
   const fallbackModel = parsed.modelId?.trim() || orch?.modelId?.trim() || 'gemini-2.5-pro';
   const cleanTitle = titleHint.replace(/\s+/g, ' ').trim().slice(0, 64) || 'CLI Session';
 
-  if (parsed.impromptu) {
-    const store = runtime.globalRegistry.impromptu;
+  if (parsed.quickChat) {
+    const store = runtime.globalRegistry.quickChats;
     if (parsed.resumeNodeId) {
       const conv = store.get(parsed.resumeNodeId);
-      if (!conv) throw new Error(`Impromptu conversation "${parsed.resumeNodeId}" not found.`);
-      return { mode: 'impromptu', nodeId: conv.id, provider: parsed.provider ?? conv.provider, modelId: parsed.modelId ?? conv.modelId };
+      if (!conv) throw new Error(`Quick Chat conversation "${parsed.resumeNodeId}" not found.`);
+      return { mode: 'quick_chat', nodeId: conv.id, provider: parsed.provider ?? conv.provider, modelId: parsed.modelId ?? conv.modelId };
     }
     const active = (parsed.continueLatest ? store.list(false).active[0] : undefined)
       ?? store.create({ title: cleanTitle, provider: fallbackProvider, modelId: fallbackModel });
-    return { mode: 'impromptu', nodeId: active.id, provider: parsed.provider ?? active.provider, modelId: parsed.modelId ?? active.modelId };
+    return { mode: 'quick_chat', nodeId: active.id, provider: parsed.provider ?? active.provider, modelId: parsed.modelId ?? active.modelId };
   }
 
   const ws = runtime.workspaceRuntime;
@@ -87,14 +87,14 @@ export async function runMatrixAgentHeadless(parsed: ParsedCliArgs, io: AgentRun
   const format = parsed.outputFormat === 'text' && parsed.json ? 'json' : parsed.outputFormat;
   const allowedSet = new Set(parsed.allowedTools.map((t) => t.trim()).filter(Boolean));
   const runtime = createHeadlessMatrixRuntime({
-    workspaceDir: parsed.cwd, globalDir: parsed.globalDir, impromptu: parsed.impromptu,
+    workspaceDir: parsed.cwd, globalDir: parsed.globalDir, quickChat: parsed.quickChat,
     permissionMode, allowedTools: parsed.allowedTools, maxSteps: parsed.maxSteps, disableNativeWebSearch: parsed.noWebSearch,
     fetchFn: io.fetchFn, ollamaBaseUrl: io.ollamaBaseUrl,
   });
 
   try {
     const target = resolveAgentTarget(runtime, parsed, prompt);
-    const mentions = parsePromptMentions(prompt, parsed.impromptu ? undefined : parsed.cwd);
+    const mentions = parsePromptMentions(prompt, parsed.quickChat ? undefined : parsed.cwd);
     const filePaths = dedupe([...mentions.filePaths, ...parsed.files]);
     const folderPaths = dedupe([...mentions.folderPaths, ...parsed.dirs]);
     const started = await runtime.runner.startTurn({

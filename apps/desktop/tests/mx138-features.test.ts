@@ -11,12 +11,12 @@ import { describe, it } from 'node:test';
 import { applyMigrations, DagRepository, MatrixDatabase } from '../../../packages/storage/src/index.ts';
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
 import { finalizeTurnSuccess } from '../src/server/turns/turn-finalizer.helper.ts';
-import { createUsageAccumulator } from '../src/server/turns/turn-usage-recorder.ts';
-import { computeNodeLayout } from '../src/ui/components/dag-layout-engine.js';
+import { createUsageAccumulator } from '../src/server/turns/context/turn-usage-recorder.ts';
+import { computeNodeLayout } from '../src/ui/components/dag/dag-layout-engine.js';
 import {
   DEFAULT_SHORTCUTS, findShortcutConflicts, formatKeyEventChord,
   matchesShortcut, normalizeChord, resolveShortcuts,
-} from '../src/ui/components/keyboard-shortcuts.js';
+} from '../src/ui/components/core/keyboard-shortcuts.js';
 
 function withTempDir(fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'mtx-mx138-'));

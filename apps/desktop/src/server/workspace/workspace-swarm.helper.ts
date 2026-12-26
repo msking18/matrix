@@ -16,9 +16,9 @@ import { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
 import { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import { SwarmOrchestrator } from '../swarm/swarm-orchestrator.ts';
 import { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
-import { executeAgentTool } from '../turns/agent-tools-executor.ts';
-import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/background-task-manager.ts';
-import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
+import { executeAgentTool } from '../turns/tools/agent-tools-executor.ts';
+import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
+import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
 import { resolveRunnerAdapter } from '../turns/turn-runner-helpers.ts';
 import type { WorkspaceSettingsStore } from './workspace-settings-store.ts';
 

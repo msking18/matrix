@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { classifyShellCommand } from '../../../packages/sandbox/src/index.ts';
 import { DEFAULT_APPROVED_SHELL_PREFIXES } from '../src/server/registry/matrix-settings.helper.ts';
-import { executeAgentTool, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
-import { DEFAULT_BACKGROUND_SAFE_PREFIXES, evaluateShellGate } from '../src/server/turns/background-task-sandbox.helper.ts';
-import { createProjectFolderAuthorizer } from '../src/server/turns/folder-permission.helper.ts';
-import { authorizeToolWithMcpPolicy } from '../src/server/turns/mcp-approval-policy.helper.ts';
-import { mapToolToCapability, ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { executeAgentTool, type ToolExecContext } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { DEFAULT_BACKGROUND_SAFE_PREFIXES, evaluateShellGate } from '../src/server/turns/runtime/background-task-sandbox.helper.ts';
+import { createProjectFolderAuthorizer } from '../src/server/turns/guards/folder-permission.helper.ts';
+import { authorizeToolWithMcpPolicy } from '../src/server/turns/guards/mcp-approval-policy.helper.ts';
+import { mapToolToCapability, ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { DEFAULT_WORKSPACE_SETTINGS, WorkspaceSettingsStore } from '../src/server/workspace/workspace-settings-store.ts';
 
 function withTempDir(prefix: string, fn: (dir: string) => Promise<void> | void): Promise<void> {

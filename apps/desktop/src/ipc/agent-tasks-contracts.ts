@@ -10,12 +10,14 @@ import type {
 } from '../../../../packages/storage/src/repositories/workspace-tasks-graph.helper.ts';
 
 /** Execution mode of an agent task list. */
-export type AgentTaskMode = 'project' | 'impromptu';
+export type AgentTaskMode = 'project' | 'quick_chat';
+// DEV_COMPAT(MX-141): remove legacy 'impromptu' input alias before v1.0.0 release
+export type AgentTaskModeInput = 'project' | 'quick_chat' | 'impromptu';
 
-/** Normalized lifecycle status shared by Project and Impromptu tasks. */
+/** Normalized lifecycle status shared by Project and Quick Chat tasks. */
 export type AgentTaskStatus = TaskStatus;
 
-/** Normalized task view returned to the Renderer across Project and Impromptu modes. */
+/** Normalized task view returned to the Renderer across Project and Quick Chat modes. */
 export interface AgentTaskView {
   id: string;
   mode: AgentTaskMode;
@@ -41,7 +43,7 @@ export interface AgentTaskView {
 
 /** Input payload for `agentTasks:create`. */
 export interface AgentTaskCreateInput {
-  mode: AgentTaskMode;
+  mode: AgentTaskModeInput;
   workspaceId?: string;
   nodeId?: string | null;
   conversationId?: string;
@@ -60,7 +62,7 @@ export interface AgentTaskCreateInput {
 
 /** Input payload for `agentTasks:update`. */
 export interface AgentTaskUpdateInput extends TaskPatchInput {
-  mode: AgentTaskMode;
+  mode: AgentTaskModeInput;
   workspaceId?: string;
   nodeId?: string | null;
   conversationId?: string;
@@ -83,7 +85,7 @@ export const AGENT_TASKS_IPC_CHANNELS = [
 export interface AgentTasksIpcChannelMap {
   'agentTasks:list': {
     req: {
-      mode: AgentTaskMode;
+      mode: AgentTaskModeInput;
       workspaceId?: string;
       nodeId?: string | null;
       conversationId?: string;
@@ -94,7 +96,7 @@ export interface AgentTasksIpcChannelMap {
   };
   'agentTasks:set': {
     req: {
-      mode: AgentTaskMode;
+      mode: AgentTaskModeInput;
       workspaceId?: string;
       nodeId?: string | null;
       conversationId?: string;
@@ -112,7 +114,7 @@ export interface AgentTasksIpcChannelMap {
   };
   'agentTasks:reorder': {
     req: {
-      mode: AgentTaskMode;
+      mode: AgentTaskModeInput;
       workspaceId?: string;
       nodeId?: string | null;
       conversationId?: string;
@@ -122,7 +124,7 @@ export interface AgentTasksIpcChannelMap {
   };
   'agentTasks:delete': {
     req: {
-      mode: AgentTaskMode;
+      mode: AgentTaskModeInput;
       workspaceId?: string;
       nodeId?: string | null;
       conversationId?: string;

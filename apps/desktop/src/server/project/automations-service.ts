@@ -12,7 +12,7 @@ import { STARTER_WORKFLOW_TEMPLATES } from '../automations/starter-templates.hel
 import { WorkflowsYamlStore } from '../automations/workflows-yaml-store.ts';
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
-import type { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import type { BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
 import type { NodeTurnEntry, TurnExecutionService } from '../turns/turn-execution-service.ts';
 
 export type AutomationKind = 'SUB_AGENT' | 'MACRO';

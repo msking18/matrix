@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { ChatMessage, NormalizedToolCall, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { ProvenanceRepository, SwarmRepository, SwarmSessionRecord } from '../../../../../packages/storage/src/index.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
-import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
+import type { ToolExecContext } from '../turns/tools/agent-tools-executor.ts';
 import { collectSwarmWorktrees } from './swarm-orchestrator-control.helper.ts';
 import type { ResolveConflictInput, SwarmOrchestratorDeps, SwarmSnapshot } from './swarm-types.ts';
 import { computeUsageDelta, SWARM_WORKER_TOOLS } from './swarm-worker-runner.helper.ts';

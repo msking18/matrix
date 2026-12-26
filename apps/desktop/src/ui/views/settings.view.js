@@ -1,17 +1,17 @@
 /** @fileoverview Merged Matrix Settings screen (Global Defaults + This Project overrides) with per-control autosave. */
-import { h } from '../components/dom.js';
-import { mxButton, mxSegmented } from '../components/mx-primitives.js';
-import { openMxConfirmDialog } from '../components/mx-overlays.js';
+import { h } from '../components/core/dom.js';
+import { mxButton, mxSegmented } from '../components/core/mx-primitives.js';
+import { openMxConfirmDialog } from '../components/core/mx-overlays.js';
 import {
   applyAppearanceSettings,
   deepClone,
   getNested,
   renderWorkspacePolicyPane,
   setNested,
-} from '../components/settings-autosave.helper.js';
-import { renderFinOpsTab, renderHarnessTab, renderModelsTab } from '../components/settings-tabs-core.js';
-import { renderAppearanceTab, renderDataArchiveTab, renderShortcutsTab } from '../components/settings-tabs-extra.js';
-import { renderApiTab } from '../components/settings-tab-api.js';
+} from '../components/settings/settings-autosave.helper.js';
+import { renderFinOpsTab, renderHarnessTab, renderModelsTab } from '../components/settings/settings-tabs-core.js';
+import { renderAppearanceTab, renderDataArchiveTab, renderShortcutsTab } from '../components/settings/settings-tabs-extra.js';
+import { renderApiTab } from '../components/settings/settings-tab-api.js';
 
 export { applyAppearanceSettings };
 

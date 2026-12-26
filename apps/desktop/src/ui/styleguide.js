@@ -1,12 +1,12 @@
 /** @fileoverview Dev-only Matrix v3 styleguide verifying fonts, tokens, brand mark, and all custom icons. */
-import { icon } from './components/icon.js';
-import { h } from './components/dom.js';
+import { icon } from './components/core/icon.js';
+import { h } from './components/core/dom.js';
 import {
   mxButton, mxEmptyState, mxOverflowMenu, mxProviderChip, mxSandboxBadge,
   mxSegmented, mxStatus, mxSurvivalBar, mxSwitch, mxTabs,
-} from './components/mx-primitives.js';
-import { openMxConfirmDialog, openMxDrawer, showMxToast } from './components/mx-overlays.js';
-import { createDecisionCard } from './components/mx-decision-card.js';
+} from './components/core/mx-primitives.js';
+import { openMxConfirmDialog, openMxDrawer, showMxToast } from './components/core/mx-overlays.js';
+import { createDecisionCard } from './components/core/mx-decision-card.js';
 
 const THEMES = [
   ['graphite', 'Graphite'], ['ink', 'Ink'], ['contrast', 'Contrast'], ['dusk', 'Dusk'], ['mochi', 'Sakura Mochi'],

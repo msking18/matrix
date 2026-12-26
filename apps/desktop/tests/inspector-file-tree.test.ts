@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { listWorkspaceTree } from '../src/server/workspace/workspace-tree.helper.ts';
 import { readContainedWorkspaceFile } from '../src/server/workspace/workspace-read-file.helper.ts';
-import { buildTouchedDirsSet, createInspectorFileTree } from '../src/ui/components/inspector-file-tree.js';
+import { buildTouchedDirsSet, createInspectorFileTree } from '../src/ui/components/inspector/inspector-file-tree.js';
 
 function withTempDirs(fn: (wsDir: string, extDir: string) => void): void {
   const base = mkdtempSync(join(tmpdir(), 'mtx-tree-'));

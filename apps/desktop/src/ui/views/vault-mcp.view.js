@@ -1,8 +1,8 @@
 /** @fileoverview Perspective 4 router: Keys (`vaultTab === 'vault'`) & Tools (`mcp | skills | plugins | memory`). */
-import { h } from '../components/dom.js';
-import { renderKeysViewPanel } from '../components/keys-view-panel.js';
-import { renderCustomizationsTab } from '../components/customizations-tabs.js';
-import { renderPluginsTab } from '../components/plugins-tab.js';
+import { h } from '../components/core/dom.js';
+import { renderKeysViewPanel } from '../components/vault/keys-view-panel.js';
+import { renderCustomizationsTab } from '../components/vault/customizations-tabs.js';
+import { renderPluginsTab } from '../components/vault/plugins-tab.js';
 
 const TOOL_TABS = [
   ['mcp', 'MCP servers'],

@@ -14,8 +14,8 @@ import type {
   SwarmSessionRecord, SwarmWorkerRecord, SwarmWorkerStatus, WorkspaceTasksRepository,
 } from '../../../../../packages/storage/src/index.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
-import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
-import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
+import type { ToolExecContext } from '../turns/tools/agent-tools-executor.ts';
+import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
 import type { SwarmAdmissionGuard } from './swarm-admission.helper.ts';
 import type { SwarmArtifactStore } from './swarm-artifact-store.ts';
 import type { SwarmIpcMailbox } from './swarm-ipc-mailbox.ts';

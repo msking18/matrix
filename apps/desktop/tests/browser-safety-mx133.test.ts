@@ -23,15 +23,15 @@ import {
   matchesDomainPattern,
   normalizeDomainRule,
   stripHiddenDomContent,
-} from '../src/server/turns/browser-policy.helper.ts';
-import { execImpromptuShellCommand } from '../src/server/turns/quick-chat-workspace.helper.ts';
+} from '../src/server/turns/browser/browser-policy.helper.ts';
+import { execQuickChatShellCommand } from '../src/server/turns/guards/quick-chat-workspace.helper.ts';
 import {
   buildHardenedHeadlessArgs,
   getBrowserBinaryCandidates,
   parseDuckDuckGoHtmlResults,
   runBuiltInWebBrowse,
   runBuiltInWebSearch,
-} from '../src/server/turns/headless-browser.helper.ts';
+} from '../src/server/turns/browser/headless-browser.helper.ts';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
 import {
   applySettingsPatch,
@@ -142,13 +142,13 @@ describe('MX-133 Browser & Web Search Containment', () => {
   });
 
   it('ships CSP-clean Settings UI cards for Sandbox Status and Browser Safety', () => {
-    const helperPath = resolve('apps/desktop/src/ui/components/settings-browser-safety.helper.js');
+    const helperPath = resolve('apps/desktop/src/ui/components/settings/settings-browser-safety.helper.js');
     const src = readFileSync(helperPath, 'utf8');
     assert.match(src, /export function renderSandboxStatusCard/);
     assert.match(src, /export function renderBrowserSafetyCard/);
     assert.doesNotMatch(src, /\bstyle\s*[:=]/i, 'UI helper must avoid inline style attributes (strict CSP)');
 
-    const tabsSrc = readFileSync(resolve('apps/desktop/src/ui/components/settings-tabs-core.js'), 'utf8');
+    const tabsSrc = readFileSync(resolve('apps/desktop/src/ui/components/settings/settings-tabs-core.js'), 'utf8');
     assert.match(tabsSrc, /renderSandboxStatusCard/);
     assert.match(tabsSrc, /renderBrowserSafetyCard/);
 
@@ -192,7 +192,7 @@ describe('MX-133 Browser & Web Search Containment', () => {
   });
 
   it('fails closed in Quick Chat when TIER2_CONTAINER is selected and Docker/Podman are stopped', () => {
-    const res = execImpromptuShellCommand({
+    const res = execQuickChatShellCommand({
       cwd: process.cwd(),
       command: 'echo sandbox-probe-ok',
       sandboxMode: 'TIER2_CONTAINER',

@@ -16,9 +16,9 @@ import { buildSubAgentToolHooks } from '../src/server/subagents/turn-subagent-wi
 import { SwarmOrchestrator } from '../src/server/swarm/swarm-orchestrator.ts';
 import { SwarmWorktreeCoordinator } from '../src/server/swarm/swarm-worktree-coordinator.ts';
 import { buildWorkerToolContext } from '../src/server/swarm/swarm-worker-runner.helper.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { BackgroundTaskManager } from '../src/server/turns/background-task-manager.ts';
-import { FileLeaseGuard } from '../src/server/turns/file-lease-guard.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { BackgroundTaskManager } from '../src/server/turns/runtime/background-task-manager.ts';
+import { FileLeaseGuard } from '../src/server/turns/guards/file-lease-guard.ts';
 import { bootstrapWorkspaceControlPlane } from '../src/server/workspace/workspace-bootstrap.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { createMockAdapter, initTempGitRepo, rmSafe, waitUntil, worktreeWriteTool } from './swarm-orchestrator-fixtures.ts';

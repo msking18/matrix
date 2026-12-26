@@ -13,7 +13,7 @@ import {
   ToolApprovalBroker,
   type PendingToolApproval,
   type ToolApprovalDecision,
-} from '../../../apps/desktop/src/server/turns/tool-approval-broker.ts';
+} from '../../../apps/desktop/src/server/turns/guards/tool-approval-broker.ts';
 import { WorkspaceRuntime } from '../../../apps/desktop/src/server/workspace/workspace-runtime.ts';
 import {
   WORKSPACE_PERMISSION_PRESETS,
@@ -24,6 +24,8 @@ import {
 export interface HeadlessRuntimeOptions {
   workspaceDir?: string;
   globalDir?: string;
+  quickChat?: boolean;
+  // DEV_COMPAT(MX-141): remove legacy impromptu option before v1.0.0 release
   impromptu?: boolean;
   permissionMode?: 'read-only' | 'supervised' | 'autonomous';
   allowedTools?: string[];
@@ -93,7 +95,7 @@ function applyRuntimeSettingsOverrides<T extends { maxAgentSteps?: number; nativ
 
 /**
  * Boots a headless Matrix agent runtime wired to `~/.matrix/global.db` and (when not in
- * impromptu mode) `<workspaceDir>/.matrix/matrix.db`, without mutating user settings on disk.
+ * quick chat mode) `<workspaceDir>/.matrix/matrix.db`, without mutating user settings on disk.
  */
 export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): HeadlessMatrixRuntime {
   const globalDir = opts.globalDir?.trim() ? resolve(opts.globalDir.trim()) : undefined;
@@ -106,7 +108,8 @@ export function createHeadlessMatrixRuntime(opts: HeadlessRuntimeOptions = {}): 
 
   let workspaceRuntime: WorkspaceRuntime | undefined;
   try {
-    const resolvedWorkspaceDir = !opts.impromptu && opts.workspaceDir?.trim() ? resolve(opts.workspaceDir.trim()) : undefined;
+    const isQuickChat = Boolean(opts.quickChat ?? opts.impromptu);
+    const resolvedWorkspaceDir = !isQuickChat && opts.workspaceDir?.trim() ? resolve(opts.workspaceDir.trim()) : undefined;
     if (resolvedWorkspaceDir) {
       workspaceRuntime = new WorkspaceRuntime({
         workspaceDir: resolvedWorkspaceDir,

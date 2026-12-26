@@ -23,10 +23,27 @@ function installMockDom() {
       removeEventListener(t: string, fn: Function) { listeners.get(t)?.delete(fn); },
       dispatchEvent(ev: any) { for (const fn of listeners.get(ev.type) ?? []) fn({ target: el, preventDefault() {}, stopPropagation() {}, ...ev }); },
       click() { if (!el.disabled) el.dispatchEvent({ type: 'click' }); },
-      append(...nodes: any[]) { for (const n of nodes) if (n != null) el.children.push(typeof n === 'string' ? { nodeType: 3, textContent: n } : n); },
+      append(...nodes: any[]) {
+        for (const n of nodes) {
+          if (n == null) continue;
+          const node = typeof n === 'string' ? { nodeType: 3, textContent: n } : n;
+          if (node.parentNode?.children) {
+            const idx = node.parentNode.children.indexOf(node);
+            if (idx >= 0) node.parentNode.children.splice(idx, 1);
+          }
+          if (typeof node === 'object') node.parentNode = el;
+          el.children.push(node);
+        }
+      },
       appendChild(n: any) { el.append(n); return n; },
-      replaceChildren(...nodes: any[]) { el.children = []; el.append(...nodes); },
-      remove() {},
+      replaceChildren(...nodes: any[]) { for (const c of el.children) if (c && typeof c === 'object') c.parentNode = null; el.children = []; el.append(...nodes); },
+      remove() {
+        if (el.parentNode?.children) {
+          const idx = el.parentNode.children.indexOf(el);
+          if (idx >= 0) el.parentNode.children.splice(idx, 1);
+          el.parentNode = null;
+        }
+      },
       focus() {},
       blur() {},
       matches(sel: string): boolean {
@@ -66,7 +83,7 @@ function installMockDom() {
 test('createHarnessTaskBar renders collapsed/expanded states, CRUD, reorder, and live updates', async () => {
   const dom = installMockDom();
   try {
-    const { createHarnessTaskBar } = await import('../src/ui/components/harness-task-bar.js');
+    const { createHarnessTaskBar } = await import('../src/ui/components/harness/harness-task-bar.js');
     const ipcCalls: Array<{ ch: string; payload: any }> = [];
     let tasks = [
       { id: 't1', title: 'Write schema', status: 'completed', sortOrder: 0, blockedBy: [], isReady: false },
@@ -163,8 +180,8 @@ test('createHarnessTaskBar renders collapsed/expanded states, CRUD, reorder, and
 test('createTaskMilestoneRow and harness-stream-renderer render TASK_MILESTONE and forward TASK_LIST_UPDATED', async () => {
   const dom = installMockDom();
   try {
-    const { createTaskMilestoneRow } = await import('../src/ui/components/harness-task-milestone.js');
-    const { createHarnessTrailController } = await import('../src/ui/components/harness-stream-renderer.js');
+    const { createTaskMilestoneRow } = await import('../src/ui/components/harness/harness-task-milestone.js');
+    const { createHarnessTrailController } = await import('../src/ui/components/harness/harness-stream-renderer.js');
 
     const row = createTaskMilestoneRow({ id: 't1', title: 'Implement bar', status: 'in_progress' });
     assert.equal(row.classList.contains('harness-task-milestone'), true);

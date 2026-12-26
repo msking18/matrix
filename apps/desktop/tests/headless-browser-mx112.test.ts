@@ -6,9 +6,9 @@ import {
   runBuiltInWebBrowse,
   runBuiltInWebSearch,
   validatePublicWebUrl,
-} from '../src/server/turns/headless-browser.helper.ts';
-import { getModeToolDefinitions } from '../src/server/turns/agent-tools-defs.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
+} from '../src/server/turns/browser/headless-browser.helper.ts';
+import { getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-defs.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
 
 describe('MX-112: Built-in headless web_search & web_browse', () => {
   it('validates public http(s) URLs and blocks SSRF, spoof, punycode, and shortener targets', () => {
@@ -92,7 +92,7 @@ describe('MX-112: Built-in headless web_search & web_browse', () => {
     assert.match(browseOut.text, /Body text/);
     assert.ok(events.some((e) => e.state === 'BROWSER_ACTION' && e.currentTool === 'web_browse'));
 
-    for (const mode of ['project', 'impromptu'] as const) {
+    for (const mode of ['project', 'quick_chat'] as const) {
       const names = getModeToolDefinitions(mode).map((t) => t.name);
       assert.ok(names.includes('web_search'), `missing web_search in ${mode}`);
       assert.ok(names.includes('web_browse'), `missing web_browse in ${mode}`);

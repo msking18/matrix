@@ -4,7 +4,7 @@
  */
 import type { ChatWorktreeInfo } from '../server/workspace/chat-worktree-service.ts';
 import type { PooledWorkspaceSummary } from '../server/workspace/workspace-runtime-pool.ts';
-import type { PendingToolApproval } from '../server/turns/tool-approval-broker.ts';
+import type { PendingToolApproval } from '../server/turns/guards/tool-approval-broker.ts';
 
 export type { ChatWorktreeInfo, PendingToolApproval, PooledWorkspaceSummary };
 

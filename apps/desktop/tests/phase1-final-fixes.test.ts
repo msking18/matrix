@@ -11,17 +11,17 @@ import { ensureProjectMemoryInitialized, listAllProjectMemories } from '../../..
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
-import { FileLeaseGuard } from '../src/server/turns/file-lease-guard.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
+import { FileLeaseGuard } from '../src/server/turns/guards/file-lease-guard.ts';
 import { AgentTurnRunner, type ActiveWorkspaceRunnerView } from '../src/server/turns/agent-turn-runner.ts';
 import { createWorkspaceSettingsHandlers } from '../src/server/ipc/workspace-settings-handlers.ts';
-import { createProjectFolderAuthorizer } from '../src/server/turns/folder-permission.helper.ts';
+import { createProjectFolderAuthorizer } from '../src/server/turns/guards/folder-permission.helper.ts';
 import { createToolAuthorizer, enqueueSubAgentContinuations, NodeContinuationQueue } from '../src/server/turns/turn-runner-helpers.ts';
-import { createImpromptuToolAuthorizer } from '../src/server/turns/quick-chat-workspace.helper.ts';
+import { createQuickChatToolAuthorizer } from '../src/server/turns/guards/quick-chat-workspace.helper.ts';
 import { createProjectTurnStore } from '../src/server/turns/turn-store.ts';
-import { buildAttachmentPreviewUrl } from '../src/ui/components/harness-composer-chips.js';
+import { buildAttachmentPreviewUrl } from '../src/ui/components/harness/harness-composer-chips.js';
 import { mountProvenanceBlameView } from '../src/ui/views/provenance-blame.view.js';
-import { createApprovalCard } from '../src/ui/components/harness-approval-card.js';
+import { createApprovalCard } from '../src/ui/components/harness/harness-approval-card.js';
 
 function toWsView(rt: WorkspaceRuntime, workspaceId: string): ActiveWorkspaceRunnerView {
   return {
@@ -163,7 +163,7 @@ test('Fix #6 & #7: Tool approvals pass workspaceId + interactive:true; continuat
   const ac = new AbortController();
   const p1 = createProjectFolderAuthorizer({ runId: 'r1', nodeId: 'n1', workspaceId: 'ws-p', workspaceRoot: process.cwd(), workspaceSettings: { permissions: { fileWrite: 'ask' } }, approvalBroker: broker, signal: ac.signal, emitStatus: () => {} })('fileWrite', { id: '1', name: 'write_file', arguments: { filePath: 'a.txt' } });
   const p2 = createToolAuthorizer({ runId: 'r2', nodeId: 'n2', workspaceId: 'ws-t', workspaceSettings: { permissions: { codeExec: 'ask' } }, approvalBroker: broker, signal: ac.signal, emitStatus: () => {} })('codeExec', { id: '2', name: 'call_mcp_tool', arguments: {} });
-  const p3 = createImpromptuToolAuthorizer({ runId: 'r3', conversationId: 'c1', workspaceId: 'ws-i', impromptuStore: { get: () => null, getDefaultTempDir: () => tmpdir(), setWorkspacePolicy: () => {} } as any, approvalBroker: broker, signal: ac.signal, emitStatus: () => {} })('fileRead', { id: '3', name: 'read_file', arguments: { filePath: 'x.txt' } });
+  const p3 = createQuickChatToolAuthorizer({ runId: 'r3', conversationId: 'c1', workspaceId: 'ws-i', quickChatStore: { get: () => null, getDefaultTempDir: () => tmpdir(), setWorkspacePolicy: () => {} } as any, approvalBroker: broker, signal: ac.signal, emitStatus: () => {} })('fileRead', { id: '3', name: 'read_file', arguments: { filePath: 'x.txt' } });
   assert.deepEqual(reqs.map((r) => [r.workspaceId, r.interactive]), [['ws-p', true], ['ws-t', true], ['ws-i', true]]);
   broker.rejectAll(); await Promise.allSettled([p1, p2, p3]);
 

@@ -1,6 +1,6 @@
 /**
  * @fileoverview TDD tests for Phase 3 Task 2: Agent Task Tools (`set_tasks`, `update_task`,
- * `list_tasks`) in Project & Impromptu modes and static prompt guidance in `buildAgentMessages`.
+ * `list_tasks`) in Project & Quick Chat modes and static prompt guidance in `buildAgentMessages`.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts';
 import { DaemonEventBus, type MatrixEvent } from '../src/server/daemon/daemon-event-bus.ts';
-import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
-import { executeAgentTool, getModeToolDefinitions, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
-import { TASK_TOOL_GUIDE } from '../src/server/turns/agent-tools-tasks.helper.ts';
+import { QuickChatStore } from '../src/server/registry/quick-chat-store.ts';
+import { executeAgentTool, getModeToolDefinitions, type ToolExecContext } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { TASK_TOOL_GUIDE } from '../src/server/turns/tools/agent-tools-tasks.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 
@@ -22,12 +22,12 @@ const withTempDir = async (prefix: string, fn: (dir: string) => Promise<void> | 
 };
 
 describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
-  it('1. getModeToolDefinitions exposes full graph tools in project mode and checklist-only in impromptu mode', () => {
+  it('1. getModeToolDefinitions exposes full graph tools in project mode and checklist-only in quick chat mode', () => {
     const proj = new Map(getModeToolDefinitions('project').map((t) => [t.name, t]));
-    const imp = new Map(getModeToolDefinitions('impromptu').map((t) => [t.name, t]));
+    const imp = new Map(getModeToolDefinitions('quick_chat').map((t) => [t.name, t]));
     for (const name of ['set_tasks', 'update_task', 'list_tasks']) {
       assert.ok(proj.has(name), `project missing ${name}`);
-      assert.ok(imp.has(name), `impromptu missing ${name}`);
+      assert.ok(imp.has(name), `quick chat missing ${name}`);
     }
     const pSetProps = ((proj.get('set_tasks')!.parametersSchema.properties as Record<string, any>).tasks.items.properties) as Record<string, unknown>;
     const pUpdProps = proj.get('update_task')!.parametersSchema.properties as Record<string, unknown>;
@@ -42,8 +42,8 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
     const iUpdProps = imp.get('update_task')!.parametersSchema.properties as Record<string, unknown>;
     const iListProps = imp.get('list_tasks')!.parametersSchema.properties as Record<string, unknown>;
     for (const k of ['parentTaskId', 'blockedBy', 'ownerKind', 'ownerId']) {
-      assert.equal(k in iSetProps, false, `impromptu set_tasks must not expose ${k}`);
-      assert.equal(k in iUpdProps, false, `impromptu update_task must not expose ${k}`);
+      assert.equal(k in iSetProps, false, `quick chat set_tasks must not expose ${k}`);
+      assert.equal(k in iUpdProps, false, `quick chat update_task must not expose ${k}`);
     }
     assert.equal('scope' in iListProps, false);
   });
@@ -109,10 +109,10 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
     } finally { rt.close(); }
   }));
 
-  it('2b. impromptu mode persists checklist tasks, scrubs DLP, emits statuses, and rejects cross-project graph mutations', async () => {
+  it('2b. quick chat mode persists checklist tasks, scrubs DLP, emits statuses, and rejects cross-project graph mutations', async () => {
     const rawDb = new DatabaseSync(':memory:');
     try {
-      const store = new ImpromptuStore(rawDb);
+      const store = new QuickChatStore(rawDb);
       const c1 = store.create({ id: 'imp-1', title: 'Checklist 1' });
       const c2 = store.create({ id: 'imp-2', title: 'Other chat' });
       const foreign = store.tasks.create(c2.id, { title: 'Foreign task' });
@@ -122,7 +122,7 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
       bus.subscribe(['task.updated'], (e) => busEvents.push(e));
       const secret = 'ghp_99887766554433221100aabbcc';
       const ctx: ToolExecContext = {
-        mode: 'impromptu', conversationId: c1.id, impromptuTasks: store.tasks,
+        mode: 'quick_chat', conversationId: c1.id, quickChatTasks: store.tasks,
         dlpFirewall: new DlpSecretFirewall(), eventBus: bus, emitStatus: (p) => statuses.push(p),
       };
 
@@ -143,13 +143,13 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
       const listRes = JSON.parse((await executeAgentTool(ctx, { id: 'i3', name: 'list_tasks', arguments: {} })).output) as { ok: boolean; tasks: unknown[] };
       assert.equal(listRes.tasks.length, 2);
 
-      assert.ok(statuses.some((s) => s.state === 'TASK_LIST_UPDATED' && s.scopeKey === 'impromptu:imp-1'));
+      assert.ok(statuses.some((s) => s.state === 'TASK_LIST_UPDATED' && s.scopeKey === 'quick_chat:imp-1'));
       assert.ok(statuses.some((s) => s.state === 'TASK_MILESTONE' && (s.task as { id?: string })?.id === 's1'));
       assert.equal(busEvents.length, 2);
 
-      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad1', name: 'set_tasks', arguments: { tasks: [{ title: 'Bad', blockedBy: ['s1'] }] } }), /impromptu|checklist/i);
-      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad2', name: 'update_task', arguments: { taskId: 's1', parentTaskId: 's2' } }), /impromptu|checklist/i);
-      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad3', name: 'list_tasks', arguments: { scope: 'workspace' } }), /impromptu|workspace/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad1', name: 'set_tasks', arguments: { tasks: [{ title: 'Bad', blockedBy: ['s1'] }] } }), /quick chat|checklist/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad2', name: 'update_task', arguments: { taskId: 's1', parentTaskId: 's2' } }), /quick chat|checklist/i);
+      await assert.rejects(() => executeAgentTool(ctx, { id: 'bad3', name: 'list_tasks', arguments: { scope: 'workspace' } }), /quick chat|workspace/i);
       await assert.rejects(() => executeAgentTool(ctx, { id: 'bad4', name: 'update_task', arguments: { taskId: foreign.id, status: 'completed' } }), /conversation|belong|unknown/i);
       await assert.rejects(() => executeAgentTool(ctx, { id: 'bad5', name: 'update_task', arguments: { taskId: 's1', title: '' } }), /title cannot be empty/i);
     } finally { rawDb.close(); }
@@ -167,7 +167,7 @@ describe('Phase 3 Task 2: Agent Task Tools & Static Prompt Guidance', () => {
       assert.equal(m0[0]!.content, m5[0]!.content);
       assert.ok(m0[0]!.content.includes(TASK_TOOL_GUIDE));
       assert.match(m0[0]!.content, /set_tasks/);
-      const mImp = buildAgentMessages({ mode: 'impromptu', prompt: 'Help' }, [], {});
+      const mImp = buildAgentMessages({ mode: 'quick_chat', prompt: 'Help' }, [], {});
       assert.ok(mImp[0]!.content.includes(TASK_TOOL_GUIDE));
       const mNoTools = buildAgentMessages({ mode: 'project', prompt: 'Hi' }, [], { workspaceDir: ws, toolsEnabled: false });
       assert.equal(mNoTools[0]!.content.includes(TASK_TOOL_GUIDE), false);

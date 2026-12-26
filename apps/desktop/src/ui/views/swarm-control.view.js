@@ -1,5 +1,5 @@
 /** @fileoverview Perspective: Project-wide Swarm Mission Control view from the Left Navigation Rail. */
-import { mountSwarmMissionControl } from '../components/swarm-mission-control.js';
+import { mountSwarmMissionControl } from '../components/swarm/swarm-mission-control.js';
 
 /** Mounts the full-viewport Swarm Mission Control perspective into `container`. */
 export async function mountSwarmControlView(container, ctx) {

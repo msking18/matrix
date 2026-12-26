@@ -28,9 +28,9 @@ import { migrateWorkspaceKeysToGlobal, type GlobalVaultStore } from '../registry
 import { syncLegacyFeatureGroups } from '../project/legacy-feature-groups.helper.ts';
 import { resolveWorkspaceProjectId, seedWorkspaceIfEmpty } from './workspace-seed.ts';
 import { WorkspaceSettingsStore } from './workspace-settings-store.ts';
-import { BackgroundTaskManager } from '../turns/background-task-manager.ts';
+import { BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
 import { WorkspaceConsoleService } from './workspace-console.service.ts';
-import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
+import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import {
@@ -75,7 +75,8 @@ export class WorkspaceRuntime {
 
   constructor(options: WorkspaceRuntimeOptions = {}) {
     this.options = options;
-    this.seedDemo = options.seedDemo ?? (process.env.MATRIX_SEED_DEMO === '1');
+    const isProd = process.env.NODE_ENV === 'production' || process.env.MATRIX_ENV === 'production';
+    this.seedDemo = isProd ? false : (options.seedDemo ?? (process.env.MATRIX_SEED_DEMO === '1'));
     if (options.globalDbPath && options.globalDbPath !== ':memory:' && !options.globalDbPath.startsWith('file:')) {
       this.subagentManager.setGlobalStorePath(join(dirname(options.globalDbPath), 'subagent-runs.json'));
       this.backgroundTaskManager.setGlobalStorePath(join(dirname(options.globalDbPath), 'background-tasks.json'));

@@ -13,8 +13,8 @@ import { CustomizationsScanner } from '../src/server/customizations/customizatio
 import { SkillsManagerService } from '../src/server/customizations/skills-manager-service.ts';
 import { formatScopedRulesContext, parseRuleFrontmatter } from '../src/server/customizations/rule-frontmatter.helper.ts';
 import { buildSubAgentContext } from '../src/server/subagents/subagent-context.helper.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import type { McpServerMeta, McpToolRegistryLike } from '../src/server/turns/agent-tools-mcp.helper.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import type { McpServerMeta, McpToolRegistryLike } from '../src/server/turns/tools/agent-tools-mcp.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 
 function withTempFixture(fn: (ctx: { root: string; homeDir: string; wsDir: string; scanner: CustomizationsScanner; skillsManager: SkillsManagerService; mcpRegistry: McpToolRegistryLike }) => Promise<void> | void): Promise<void> {
@@ -156,8 +156,8 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       assert.ok(sys.indexOf('alpha-eager') < sys.indexOf('ws-only-mcp'), 'MCP servers should be ordinally sorted');
       assert.doesNotMatch(userTurn, /<turn_context>/, 'routine turn without mentions/tasks should stay bare for cache stability');
 
-      // Impromptu mode omits workspace skills, workspace MCP servers, and workspace rules
-      const impMsgs = buildAgentMessages({ mode: 'impromptu', prompt: 'Hi' }, [], {
+      // Quick Chat mode omits workspace skills, workspace MCP servers, and workspace rules
+      const impMsgs = buildAgentMessages({ mode: 'quick_chat', prompt: 'Hi' }, [], {
         workspaceDir: wsDir, scanner, skillsManager, mcpRegistry, toolsEnabled: true, workspaceSettings: wsSettings,
       });
       const impSys = impMsgs[0]!.content;
@@ -228,7 +228,7 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       const imp = buildSubAgentContext({
         childRole: 'subagent',
         task: 'Quick check',
-        parentTarget: { mode: 'impromptu', provider: 'openai', modelId: 'gpt-4o' },
+        parentTarget: { mode: 'quick_chat', provider: 'openai', modelId: 'gpt-4o' },
         rt: { workspaceDir: wsDir, scanner, skillsManager, mcpRegistry },
         subCkptId: 'ckpt-imp',
         provider: 'openai',
@@ -244,7 +244,7 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
     });
   });
 
-  it('enforces disabled and impromptu workspace filtering in load_skill', async () => {
+  it('enforces disabled and quick chat workspace filtering in load_skill', async () => {
     await withTempFixture(async ({ wsDir, scanner, skillsManager, mcpRegistry }) => {
       const baseCtx = {
         mode: 'project' as const,
@@ -267,11 +267,11 @@ describe('MX-136: Rules, Skills, and MCP Discovery & Scoping', () => {
       );
 
       await assert.rejects(
-        () => executeAgentTool({ ...baseCtx, mode: 'impromptu' }, { id: '4', name: 'load_skill', arguments: { name: 'ws-schema' } }),
+        () => executeAgentTool({ ...baseCtx, mode: 'quick_chat' }, { id: '4', name: 'load_skill', arguments: { name: 'ws-schema' } }),
         /not found/i,
       );
 
-      const impCaps = JSON.parse((await executeAgentTool({ ...baseCtx, mode: 'impromptu' }, { id: '5', name: 'list_capabilities', arguments: { query: 'ws-schema' } })).output);
+      const impCaps = JSON.parse((await executeAgentTool({ ...baseCtx, mode: 'quick_chat' }, { id: '5', name: 'list_capabilities', arguments: { query: 'ws-schema' } })).output);
       assert.equal(impCaps.skills.some((s: { name: string }) => s.name === 'ws-schema'), false);
       assert.equal(impCaps.mcpServers.some((m: { serverId: string }) => m.serverId === 'ws-only-mcp'), false);
       assert.equal(impCaps.mcpServers.some((m: { serverId: string }) => m.serverId === 'alpha-eager'), true);

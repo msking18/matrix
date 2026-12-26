@@ -11,7 +11,7 @@ import {
   normalizeDomainRule,
   type BrowserEnginePreference,
   type BrowserSafetySettings,
-} from '../turns/browser-policy.helper.ts';
+} from '../turns/browser/browser-policy.helper.ts';
 
 export type { BrowserEnginePreference, BrowserSafetySettings };
 
@@ -42,7 +42,7 @@ export interface MatrixSettings {
   uiTheme: 'graphite' | 'ink' | 'contrast' | 'dusk' | 'mochi' | 'system';
   uiDensity: 'compact' | 'cozy' | 'comfortable'; glassIntensity: 'high' | 'reduced' | 'solid'; fontSizePx: number;
   composerSendKey: 'ctrl-enter' | 'enter'; defaultProjectsDir: string; memoryBackend: MemoryBackendMode; agMemoryAutoHydrate: boolean;
-  importedGraphMode: ImportedGraphMode; globalAutomationNoWorkspaceMode: 'impromptu' | 'require_workspace';
+  importedGraphMode: ImportedGraphMode; globalAutomationNoWorkspaceMode: 'quick_chat' | 'require_workspace';
   shortcuts: Record<string, string>; modelThinkingDefaults: Record<string, ThinkingLevel>; modelContextCaps?: Record<string, number>;
   customPricingCatalog?: Record<string, ModelPricing>; orchestration: OrchestrationSettings;
   browserSafety: BrowserSafetySettings;
@@ -81,7 +81,7 @@ export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
   telemetryPollIntervalMs: 10000, dailyBudgetUsd: 10, monthlyBudgetUsd: 100, budgetWarningPct: 80,
   localProxyPort: 11435, localProxyEnabled: true, daemonProxyEnabled: false, defaultStartView: 'launchpad',
   uiTheme: 'graphite', uiDensity: 'cozy', glassIntensity: 'high', fontSizePx: 13, composerSendKey: 'ctrl-enter',
-  defaultProjectsDir: '', memoryBackend: 'builtin', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'impromptu',
+  defaultProjectsDir: '', memoryBackend: 'builtin', agMemoryAutoHydrate: true, importedGraphMode: 'forkable', globalAutomationNoWorkspaceMode: 'quick_chat',
   shortcuts: { launchpad: 'Ctrl+0', chats: 'Ctrl+Shift+C', dag: 'Ctrl+1', provenance: 'Ctrl+2', finops: 'Ctrl+3', vault: 'Ctrl+4', swarms: 'Ctrl+5', automations: 'Ctrl+6', keys: 'Ctrl+7', settings: 'Ctrl+,', palette: 'Ctrl+K', sidebar: 'Ctrl+B', terminal: 'Ctrl+`', navBack: 'Alt+Left', navForward: 'Alt+Right' },
   modelThinkingDefaults: {}, modelContextCaps: {}, customPricingCatalog: {},
   orchestration: { orchestrator: { provider: 'anthropic', modelId: 'claude-sonnet-4-5', thinkingLevel: 'auto' }, subAgent: { provider: 'gemini', modelId: 'gemini-2.5-flash', thinkingLevel: 'auto' }, roleOverrides: {}, maxSubAgentDepth: 1, maxSubAgentSteps: 50, defaultSwarmBudgetTokens: null },
@@ -101,7 +101,7 @@ const ENUM_SETS: ReadonlyArray<[keyof MatrixSettings, ReadonlyArray<string>]> = 
   ['sandboxMode', ['TIER1_KERNEL', 'TIER2_CONTAINER']], ['checkpointCleanupMode', ['auto', 'manual']], ['vramOverflowAction', ['QUEUE', 'UNLOAD_IDLE', 'CLOUD_FLASH']],
   ['defaultStartView', ['launchpad', 'dag']], ['uiTheme', ['graphite', 'ink', 'contrast', 'dusk', 'mochi', 'system']], ['uiDensity', ['compact', 'cozy', 'comfortable']],
   ['glassIntensity', ['high', 'reduced', 'solid']], ['composerSendKey', ['ctrl-enter', 'enter']],
-  ['importedGraphMode', ['read-only', 'forkable']], ['globalAutomationNoWorkspaceMode', ['impromptu', 'require_workspace']],
+  ['importedGraphMode', ['read-only', 'forkable']], ['globalAutomationNoWorkspaceMode', ['quick_chat', 'require_workspace']],
   ['memoryBackend', ['builtin', 'mcp', 'none']], ['thinkingVerbosity', ['concise', 'verbose']], ['contextWindowCapMode', ['auto', 'full', 'custom']], ['coldResumeMode', ['compact', 'ask', 'full']], ['anthropicCacheTtl', ['5m', '1h']], ['openaiCacheRetention', ['in_memory', '24h']],
 ];
 
@@ -215,7 +215,12 @@ export function applySettingsPatch(base: MatrixSettings, patch: Record<string, u
     }
   }
   for (const key of BOOL_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key] as boolean;
-  for (const [key, allowed] of ENUM_SETS) if (typeof patch[key as string] === 'string' && allowed.includes(patch[key as string] as string)) nextRec[key as string] = patch[key as string];
+  for (const [key, allowed] of ENUM_SETS) {
+    let val = patch[key as string];
+    // DEV_COMPAT(MX-141): normalize legacy 'impromptu' setting value before v1.0.0 release
+    if (key === 'globalAutomationNoWorkspaceMode' && val === 'impromptu') val = 'quick_chat';
+    if (typeof val === 'string' && allowed.includes(val)) nextRec[key as string] = val;
+  }
   if (patch.sandboxContainerImage !== undefined) {
     const rawImg = typeof patch.sandboxContainerImage === 'string' ? patch.sandboxContainerImage.trim() : '';
     if (!rawImg) next.sandboxContainerImage = DEFAULT_CONTAINER_IMAGE;

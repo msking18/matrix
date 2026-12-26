@@ -121,7 +121,7 @@ export async function handleDaemonProxyRoute(
           costUsd: usage.costUsd, latencyMs: 0, wasDeadEnd: false,
         });
       } else {
-        plane.globalRegistry.impromptu.usageLedger.recordUsage({
+        plane.globalRegistry.quickChats.recordUsage({
           turnId: entryId, conversationId: 'proxy-unattributed', conversationTitle: 'Daemon Proxy (Unattributed)',
           timestamp: now, dateDay: now.slice(0, 10), dateMonth: now.slice(0, 7),
           provider, requestedModelId: request.modelId, modelId: usage.resolvedModelId,

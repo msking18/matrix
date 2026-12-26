@@ -1,6 +1,6 @@
 /**
  * @fileoverview TDD tests for Task 6: Agent Swarm & IPC Tools (`agent-tools-swarm.helper.ts`),
- * schema/executor wiring, DLP scrubbing, impromptu denial, and WorkspaceRuntime lifecycle.
+ * schema/executor wiring, DLP scrubbing, quick chat denial, and WorkspaceRuntime lifecycle.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,8 +14,8 @@ import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
 import { SwarmArtifactStore } from '../src/server/swarm/swarm-artifact-store.ts';
 import { SwarmIpcMailbox } from '../src/server/swarm/swarm-ipc-mailbox.ts';
 import { SwarmOrchestrator } from '../src/server/swarm/swarm-orchestrator.ts';
-import { executeAgentTool, getModeToolDefinitions, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
-import { isSwarmTool, SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS } from '../src/server/turns/agent-tools-swarm.helper.ts';
+import { executeAgentTool, getModeToolDefinitions, type ToolExecContext } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { isSwarmTool, SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS } from '../src/server/turns/tools/agent-tools-swarm.helper.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { createMockAdapter, initTempGitRepo, rmSafe, waitUntil, worktreeWriteTool } from './swarm-orchestrator-fixtures.ts';
 
@@ -25,28 +25,28 @@ const ALL_SWARM_NAMES = Array.from(new Set([...COORD_NAMES, ...WORKER_NAMES]));
 const SECRET = 'ghp_1234567890abcdefghij123456';
 
 describe('Task 6: Agent Swarm & IPC Tools + WorkspaceRuntime Wiring', () => {
-  it('1. exposes swarm tools in PROJECT_TOOLS (with spawn_subagent.isolation), excludes from IMPROMPTU_TOOLS, and denies in impromptu mode', async () => {
+  it('1. exposes swarm tools in PROJECT_TOOLS (with spawn_subagent.isolation), excludes from QUICK_CHAT_TOOLS, and denies in quick chat mode', async () => {
     assert.deepEqual(SWARM_COORDINATOR_TOOLS.map((t) => t.name), COORD_NAMES);
     assert.deepEqual(SWARM_WORKER_TOOLS.map((t) => t.name), WORKER_NAMES);
     for (const name of ALL_SWARM_NAMES) assert.equal(isSwarmTool(name), true);
     assert.equal(isSwarmTool('read_file'), false);
 
     const projectDefs = getModeToolDefinitions('project');
-    const impromptuDefs = getModeToolDefinitions('impromptu');
+    const quickChatDefs = getModeToolDefinitions('quick_chat');
     const projectMap = new Map(projectDefs.map((t) => [t.name, t]));
-    const impromptuSet = new Set(impromptuDefs.map((t) => t.name));
+    const quickChatSet = new Set(quickChatDefs.map((t) => t.name));
 
     for (const name of COORD_NAMES) assert.ok(projectMap.has(name), `project missing ${name}`);
-    for (const name of ALL_SWARM_NAMES) assert.equal(impromptuSet.has(name), false, `impromptu must exclude ${name}`);
+    for (const name of ALL_SWARM_NAMES) assert.equal(quickChatSet.has(name), false, `quick chat must exclude ${name}`);
 
     const spawnSubProps = projectMap.get('spawn_subagent')!.parametersSchema.properties as Record<string, { enum?: string[] }>;
     assert.deepEqual(spawnSubProps.isolation?.enum, ['shared', 'worktree']);
 
-    const impCtx: ToolExecContext = { mode: 'impromptu', conversationId: 'conv-1', dlpFirewall: new DlpSecretFirewall() };
+    const impCtx: ToolExecContext = { mode: 'quick_chat', conversationId: 'conv-1', dlpFirewall: new DlpSecretFirewall() };
     for (const name of ALL_SWARM_NAMES) {
       await assert.rejects(
         () => executeAgentTool(impCtx, { id: `c-${name}`, name, arguments: {} }),
-        /denied in Impromptu mode/i,
+        /denied in Quick Chat mode/i,
       );
     }
   });

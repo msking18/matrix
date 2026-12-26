@@ -7,14 +7,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { BackgroundTaskManager } from '../src/server/turns/background-task-manager.ts';
-import { createTurnStreamTagFilter, stripPhaseMarkers } from '../src/server/turns/phase-marker-parser.helper.ts';
+import { BackgroundTaskManager } from '../src/server/turns/runtime/background-task-manager.ts';
+import { createTurnStreamTagFilter, stripPhaseMarkers } from '../src/server/turns/context/phase-marker-parser.helper.ts';
 import { createEmptyLedger } from '../src/server/turns/ledger/ledger-schema.ts';
 import { updateShadowLedgerAfterTurn } from '../src/server/turns/ledger/ledger-updater.ts';
-import { groupCompletedByTurn, isSubstantiveSubAgent, sortSubAgentRuns } from '../src/ui/components/inspector-agents-filter.helper.js';
-import { mergeConversationFile } from '../src/ui/components/harness-inspector-files.js';
-import { isSubstantiveProcess, sortProcesses } from '../src/ui/components/inspector-processes-tab.js';
-import { executeAgentTool, getModeToolDefinitions } from '../src/server/turns/agent-tools-executor.ts';
+import { groupCompletedByTurn, isSubstantiveSubAgent, sortSubAgentRuns } from '../src/ui/components/inspector/inspector-agents-filter.helper.js';
+import { mergeConversationFile } from '../src/ui/components/inspector/harness-inspector-files.js';
+import { isSubstantiveProcess, sortProcesses } from '../src/ui/components/inspector/inspector-processes-tab.js';
+import { executeAgentTool, getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-executor.ts';
 
 describe('MX-135: Harness Simplification & Inspector Cleanup', () => {
   it('createTurnStreamTagFilter extracts <phase> and stray <think> across chunk boundaries', () => {
@@ -100,8 +100,8 @@ describe('MX-135: Harness Simplification & Inspector Cleanup', () => {
     assert.deepEqual(sortProcesses(tasks).map((t) => t.id), ['2', '3', '1', '4']);
   });
 
-  it('Quick Chat (impromptu) exposes background command tools and allows check/kill without wsDir', async () => {
-    const names = new Set(getModeToolDefinitions('impromptu').map((t) => t.name));
+  it('Quick Chat (quick chat) exposes background command tools and allows check/kill without wsDir', async () => {
+    const names = new Set(getModeToolDefinitions('quick_chat').map((t) => t.name));
     assert.ok(names.has('start_background_command'));
     assert.ok(names.has('check_background_task'));
     assert.ok(names.has('kill_background_task'));
@@ -112,9 +112,9 @@ describe('MX-135: Harness Simplification & Inspector Cleanup', () => {
       getTaskOutput: (id: string) => (id === 'task-1' ? { id: 'task-1', status: 'killed', stdoutTail: 'tick 1', stderrTail: '' } : undefined),
       kill: (id: string) => id === 'task-1',
     };
-    const chk = await executeAgentTool({ mode: 'impromptu', conversationId: 'imp-test', backgroundTaskManager: mockBg as any }, { id: 'c1', name: 'check_background_task', arguments: { taskId: 'task-1' } });
+    const chk = await executeAgentTool({ mode: 'quick_chat', conversationId: 'imp-test', backgroundTaskManager: mockBg as any }, { id: 'c1', name: 'check_background_task', arguments: { taskId: 'task-1' } });
     assert.equal(JSON.parse(chk.output).status, 'killed');
-    const kl = await executeAgentTool({ mode: 'impromptu', conversationId: 'imp-test', backgroundTaskManager: mockBg as any, authorizeTool: async () => ({ allowed: true }) }, { id: 'c2', name: 'kill_background_task', arguments: { taskId: 'task-1' } });
+    const kl = await executeAgentTool({ mode: 'quick_chat', conversationId: 'imp-test', backgroundTaskManager: mockBg as any, authorizeTool: async () => ({ allowed: true }) }, { id: 'c2', name: 'kill_background_task', arguments: { taskId: 'task-1' } });
     assert.equal(JSON.parse(kl.output).ok, true);
   });
 

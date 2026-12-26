@@ -12,8 +12,8 @@ import type {
 } from '../../../../../packages/shared-types/src/index.ts';
 import type { SwarmRepository, WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
 import type { MatrixEvent } from '../daemon/daemon-event-bus.ts';
-import { PROJECT_TOOLS } from '../turns/agent-tools-defs.ts';
-import { SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS as WORKER_SWARM_TOOLS } from '../turns/agent-tools-swarm.helper.ts';
+import { PROJECT_TOOLS } from '../turns/tools/agent-tools-defs.ts';
+import { SWARM_COORDINATOR_TOOLS, SWARM_WORKER_TOOLS as WORKER_SWARM_TOOLS } from '../turns/tools/agent-tools-swarm.helper.ts';
 import type { SwarmIpcEnvelope } from './swarm-ipc-mailbox.ts';
 import type { SwarmToolExecContext, SwarmWorkerRunParams } from './swarm-types.ts';
 import type { SwarmWorkerRunner } from './swarm-worker-runner.ts';

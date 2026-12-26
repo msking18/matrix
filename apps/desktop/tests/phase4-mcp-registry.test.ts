@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callHttpMcpTool, callStdioMcpTool, getStdioMcpPrompt, inspectHttpMcpServer, inspectStdioMcpServer, readStdioMcpResource } from '../src/server/customizations/mcp-probe-helper.ts';
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { renderCustomizationsTab } from '../src/ui/components/customizations-tabs.js';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { renderCustomizationsTab } from '../src/ui/components/vault/customizations-tabs.js';
 
 const MOCK_STDIO_SCRIPT = `
 const fs = require('node:fs'); let buf = '', inited = false;

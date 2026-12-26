@@ -3,7 +3,7 @@
  * and inline tool approval resolution (`orchestrator:resolveToolApproval`).
  */
 import type { WorkspaceSettingsIpcChannelMap } from '../../ipc/workspace-settings-contracts.ts';
-import type { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import type { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
 import { listWorkspaceSubdirs } from '../workspace/workspace-scope.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 
@@ -57,7 +57,7 @@ export function createWorkspaceSettingsHandlers(deps: WorkspaceSettingsHandlerDe
         ...(Array.isArray(req.selectedOptions) ? { selectedOptions: req.selectedOptions } : {}),
       });
       const canPersist = !req.action || req.action === 'approve';
-      if (info && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && info.conflictKind !== 'ask_user' && canPersist && approved && req.alwaysAllow) {
+      if (info && info.mode !== 'quick_chat' && info.mode !== 'impromptu' && info.conflictKind !== 'file_lease' && info.conflictKind !== 'ask_user' && canPersist && approved && req.alwaysAllow) { // DEV_COMPAT(MX-141)
         const rt = getRuntime(info.workspaceId);
         if (rt.hasWorkspace) {
           if (info.permissionScope === 'workspace') {

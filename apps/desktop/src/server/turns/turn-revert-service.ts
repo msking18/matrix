@@ -1,26 +1,27 @@
 /**
  * @fileoverview Conversation turn revert & checkpoint rollback service supporting both
  * project DAG nodes (per-file snapshots + WorkspaceCheckpointer + provenance reversion)
- * and global impromptu conversations.
+ * and global quick chat conversations.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deleteCheckpointDir, sweepUnreferencedObjects, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import { type DagRepository, type MatrixDatabase, deleteTurnsFromIndex, getNodeTurnById, listTurnsFromIndex, markProvenanceRevertedByTurnIds } from '../../../../../packages/storage/src/index.ts';
+import { isQuickChatMode } from '../../ipc/harness-contracts.ts';
 import type { PersistedTurnView } from '../../ipc/harness-contracts.ts';
-import { type FileSnapshotEntry, rollbackFileSnapshots } from './tool-snapshot.helper.ts';
+import { type FileSnapshotEntry, rollbackFileSnapshots } from './tools/tool-snapshot.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
-import type { ImpromptuStore } from '../registry/quick-chat-store.ts';
+import type { QuickChatStore } from '../registry/quick-chat-store.ts';
 
 /** Dependencies required by {@link revertConversationToTurn}. */
 export interface RevertServiceDeps {
   db?: MatrixDatabase; workspaceDir?: string; dagRepo?: DagRepository;
-  impromptuStore: ImpromptuStore; turnRunner: { abortAndAwaitScope(scopeKey: string): Promise<boolean> };
+  quickChatStore: QuickChatStore; turnRunner: { abortAndAwaitScope(scopeKey: string): Promise<boolean> };
 }
 
 /** Input payload identifying the target turn and conversation scope to revert to. */
 export interface RevertTurnInput {
-  mode: 'project' | 'impromptu'; nodeId?: string; conversationId?: string; targetTurnId: string;
+  mode: 'project' | 'quick_chat'; nodeId?: string; conversationId?: string; targetTurnId: string;
 }
 
 /** Rehydrated draft payload returned after reverting to a turn. */
@@ -123,13 +124,13 @@ export async function revertConversationToTurn(
   const targetTurnId = input.targetTurnId?.trim();
   if (!targetTurnId) throw new Error('targetTurnId is required.');
 
-  if (input.mode === 'impromptu') {
+  if (isQuickChatMode(input.mode)) {
     const convId = input.conversationId?.trim();
-    if (!convId) throw new Error('conversationId is required for impromptu revert.');
-    const abortedActiveRun = await deps.turnRunner.abortAndAwaitScope(`impromptu:${convId}`);
-    const target = deps.impromptuStore.getTurnById(convId, targetTurnId);
-    if (!target) throw new Error(`Turn "${targetTurnId}" not found in impromptu conversation "${convId}".`);
-    const revertedTurnCount = deps.impromptuStore.deleteTurnsFromIndex(convId, target.turnIndex);
+    if (!convId) throw new Error('conversationId is required for quick chat revert.');
+    const abortedActiveRun = await deps.turnRunner.abortAndAwaitScope(`quick_chat:${convId}`);
+    const target = deps.quickChatStore.getTurnById(convId, targetTurnId);
+    if (!target) throw new Error(`Turn "${targetTurnId}" not found in quick chat conversation "${convId}".`);
+    const revertedTurnCount = deps.quickChatStore.deleteTurnsFromIndex(convId, target.turnIndex);
     return {
       ok: true,
       abortedActiveRun,

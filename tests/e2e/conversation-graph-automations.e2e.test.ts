@@ -130,9 +130,17 @@ describe('Project Conversation Graph, Ephemeral Nodes, Automations & Launchpad E
     assert.match(invoked.reportSummary, /Sub-Agent Automation Report/);
     assert.ok(invoked.transcript.some((e) => e.content.includes('Sub-Agent Automation Report')));
 
+    const macro = await ipcOk<{ id: string; title: string; kind: string }>(baseUrl, 'automation:create', {
+      title: 'Quick Node Version Macro',
+      kind: 'MACRO',
+      description: 'Read-only macro checking Node version',
+      commandOrPrompt: 'node --version',
+    });
+    assert.ok(macro.id && macro.kind === 'MACRO');
+
     const slashed = await ipcOk<{ status: string; assistantMessage: string }>(baseUrl, 'orchestrator:dispatchTurn', {
       nodeId: 'node-route-2',
-      prompt: '/auto:auto-dev-server',
+      prompt: `/auto:${macro.id}`,
     });
     assert.equal(slashed.status, 'SUCCESS');
     assert.match(slashed.assistantMessage, /Macro Executed/);

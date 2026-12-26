@@ -1,6 +1,6 @@
 /**
  * @fileoverview Extended IPC handler factory for Global+Project Settings, Archive/Delete
- * lifecycle (Conversations, Features, Impromptu, Workspaces), File Search, Stack Detection,
+ * lifecycle (Conversations, Features, Quick Chat, Workspaces), File Search, Stack Detection,
  * and Context Compaction.
  */
 import { existsSync } from 'node:fs';
@@ -8,16 +8,17 @@ import { join } from 'node:path';
 import { getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import { getCachedSandboxCapabilities, pruneWorkspaceCheckpoints } from '../../../../../packages/sandbox/src/index.ts';
 import { MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
+import { isQuickChatMode } from '../../ipc/harness-contracts.ts';
 import type { SettingsArchiveIpcChannelMap } from '../../ipc/settings-archive-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
-import { recomputeImpromptuUsageCosts, recomputeWorkspaceUsageCosts } from '../registry/pricing-recompute.helper.ts';
+import { recomputeQuickChatUsageCosts, recomputeWorkspaceUsageCosts } from '../registry/pricing-recompute.helper.ts';
 import { cleanupRegisteredProjectCheckpoints } from '../workspace/checkpoint-cleanup.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import { detectDirectoryStack } from '../workspace/workspace-service.ts';
 import { listWorkspaceTree } from '../workspace/workspace-tree.helper.ts';
 import { exportConversationEvalSnapshot, formatConversationJson, formatConversationMarkdown } from '../project/conversation-export.helper.ts';
-import { buildCompactedHistoryBlock } from '../turns/context-window.helper.ts';
-import { selectEligibleHistory } from '../turns/prompt-budget.ts';
+import { buildCompactedHistoryBlock } from '../turns/context/context-window.helper.ts';
+import { selectEligibleHistory } from '../turns/context/prompt-budget.ts';
 
 /** Dependencies injected into {@link createSettingsArchiveHandlers}. */
 export interface SettingsArchiveHandlerDeps {
@@ -89,7 +90,9 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
       rt.workspaceService.resetProjectOverrides();
       return readEffective();
     },
-    'impromptu:delete': async (req) => globalRegistry.impromptu.delete(req.conversationId),
+    'quickChat:delete': async (req) => globalRegistry.quickChats.delete(req.conversationId),
+    // DEV_COMPAT(MX-141): remove legacy impromptu:delete alias before v1.0.0 release
+    'impromptu:delete': async (req) => globalRegistry.quickChats.delete(req.conversationId),
     'workspace:remove': async (req) => {
       const rt = getRuntime();
       const res = globalRegistry.removeWorkspace(req.workspaceDir, { deleteWorktrees: req.deleteWorktrees });
@@ -135,13 +138,13 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
     'conversation:export': async (req) => {
       const rt = getRuntime();
       let payload: Parameters<typeof formatConversationMarkdown>[0];
-      if (req.mode === 'impromptu') {
+      if (isQuickChatMode(req.mode)) {
         const cid = req.conversationId?.trim() || '';
-        const impRes = globalRegistry.impromptu.getTranscript(cid);
-        const conv = impRes?.conversation ?? globalRegistry.impromptu.get(cid);
+        const qcRes = globalRegistry.quickChats.getTranscript(cid);
+        const conv = qcRes?.conversation ?? globalRegistry.quickChats.get(cid);
         if (!conv) throw new Error(`Quick chat "${cid}" not found.`);
-        const turns = Array.isArray(impRes?.transcript) ? impRes.transcript : [];
-        payload = { mode: 'impromptu', format: req.format, id: conv.id, title: conv.title, provider: conv.provider, modelId: conv.modelId, workspaceDir: conv.workingDir || undefined, turns, evalOptions: { slug: req.slug, category: req.category, difficulty: req.difficulty, verifyCommand: req.verifyCommand } };
+        const turns = Array.isArray(qcRes?.transcript) ? qcRes.transcript : [];
+        payload = { mode: 'quick_chat', format: req.format, id: conv.id, title: conv.title, provider: conv.provider, modelId: conv.modelId, workspaceDir: conv.workingDir || undefined, turns, evalOptions: { slug: req.slug, category: req.category, difficulty: req.difficulty, verifyCommand: req.verifyCommand } };
       } else {
         if (!rt.hasWorkspace) throw new Error('No active project workspace is open');
         const nid = req.nodeId?.trim() || '';
@@ -166,7 +169,7 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
     'workspace:listTree': async (req) => {
       const rt = getRuntime();
       if (req?.conversationId) {
-        const rootDir = globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '';
+        const rootDir = globalRegistry.quickChats.get(req.conversationId)?.workingDir ?? '';
         return listWorkspaceTree(rootDir, { dirPath: req.dirPath, showHidden: req.showHidden, compact: req.compact });
       }
       if (!rt.hasWorkspace || !rt.workspaceDir) return { roots: [], path: '', entries: [] };
@@ -199,7 +202,7 @@ export function createSettingsArchiveHandlers(deps: SettingsArchiveHandlerDeps):
           const wdb = new MatrixDatabase(dbPath);
           try { updatedCount += recomputeWorkspaceUsageCosts({ db: wdb.raw, customCatalog, keys, targetModel }); } finally { wdb.close(); }
         }
-        updatedCount += recomputeImpromptuUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys, targetModel });
+        updatedCount += recomputeQuickChatUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys, targetModel });
       }
       return { updatedCount, effectivePricing: getModelPricing(req.provider, modelKey, nextGlobal.customPricingCatalog), settings: readEffective() };
     },

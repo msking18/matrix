@@ -55,7 +55,7 @@ Flags:
   --db <path> | --cwd <dir> | --global-dir <dir> | --standalone
   -p, --print <prompt> | --output-format text|json|stream-json
   --provider <id> | -m, --model <id> | --thinking auto|off|low|medium|high
-  -c, --continue | --resume <nodeId> | --fork <nodeId> | --impromptu
+  -c, --continue | --resume <nodeId> | --fork <nodeId> | --quick-chat
   --permissions read-only|supervised|autonomous | -y, --yes | --allow-tool <name,...>
   --max-steps <n> | --max-budget-usd <usd> | --no-confidence-gate | --json | --stdin | -h, --help
 

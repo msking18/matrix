@@ -1,5 +1,5 @@
 /** @fileoverview Pure helper utilities for `node-harness.view.js` (stats aggregation, entry mapping, slash commands, live task sync). */
-import { openDaemonEventStream } from '../components/auth-client.js';
+import { openDaemonEventStream } from '../components/core/auth-client.js';
 
 const posNum = (a, b) => (Number(a) > 0 ? Number(a) : Number(b) > 0 ? Number(b) : 0);
 
@@ -129,8 +129,8 @@ export function persistThreadPrefs(ctx, mode, node, conv, patch) {
   if (mode === 'project' && node?.id) {
     node.data = { ...(node.data || {}), ...patch };
     void ctx?.invokeIpc?.('conversation:updateNode', { nodeId: node.id, ...patch })?.catch(() => {});
-  } else if (mode === 'impromptu' && conv?.id) {
+  } else if (mode === 'quick_chat' && conv?.id) {
     Object.assign(conv, patch);
-    void ctx?.invokeIpc?.('impromptu:update', { conversationId: conv.id, ...patch })?.catch(() => {});
+    void ctx?.invokeIpc?.('quickChat:update', { conversationId: conv.id, ...patch })?.catch(() => {});
   }
 }

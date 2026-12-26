@@ -10,7 +10,7 @@ import type { PersistedTurnView } from '../../ipc/harness-contracts.ts';
 export type ConversationExportFormat = 'markdown' | 'json' | 'eval';
 
 export interface ConversationExportInput {
-  mode: 'project' | 'impromptu';
+  mode: 'project' | 'quick_chat';
   format: ConversationExportFormat;
   id: string;
   title: string;

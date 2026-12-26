@@ -29,7 +29,7 @@ description: UI component styling and accessibility conventions
 ```
 - `alwaysApply` (`true` | `false`): If omitted, defaults to `true` when no `globs`/`description` are set, or `false` when `globs` or `description` are present.
 - `globs`: Activates automatically whenever mentioned `@file` or `@folder/` paths match any glob.
-- `modes`: Restricts rule to specific modes (`project`, `impromptu`, `swarm`, `planner`). Omit for all modes.
+- `modes`: Restricts rule to specific modes (`project`, `quick_chat`, `swarm`, `planner`). Omit for all modes.
 - `description`: When `alwaysApply: false` and no glob matches, Matrix lists `- [scope:sourceName] (path): description` under `On-Demand Rules` so the agent can `read_file` it only when relevant.
 
 ## 3. Upgrading Legacy Rules

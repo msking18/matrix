@@ -9,7 +9,7 @@ import {
   assertPublicResolvedDns,
   isHostBlockedByPolicy,
   type DnsLookupFn,
-} from '../turns/browser-policy.helper.ts';
+} from '../turns/browser/browser-policy.helper.ts';
 
 export interface EgressProxyPolicy {
   blockedDomains?: readonly string[];

@@ -1,8 +1,8 @@
 /** @fileoverview Unit tests for read_parent_context water-filling/pagination and aborted-turn resume eligibility. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { runReadParentContext } from '../src/server/turns/agent-tools-handoff.helper.ts';
-import { selectEligibleHistory } from '../src/server/turns/prompt-budget.ts';
+import { runReadParentContext } from '../src/server/turns/tools/agent-tools-handoff.helper.ts';
+import { selectEligibleHistory } from '../src/server/turns/context/prompt-budget.ts';
 
 describe('read_parent_context water-filling and pagination', () => {
   const longPlan = 'PLAN_SECTION '.repeat(1200); // ~15,600 chars

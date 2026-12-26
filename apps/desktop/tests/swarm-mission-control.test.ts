@@ -93,8 +93,8 @@ test('Swarm Mission Control 3-pane layout, filtering, worker selection & Left-Ra
     assert.equal(env.streams.every((s) => s.closed), true);
 
     const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8');
-    const css = readFileSync(new URL('../src/ui/styles/swarm-control.css', import.meta.url), 'utf8');
-    assert.equal(html.includes('data-view="swarms"') && html.includes('/styles/swarm-control.css'), true);
+    const css = readFileSync(new URL('../src/ui/styles/views/swarm-control.css', import.meta.url), 'utf8');
+    assert.equal(html.includes('data-view="swarms"') && html.includes('/styles/views/swarm-control.css'), true);
     assert.equal(css.includes('.swarm-mc-grid') && css.includes('tabular-nums'), true);
   } finally { env.restore(); }
 });

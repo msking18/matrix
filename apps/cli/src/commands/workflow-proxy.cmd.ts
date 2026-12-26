@@ -101,7 +101,7 @@ export async function runMatrixRevertCommand(args: string[], opts: WorkflowComma
   const db = new MatrixDatabase(dbPath), reg = openReg(opts);
   try {
     applyMigrations(db);
-    const res = await revertConversationToTurn({ db, workspaceDir: cwd, dagRepo: new DagRepository(db), impromptuStore: reg.impromptu, turnRunner: { abortAndAwaitScope: async () => false } }, { mode: 'project', nodeId, targetTurnId });
+    const res = await revertConversationToTurn({ db, workspaceDir: cwd, dagRepo: new DagRepository(db), quickChatStore: reg.quickChats, turnRunner: { abortAndAwaitScope: async () => false } }, { mode: 'project', nodeId, targetTurnId });
     return { exitCode: 0, stderr: '', stdout: json ? JSON.stringify(res, null, 2) : `Reverted ${res.revertedTurnCount} turn(s) on node ${nodeId} (restored ${res.restoredFiles.length} file(s))` };
   } catch (e: unknown) { return { exitCode: 1, stdout: '', stderr: e instanceof Error ? e.message : String(e) }; } finally { db.close(); reg.close(); }
 }

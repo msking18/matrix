@@ -35,7 +35,7 @@ export {
   type PendingToolApproval,
   type ToolApprovalDecision,
   type ToolCapability,
-} from '../../../apps/desktop/src/server/turns/tool-approval-broker.ts';
+} from '../../../apps/desktop/src/server/turns/guards/tool-approval-broker.ts';
 
 export {
   McpRegistryService,
@@ -59,7 +59,7 @@ export {
 } from '../../../apps/desktop/src/server/importers/conversation-import.service.ts';
 
 export { revertConversationToTurn } from '../../../apps/desktop/src/server/turns/turn-revert-service.ts';
-export { reconcileWorkspaceDiskProvenance } from '../../../apps/desktop/src/server/turns/shell-provenance.helper.ts';
+export { reconcileWorkspaceDiskProvenance } from '../../../apps/desktop/src/server/turns/runtime/shell-provenance.helper.ts';
 export { discoverModelsForStoredKey } from '../../../apps/desktop/src/server/registry/model-discovery.helper.ts';
 
 export {

@@ -32,7 +32,7 @@ describe('SubAgentManager persistence', () => {
         task: 'Summarize test output',
         role: 'reviewer',
         depth: 0,
-        parentTarget: { mode: 'impromptu', nodeId: 'imp-chat-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
+        parentTarget: { mode: 'quick_chat', nodeId: 'imp-chat-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
         rt: null,
         emitProgress: () => undefined,
         resolveAdapter: async () => ({ adapter: makeMockAdapter('All good'), apiKeyId: null }),
@@ -45,7 +45,7 @@ describe('SubAgentManager persistence', () => {
         task: 'Slow task to abort',
         role: 'coder',
         depth: 0,
-        parentTarget: { mode: 'impromptu', nodeId: 'imp-chat-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
+        parentTarget: { mode: 'quick_chat', nodeId: 'imp-chat-1', provider: 'gemini', modelId: 'gemini-2.5-flash' },
         rt: null,
         emitProgress: () => undefined,
         resolveAdapter: async () => ({

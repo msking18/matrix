@@ -1,7 +1,7 @@
 /**
  * @fileoverview Wave 3 integration tests verifying WorkspaceRuntime DB rebinding,
  * >150-file per-file pre-edit snapshots/rollback, live AgentTurnRunner SSE streaming,
- * mid-flight abort, and server-side Impromptu read-only tool isolation.
+ * mid-flight abort, and server-side Quick Chat read-only tool isolation.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
 import type { TurnStreamEvent } from '../src/ipc/harness-contracts.ts';
 
 function seedManyFiles(dir: string, count: number): void {
@@ -84,7 +84,7 @@ describe('Wave 3: WorkspaceRuntime Rebind, Per-File Rollback & SSE AgentTurnRunn
     }
   });
 
-  it('streams SSE events, aborts active turns, and blocks write/shell tools in Impromptu mode', async () => {
+  it('streams SSE events, aborts active turns, and blocks write/shell tools in Quick Chat mode', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'matrix-w3-run-'));
     const globalDir = mkdtempSync(join(tmpdir(), 'matrix-w3-glob-'));
     const rt = new WorkspaceRuntime({ workspaceDir: ws, masterPassphrase: 'w3-runner-secret', seedDemo: true });
@@ -127,9 +127,9 @@ describe('Wave 3: WorkspaceRuntime Rebind, Per-File Rollback & SSE AgentTurnRunn
       assert.ok(persisted.length >= 2);
       assert.ok((persisted.at(-1)?.events?.length ?? 0) >= 3);
 
-      const conv = globalRegistry.impromptu.create({ title: 'Isolated Impromptu' });
+      const conv = globalRegistry.quickChats.create({ title: 'Isolated Quick Chat' });
       const impStarted = await runner.startTurn({
-        mode: 'impromptu', conversationId: conv.id, prompt: 'Analyze snippet only',
+        mode: 'quick_chat', conversationId: conv.id, prompt: 'Analyze snippet only',
       });
       assert.equal(impStarted.status, 'STARTED');
       runner.abortRun(impStarted.runId!);
@@ -146,12 +146,12 @@ describe('Wave 3: WorkspaceRuntime Rebind, Per-File Rollback & SSE AgentTurnRunn
       assert.ok(impEvents.some((e) => e.eventType === 'turn_aborted' || e.eventType === 'turn_completed'));
 
       await assert.rejects(
-        () => executeAgentTool({ mode: 'impromptu', provider: 'gemini', modelId: 'gemini-2.5-pro', apiKeyId: null, dlpFirewall: rt.dlpFirewall }, { id: 'bad1', name: 'edit_file', arguments: { filePath: 'a.ts', content: 'x' } }),
-        /Tool denied in Impromptu mode/,
+        () => executeAgentTool({ mode: 'quick_chat', provider: 'gemini', modelId: 'gemini-2.5-pro', apiKeyId: null, dlpFirewall: rt.dlpFirewall }, { id: 'bad1', name: 'edit_file', arguments: { filePath: 'a.ts', content: 'x' } }),
+        /Tool denied in Quick Chat mode/,
       );
       await assert.rejects(
-        () => executeAgentTool({ mode: 'impromptu', provider: 'gemini', modelId: 'gemini-2.5-pro', apiKeyId: null, dlpFirewall: rt.dlpFirewall }, { id: 'bad2', name: 'run_shell', arguments: { command: 'dir' } }),
-        /Tool denied in Impromptu mode/,
+        () => executeAgentTool({ mode: 'quick_chat', provider: 'gemini', modelId: 'gemini-2.5-pro', apiKeyId: null, dlpFirewall: rt.dlpFirewall }, { id: 'bad2', name: 'run_shell', arguments: { command: 'dir' } }),
+        /Tool denied in Quick Chat mode/,
       );
       runner.abortAll();
     } finally {

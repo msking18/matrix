@@ -144,7 +144,7 @@ test('TurnsRepository.insertBatch atomically persists or rolls back promoted tur
       {
         id: 'promo-0', projectId: 'p1', conversationNodeId: 'n-promo',
         turnIndex: 0, role: 'user', status: 'COMPLETED', provider: 'gemini', modelId: 'gemini-2.5-pro',
-        content: 'Start impromptu chat', attachments: [{ kind: 'auto', name: 'git-diff' }],
+        content: 'Start quick chat chat', attachments: [{ kind: 'auto', name: 'git-diff' }],
         skills: [], mcpTools: [], costUsd: 0, totalTokens: 10, createdAt: '2026-11-19T11:00:00Z',
         completedAt: '2026-11-19T11:00:00Z', events: [],
       },

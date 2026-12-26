@@ -1,13 +1,14 @@
 /**
  * @fileoverview IPC handler factory for `agentTasks:*` channels across Project
- * (`WorkspaceTasksRepository`) and Impromptu (`ImpromptuTasksStore`) modes.
+ * (`WorkspaceTasksRepository`) and Quick Chat (`QuickChatTasksStore`) modes.
  */
 import type { SetTaskItemInput } from '../../../../../packages/storage/src/repositories/workspace-tasks-graph.helper.ts';
 import type { AgentTasksIpcChannelMap } from '../../ipc/agent-tasks-contracts.ts';
-import type { ImpromptuTaskPatchInput } from '../registry/impromptu-tasks-store.ts';
+import { isQuickChatMode } from '../../ipc/harness-contracts.ts';
+import type { QuickChatTaskPatchInput } from '../registry/quick-chat-tasks-store.ts';
 import {
   assertChecklistOnly, filterTaskStatus, notifyTaskUpdated, pickPatch, requireConvId,
-  resolveProjectScope, toImpromptuItem, toImpromptuTaskView, toProjectTaskView,
+  resolveProjectScope, toProjectTaskView, toQuickChatItem, toQuickChatTaskView,
   type AgentTasksIpcHandlerDeps,
 } from './agent-tasks-ipc.helper.ts';
 
@@ -18,14 +19,14 @@ type TypedAgentTaskHandlers = {
   [K in AgentTaskChannels]: (req: AgentTasksIpcChannelMap[K]['req']) => Promise<AgentTasksIpcChannelMap[K]['res']>;
 };
 
-/** Builds typed IPC handlers for all 7 `agentTasks:*` channels in Project and Impromptu modes. */
+/** Builds typed IPC handlers for all 7 `agentTasks:*` channels in Project and Quick Chat modes. */
 export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): TypedAgentTaskHandlers {
-  const impTasks = () => deps.globalRegistry.impromptu.tasks;
+  const qcTasks = () => deps.globalRegistry.quickChats.tasks;
 
   return {
     'agentTasks:list': async (req) => {
-      if (req.mode === 'impromptu') {
-        const list = impTasks().list(requireConvId(req.conversationId)).map(toImpromptuTaskView);
+      if (isQuickChatMode(req.mode)) {
+        const list = qcTasks().list(requireConvId(req.conversationId)).map(toQuickChatTaskView);
         return { tasks: filterTaskStatus(list, req.status) };
       }
       if (req.scope === 'node' && !req.nodeId?.trim()) throw new Error('agentTasks:list with scope "node" requires nodeId.');
@@ -40,10 +41,10 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
       for (const t of req.tasks) {
         if (!String(t.title ?? '').trim()) throw new Error('Task title cannot be empty.');
       }
-      if (req.mode === 'impromptu') {
+      if (isQuickChatMode(req.mode)) {
         const convId = requireConvId(req.conversationId);
-        const tasks = impTasks().setTasks(convId, req.tasks.map(toImpromptuItem)).map(toImpromptuTaskView);
-        notifyTaskUpdated(deps, { mode: 'impromptu', scopeKey: `impromptu:${convId}`, conversationId: convId, action: 'set', tasks, editSummary: `Replaced task list (${tasks.length} items)` });
+        const tasks = qcTasks().setTasks(convId, req.tasks.map(toQuickChatItem)).map(toQuickChatTaskView);
+        notifyTaskUpdated(deps, { mode: 'quick_chat', scopeKey: `quick_chat:${convId}`, conversationId: convId, action: 'set', tasks, editSummary: `Replaced task list (${tasks.length} items)` });
         return { tasks };
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
@@ -57,11 +58,11 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
       const raw = req.task ?? (req as unknown as SetTaskItemInput);
       const title = String(raw.title ?? '').trim();
       if (!title) throw new Error('Task title must be non-empty.');
-      if (req.mode === 'impromptu') {
+      if (isQuickChatMode(req.mode)) {
         const convId = requireConvId(req.conversationId);
-        const task = toImpromptuTaskView(impTasks().create(convId, toImpromptuItem({ ...raw, title })));
-        const tasks = impTasks().list(convId).map(toImpromptuTaskView);
-        notifyTaskUpdated(deps, { mode: 'impromptu', scopeKey: `impromptu:${convId}`, conversationId: convId, action: 'create', task, tasks, editSummary: `Added task "${task.title}"` });
+        const task = toQuickChatTaskView(qcTasks().create(convId, toQuickChatItem({ ...raw, title })));
+        const tasks = qcTasks().list(convId).map(toQuickChatTaskView);
+        notifyTaskUpdated(deps, { mode: 'quick_chat', scopeKey: `quick_chat:${convId}`, conversationId: convId, action: 'create', task, tasks, editSummary: `Added task "${task.title}"` });
         return { task, tasks };
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
@@ -77,14 +78,14 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
         throw new Error('Task title cannot be empty.');
       }
       const patch = { ...pickPatch(req), ...(req.patch ? pickPatch(req.patch) : {}) };
-      if (req.mode === 'impromptu') {
+      if (isQuickChatMode(req.mode)) {
         assertChecklistOnly(patch as unknown as Record<string, unknown>, 'update');
-        const cur = impTasks().get(req.taskId);
-        if (!cur) throw new Error(`Unknown impromptu task "${req.taskId}".`);
+        const cur = qcTasks().get(req.taskId);
+        if (!cur) throw new Error(`Unknown quick chat task "${req.taskId}".`);
         if (req.conversationId && cur.conversationId !== req.conversationId.trim()) throw new Error('Task does not belong to this conversation.');
-        const task = toImpromptuTaskView(impTasks().update(req.taskId, patch as ImpromptuTaskPatchInput));
-        const tasks = impTasks().list(cur.conversationId).map(toImpromptuTaskView);
-        notifyTaskUpdated(deps, { mode: 'impromptu', scopeKey: `impromptu:${cur.conversationId}`, conversationId: cur.conversationId, action: 'update', task, tasks, editSummary: `Updated task "${task.title}" (${task.status})` });
+        const task = toQuickChatTaskView(qcTasks().update(req.taskId, patch as QuickChatTaskPatchInput));
+        const tasks = qcTasks().list(cur.conversationId).map(toQuickChatTaskView);
+        notifyTaskUpdated(deps, { mode: 'quick_chat', scopeKey: `quick_chat:${cur.conversationId}`, conversationId: cur.conversationId, action: 'update', task, tasks, editSummary: `Updated task "${task.title}" (${task.status})` });
         return { task, tasks };
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
@@ -98,10 +99,10 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
     },
 
     'agentTasks:reorder': async (req) => {
-      if (req.mode === 'impromptu') {
+      if (isQuickChatMode(req.mode)) {
         const convId = requireConvId(req.conversationId);
-        const tasks = impTasks().reorder(convId, req.orderedIds).map(toImpromptuTaskView);
-        notifyTaskUpdated(deps, { mode: 'impromptu', scopeKey: `impromptu:${convId}`, conversationId: convId, action: 'reorder', tasks, editSummary: `Reordered ${tasks.length} tasks` });
+        const tasks = qcTasks().reorder(convId, req.orderedIds).map(toQuickChatTaskView);
+        notifyTaskUpdated(deps, { mode: 'quick_chat', scopeKey: `quick_chat:${convId}`, conversationId: convId, action: 'reorder', tasks, editSummary: `Reordered ${tasks.length} tasks` });
         return { tasks };
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);
@@ -112,13 +113,13 @@ export function createAgentTaskIpcHandlers(deps: AgentTasksIpcHandlerDeps): Type
     },
 
     'agentTasks:delete': async (req) => {
-      if (req.mode === 'impromptu') {
-        const cur = impTasks().get(req.taskId);
+      if (isQuickChatMode(req.mode)) {
+        const cur = qcTasks().get(req.taskId);
         const convId = req.conversationId?.trim() || cur?.conversationId;
-        if (!cur || !convId) return { deleted: false, taskId: req.taskId, tasks: convId ? impTasks().list(convId).map(toImpromptuTaskView) : [] };
+        if (!cur || !convId) return { deleted: false, taskId: req.taskId, tasks: convId ? qcTasks().list(convId).map(toQuickChatTaskView) : [] };
         if (cur.conversationId !== convId) throw new Error('Task does not belong to this conversation.');
-        const deleted = impTasks().delete(req.taskId), tasks = impTasks().list(convId).map(toImpromptuTaskView);
-        if (deleted) notifyTaskUpdated(deps, { mode: 'impromptu', scopeKey: `impromptu:${convId}`, conversationId: convId, action: 'delete', deletedTaskId: req.taskId, tasks, editSummary: `Deleted task "${cur.title}"` });
+        const deleted = qcTasks().delete(req.taskId), tasks = qcTasks().list(convId).map(toQuickChatTaskView);
+        if (deleted) notifyTaskUpdated(deps, { mode: 'quick_chat', scopeKey: `quick_chat:${convId}`, conversationId: convId, action: 'delete', deletedTaskId: req.taskId, tasks, editSummary: `Deleted task "${cur.title}"` });
         return { deleted, taskId: req.taskId, tasks };
       }
       const { rt, wsId } = resolveProjectScope(deps, req.workspaceId);

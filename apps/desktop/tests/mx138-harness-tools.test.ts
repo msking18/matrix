@@ -9,12 +9,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
-import { createAskUserHook, runAskUserTool } from '../src/server/turns/ask-user-tool.helper.ts';
-import { runGetDiagnostics, runQuickPostEditDiagnostic } from '../src/server/turns/diagnostics-tool.helper.ts';
-import { runGitCommit, runGitDiff, runGitStatus } from '../src/server/turns/git-tools.helper.ts';
-import { getModeToolDefinitions } from '../src/server/turns/agent-tools-defs.ts';
-import { filterStrictCoordinatorTools, STRICT_COORDINATOR_BLOCKED_TOOLS } from '../src/server/turns/strict-coordinator.helper.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
+import { createAskUserHook, runAskUserTool } from '../src/server/turns/tools/ask-user-tool.helper.ts';
+import { runGetDiagnostics, runQuickPostEditDiagnostic } from '../src/server/turns/tools/diagnostics-tool.helper.ts';
+import { runGitCommit, runGitDiff, runGitStatus } from '../src/server/turns/tools/git-tools.helper.ts';
+import { getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-defs.ts';
+import { filterStrictCoordinatorTools, STRICT_COORDINATOR_BLOCKED_TOOLS } from '../src/server/turns/guards/strict-coordinator.helper.ts';
 
 function withTempDir(fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'mtx-mx138-tools-'));

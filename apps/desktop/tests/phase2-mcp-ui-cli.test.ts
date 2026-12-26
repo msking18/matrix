@@ -9,8 +9,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
-import { renderMcpRegistryPanel } from '../src/ui/components/mcp-registry-panel.js';
-import { openMcpServerModal } from '../src/ui/components/mcp-skill-modals.js';
+import { renderMcpRegistryPanel } from '../src/ui/components/vault/mcp-registry-panel.js';
+import { openMcpServerModal } from '../src/ui/components/vault/mcp-skill-modals.js';
 import { runMatrixMcpCommand } from '../../cli/src/commands/mcp-import.cmd.ts';
 
 const safeRm = (d: string) => { try { rmSync(d, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore */ } };

@@ -1,12 +1,12 @@
 /** @fileoverview Full-page Automation Studio (`Builder`, `Runs inbox`, `Schedules`, `Templates`). */
-import { h } from '../components/dom.js';
-import { icon } from '../components/icon.js';
-import { mxButton, mxTabs } from '../components/mx-primitives.js';
-import { openMxConfirmDialog } from '../components/mx-overlays.js';
-import { renderSafeMarkdown } from '../components/markdown-renderer.js';
-import { loadAutomationModels, renderAutomationsInboxPane, startMacroRunningStatus } from '../components/automations-inbox-tab.js';
-import { renderStudioCanvas } from '../components/automation-studio-canvas.js';
-import { renderStudioInspector } from '../components/automation-studio-inspector.js';
+import { h } from '../components/core/dom.js';
+import { icon } from '../components/core/icon.js';
+import { mxButton, mxTabs } from '../components/core/mx-primitives.js';
+import { openMxConfirmDialog } from '../components/core/mx-overlays.js';
+import { renderSafeMarkdown } from '../components/core/markdown-renderer.js';
+import { loadAutomationModels, renderAutomationsInboxPane, startMacroRunningStatus } from '../components/automations/automations-inbox-tab.js';
+import { renderStudioCanvas } from '../components/automations/automation-studio-canvas.js';
+import { renderStudioInspector } from '../components/automations/automation-studio-inspector.js';
 
 const cloneWf = (wf) => ({ ...wf, steps: (wf.steps || []).map((s) => ({ ...s, args: s.args ? { ...s.args } : undefined })) });
 const blankWorkflow = (scope = 'workspace') => ({

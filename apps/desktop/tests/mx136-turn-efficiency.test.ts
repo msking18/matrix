@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildSubAgentContext } from '../src/server/subagents/subagent-context.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { isBookkeepingOnlyStep, StepReminderTracker } from '../src/server/turns/step-reminders.helper.ts';
+import { isBookkeepingOnlyStep, StepReminderTracker } from '../src/server/turns/runtime/step-reminders.helper.ts';
 
 describe('Agent Turn Efficiency (Batching, Serial Nudge & Bookkeeping Exemption)', () => {
   it('includes tool batching directive only when tools are enabled and in sub-agents', () => {

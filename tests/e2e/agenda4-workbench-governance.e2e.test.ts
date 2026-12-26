@@ -11,13 +11,13 @@ import { buildAgentMessages } from '../../apps/desktop/src/server/turns/agent-tu
 import { GlobalRegistryService } from '../../apps/desktop/src/server/registry/global-registry-service.ts';
 import { WorkspaceRuntime } from '../../apps/desktop/src/server/workspace/workspace-runtime.ts';
 import { AgentTurnRunner } from '../../apps/desktop/src/server/turns/agent-turn-runner.ts';
-import { executeAgentTool, rollbackFileSnapshots } from '../../apps/desktop/src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool, rollbackFileSnapshots } from '../../apps/desktop/src/server/turns/tools/agent-tools-executor.ts';
 import { collectTextTokens, installMockDom, MockDomNode, ndjson } from './agenda4-workbench-governance.helpers.ts';
 
 describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Workspace Settings', () => {
   it('1. Markdown: renders headings with inline code+bold, nested lists, 4-backtick fences, and glued headings', async () => {
     installMockDom();
-    const { renderSafeMarkdown } = await import('../../apps/desktop/src/ui/components/markdown-renderer.js');
+    const { renderSafeMarkdown } = await import('../../apps/desktop/src/ui/components/core/markdown-renderer.js');
     const md = [
       '#### **1. Core Data Structures (`game_core.py`)**',
       '1. **Create `locations.json`:** store world.',
@@ -53,7 +53,7 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
       await new Promise((r) => setTimeout(r, 150));
       const tx = rt.turnsRepo.listNodeTranscript(nodeId);
       assert.equal(tx[tx.length - 1]?.status, 'COMPLETED');
-      assert.equal(rt.dagRepo.getWorkspaceGraph(rt.projectId).nodes[0]?.status, 'COMPLETED');
+      assert.equal(rt.dagRepo.getWorkspaceGraph(rt.projectId).nodes[0]?.status, 'IDLE');
     } finally { rt.close(); globalRegistry.close(); rmSync(root, { recursive: true, force: true }); }
   });
 
@@ -145,7 +145,7 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
 
   it('5. Trail Nav & UI Assets: serves new assets with strict CSP and toggles jump-to-bottom + turn bullets', async () => {
     installMockDom();
-    const { createHarnessTrailNav } = await import('../../apps/desktop/src/ui/components/harness-trail-nav.js');
+    const { createHarnessTrailNav } = await import('../../apps/desktop/src/ui/components/harness/harness-trail-nav.js');
     const trail = new MockDomNode('DIV');
     trail.scrollHeight = 1200; trail.clientHeight = 400; trail.scrollTop = 800;
     const t1 = new MockDomNode('ARTICLE'); t1.className = 'harness-turn is-user'; t1.append(MockDomNode.text('First'));
@@ -161,7 +161,7 @@ describe('Agenda 4: Markdown, Confidence Gate, Sub-Agent 2b->2a, Filters & Works
     const server = new ControlPlaneServer({ host: '127.0.0.1', port: 0, workspaceDir: null, enableLiveHardware: false, globalDbPath: join(root, 'g.db'), mcpGlobalPath: join(root, 'm.json'), skillsGlobalDir: join(root, 's'), agMemoryDataDir: join(root, 'a') });
     const baseUrl = (await server.start()).url;
     try {
-      for (const p of ['/styles/harness-nav.css', '/components/harness-trail-nav.js', '/components/harness-approval-card.js', '/components/customizations-skills-rules.js', '/views/workspace-settings.view.js', '/components/workspace-settings-sections.js']) {
+      for (const p of ['/styles/harness/harness-nav.css', '/components/harness/harness-trail-nav.js', '/components/harness/harness-approval-card.js', '/components/vault/customizations-skills-rules.js', '/views/workspace-settings.view.js', '/components/settings/workspace-settings-sections.js']) {
         assert.equal((await fetch(`${baseUrl}${p}`)).status, 200, `Expected 200 for ${p}`);
       }
     } finally { await server.stop(); rmSync(root, { recursive: true, force: true }); }

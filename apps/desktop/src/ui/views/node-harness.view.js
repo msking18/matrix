@@ -1,30 +1,30 @@
-/** @fileoverview Perspective: Full-Viewport Shared Node Harness UI (Project DAG & Impromptu modes, live SSE stream). */
-import { buildHarnessHeader } from '../components/harness-header.js';
-import { buildHarnessSideDrawer } from '../components/harness-side-drawer.js';
-import { buildHarnessBrowserPane } from '../components/harness-browser-pane.js';
-import { createHarnessTrailController } from '../components/harness-stream-renderer.js';
-import { buildHarnessComposer } from '../components/harness-composer.js';
-import { buildReadOnlyBanner } from '../components/harness-readonly-bar.js';
-import { hydrateTranscriptFolders, mapFolderAttachments } from '../components/harness-composer-chips.js';
-import { attachNodeContinuationStream, loadHarnessTarget, openTurnSseStream, resolveModelThinking } from '../components/harness-composer-helpers.js';
-import { createSubAgentHarnessBridge } from '../components/harness-subagent-bridge.js';
-import { createHarnessTrailNav } from '../components/harness-trail-nav.js';
-import { promptArchiveNode, promptDeleteImpromptu, promptDeleteNode } from '../components/confirm-modal.js';
-import { openPromoteProjectModal } from '../components/workspace-modals.js';
-import { openFileViewerModal } from '../components/file-viewer-modal.js';
-import { openTerminalPopupModal } from '../components/terminal-popup-modal.js';
-import { formatApiError } from '../components/error-formatter.js';
-import { createHarnessTaskBar } from '../components/harness-task-bar.js';
+/** @fileoverview Perspective: Full-Viewport Shared Node Harness UI (Project DAG & Quick Chat modes, live SSE stream). */
+import { buildHarnessHeader } from '../components/harness/harness-header.js';
+import { buildHarnessSideDrawer } from '../components/inspector/harness-side-drawer.js';
+import { buildHarnessBrowserPane } from '../components/harness/harness-browser-pane.js';
+import { createHarnessTrailController } from '../components/harness/harness-stream-renderer.js';
+import { buildHarnessComposer } from '../components/harness/harness-composer.js';
+import { buildReadOnlyBanner } from '../components/harness/harness-readonly-bar.js';
+import { hydrateTranscriptFolders, mapFolderAttachments } from '../components/harness/harness-composer-chips.js';
+import { attachNodeContinuationStream, loadHarnessTarget, openTurnSseStream, resolveModelThinking } from '../components/harness/harness-composer-helpers.js';
+import { createSubAgentHarnessBridge } from '../components/harness/harness-subagent-bridge.js';
+import { createHarnessTrailNav } from '../components/harness/harness-trail-nav.js';
+import { promptArchiveNode, promptDeleteQuickChat, promptDeleteNode } from '../components/modals/confirm-modal.js';
+import { openPromoteProjectModal } from '../components/modals/workspace-modals.js';
+import { openFileViewerModal } from '../components/modals/file-viewer-modal.js';
+import { openTerminalPopupModal } from '../components/modals/terminal-popup-modal.js';
+import { formatApiError } from '../components/core/error-formatter.js';
+import { createHarnessTaskBar } from '../components/harness/harness-task-bar.js';
 import { bindHarnessWindowEvents, extractLastPromptTokensFromTx, handleHarnessSlashCommand, persistThreadPrefs, resolveEffectiveHarnessModel, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
 import { inferFallbackContextWindow, inferPricingCliffTokens, renderPendingTurnCard, tryInvokeAutomationSlash } from './node-harness-bindings.helper.js';
 
 const mk = (tag, cls) => Object.assign(document.createElement(tag), cls ? { className: cls } : {});
 
-/** Mounts the full-viewport Shared Node Harness into `container` for Project or Impromptu mode. */
+/** Mounts the full-viewport Shared Node Harness into `container` for Project or Quick Chat mode. */
 export async function mountNodeHarnessView(container, ctx) {
   const target = ctx?.state?.harnessTarget;
-  const mode = target?.mode === 'project' || target?.mode === 'impromptu' ? target.mode : null;
-  if (!mode || (mode === 'project' && !target.nodeId) || (mode === 'impromptu' && !target.conversationId)) { await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
+  const mode = target?.mode === 'project' || target?.mode === 'quick_chat' ? target.mode : null;
+  if (!mode || (mode === 'project' && !target.nodeId) || (mode === 'quick_chat' && !target.conversationId)) { await ctx?.switchView?.(mode === 'project' ? 'dag' : 'launchpad'); return; }
 
   let disposed = false, activeEs = null, nodeEventsEs = null, unsubTasks = null, activeRunId = null, composer = null, subBridge = null, trailNav = null, taskBar = null, queuedPending = false;
   const isStreamingRef = { current: false };
@@ -123,7 +123,7 @@ export async function mountNodeHarnessView(container, ctx) {
     });
   };
   const reloadTx = async (exactTotals = false) => {
-    const res = mode === 'project' ? await ctx.invokeIpc('orchestrator:getNodeTranscript', { nodeId: target.nodeId }) : await ctx.invokeIpc('impromptu:getTranscript', { conversationId: conv.id });
+    const res = mode === 'project' ? await ctx.invokeIpc('orchestrator:getNodeTranscript', { nodeId: target.nodeId }) : await ctx.invokeIpc('quickChat:getTranscript', { conversationId: conv.id });
     if (disposed) return;
     transcript = hydrateTranscriptFolders(res?.transcript);
     lastActualPromptTokens = extractLastPromptTokensFromTx(transcript);
@@ -140,7 +140,7 @@ export async function mountNodeHarnessView(container, ctx) {
     if (!entry?.id) return;
     if (activeRunId) stopStream();
     try {
-      const req = mode === 'project' ? { mode: 'project', nodeId: node.id, targetTurnId: entry.id } : { mode: 'impromptu', conversationId: conv.id, targetTurnId: entry.id };
+      const req = mode === 'project' ? { mode: 'project', nodeId: node.id, targetTurnId: entry.id } : { mode: 'quick_chat', conversationId: conv.id, targetTurnId: entry.id };
       const res = await ctx.invokeIpc('orchestrator:revertTurn', req);
       if (disposed) return;
       await reloadTx(true); composer?.setDraft?.(mapFolderAttachments(res.draft, true));
@@ -155,10 +155,10 @@ export async function mountNodeHarnessView(container, ctx) {
     onRollbackCheckpoint: isReadOnly || mode !== 'project' ? null : async () => { try { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); ctx?.showToast?.(`Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s)`); await reloadTx(true); } catch (e) { ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error'); } },
     onResolveApproval: (decision) => ctx.invokeIpc('orchestrator:resolveToolApproval', decision),
     onPickFolder: async (defaultPath) => { const r = await ctx.invokeIpc('dialog:pickFolder', { title: 'Select Target Folder for Quick Chat', defaultPath: defaultPath || undefined }); return r?.cancelled ? null : (r?.path || null); },
-    onImpromptuDirChanged: (dir) => { if (conv && dir) { conv.workingDir = dir; header.syncWorkingDir?.(dir); } },
+    onQuickChatDirChanged: (dir) => { if (conv && dir) { conv.workingDir = dir; header.syncWorkingDir?.(dir); } },
     shouldAutoScroll: () => trailNav?.isNearBottom?.() ?? true, onTrailChange: () => trailNav?.sync?.(),
     getThinkingVerbosity: () => ctx?.state?.settings?.thinkingVerbosity || 'concise',
-    onOpenFile: (filePath, diffText, range) => openFileViewerModal(ctx, { filePath, diffText, startLine: range?.startLine, endLine: range?.endLine, ranges: range?.ranges, conversationId: mode === 'impromptu' ? conv?.id : undefined }), onOpenTerminal: (inlineShell, inlineArgs) => openTerminalPopupModal(ctx, { inlineShell, inlineArgs }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
+    onOpenFile: (filePath, diffText, range) => openFileViewerModal(ctx, { filePath, diffText, startLine: range?.startLine, endLine: range?.endLine, ranges: range?.ranges, conversationId: mode === 'quick_chat' ? conv?.id : undefined }), onOpenTerminal: (inlineShell, inlineArgs) => openTerminalPopupModal(ctx, { inlineShell, inlineArgs }), onOpenSubAgent: (subagentId) => void ctx?.openNodeHarness?.(subagentId),
     onCancelSubAgent: (subagentId) => subAct('subagent:cancel', subagentId, 'Sub-agent cancelled'), onRevertSubAgent: (subagentId) => subAct('subagent:revert', subagentId, (r) => `Reverted ${r?.restoredFiles?.length ?? 0} file(s)`),
     onStepEvent: (ev) => {
       if (ev?.kind === 'file' && ev.filePath) drawer?.recordModifiedFile?.(ev.filePath, ev.diffText, ev.toolName, ev.action);
@@ -172,12 +172,12 @@ export async function mountNodeHarnessView(container, ctx) {
   trailNav = createHarnessTrailNav(trailEl);
 
   const handleArchive = async () => {
-    if (mode !== 'impromptu') { promptArchiveNode(ctx, node, () => ctx?.switchView?.('dag')); return; }
-    const res = await ctx.invokeIpc('impromptu:setArchived', { conversationId: conv.id, archived: !conv.archivedAt });
+    if (mode !== 'quick_chat') { promptArchiveNode(ctx, node, () => ctx?.switchView?.('dag')); return; }
+    const res = await ctx.invokeIpc('quickChat:setArchived', { conversationId: conv.id, archived: !conv.archivedAt });
     conv.archivedAt = res?.archivedAt ?? null; header.syncArchived(conv.archivedAt);
     await ctx?.refreshQuickChats?.(); ctx?.showToast?.(conv.archivedAt ? `Archived "${conv.title}"` : `Restored "${conv.title}"`);
   };
-  const handleDelete = () => (mode === 'impromptu' ? promptDeleteImpromptu(ctx, conv, () => ctx?.switchView?.('launchpad')) : promptDeleteNode(ctx, node, () => ctx?.switchView?.('dag')));
+  const handleDelete = () => (mode === 'quick_chat' ? promptDeleteQuickChat(ctx, conv, () => ctx?.switchView?.('launchpad')) : promptDeleteNode(ctx, node, () => ctx?.switchView?.('dag')));
   const handleSlashCommand = ({ command, args }) => handleHarnessSlashCommand({ command, args, mode, node, curProvider, curModelId, ctx, handleArchive, reloadTx });
 
   const initEff = effectiveModel();
@@ -257,7 +257,7 @@ export async function mountNodeHarnessView(container, ctx) {
   if (isReadOnly) {
     footerEl = buildReadOnlyBanner({ node, ctx }).el;
   } else {
-    composer = buildHarnessComposer({ mode, draftKey: mode === 'project' ? `project:${node.id}` : `impromptu:${conv.id}`, ctx, isStreamingRef, onSubmit: handleSubmit, onAbort: handleAbort, onSlashCommand: handleSlashCommand, onPersistPrefs: (patch) => persistThreadPrefs(ctx, mode, node, conv, patch) });
+    composer = buildHarnessComposer({ mode, draftKey: mode === 'project' ? `project:${node.id}` : `quick_chat:${conv.id}`, ctx, isStreamingRef, onSubmit: handleSubmit, onAbort: handleAbort, onSlashCommand: handleSlashCommand, onPersistPrefs: (patch) => persistThreadPrefs(ctx, mode, node, conv, patch) });
     const thBase = resolveModelThinking(ctx, curProvider, curModelId), initThink = resolveInitialThreadThinking(ctx, mode, node, conv, curProvider, curModelId, resolveModelThinking);
     composer.syncThinking(thBase.supportsThinking, initThink, curProvider, curModelId); composer.setOrchestrate?.(Boolean(mode === 'project' ? node.data?.orchestrateEnabled : conv.orchestrateEnabled)); syncComposerContext();
     if (subagentRun) { subBridge = createSubAgentHarnessBridge({ ctx, initialRun: subagentRun, trail, header, drawer, composer, isDisposed: () => disposed }); for (const fp of subagentRun.editedFiles || []) drawer?.recordModifiedFile?.(fp, '', 'edit_file'); subBridge.startPolling(); }
@@ -286,7 +286,7 @@ export async function mountNodeHarnessView(container, ctx) {
   const liveInit = trail.renderTranscript(hydrateTranscriptFolders(transcript), initialRunId, {
     isExternalActive: subagentRun?.status === 'RUNNING' || subagentRun?.status === 'QUEUED',
   }); if (initialRunId && liveInit) attachLiveStream(initialRunId, liveInit);
-  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'impromptu' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: (next) => { void drawer?.refreshTasks?.(next); } }); void taskBar.refresh();
+  taskBar = createHarnessTaskBar({ mode, nodeId: mode === 'project' ? node.id : undefined, conversationId: mode === 'quick_chat' ? conv.id : undefined, ctx, readOnly: isReadOnly, onTasksChanged: (next) => { void drawer?.refreshTasks?.(next); } }); void taskBar.refresh();
   unsubTasks = subscribeHarnessTaskUpdates({ mode, workspaceId: ctx?.state?.workspaceId, nodeId: node?.id, conversationId: conv?.id, hasSharedStream: Boolean(ctx?.state?.daemonSseActive), isDisposed: () => disposed, onTaskUpdated: ({ sameNode, event }) => { const live = Array.isArray(event?.payload?.tasks) ? event.payload.tasks : null; if (sameNode) { if (live) taskBar?.setTasks?.(live); else void taskBar?.refresh?.(); } void drawer?.refreshTasks?.(sameNode ? live : null); } });
   main.append(trailNav.el, browserPane.el); if (drawer) main.append(drawer.el);
   shell.append(header.el, taskBar.el, main, footerEl); container.replaceChildren(shell);

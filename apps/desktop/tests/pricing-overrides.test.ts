@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calculateTurnCost, getModelPricing } from '../../../packages/metering/src/index.ts';
-import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator } from '../src/server/turns/turn-usage-recorder.ts';
+import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator } from '../src/server/turns/context/turn-usage-recorder.ts';
 import { bootstrapWorkspaceControlPlane } from '../src/server/workspace/workspace-bootstrap.ts';
 
 describe('Pricing Tiers, Custom Catalog Overrides, and Historical Backfill', () => {

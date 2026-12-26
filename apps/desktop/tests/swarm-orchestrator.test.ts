@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { LLMChatRequest } from '../../../packages/shared-types/src/index.ts';
-import { executeAgentTool, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool, type ToolExecContext } from '../src/server/turns/tools/agent-tools-executor.ts';
 import { createSwarmTestHarness, initTempGitRepo, rmSafe, waitMs, waitUntil, worktreeWriteTool } from './swarm-orchestrator-fixtures.ts';
 
 test('1. Reactive zero-token WAITING wakeup on #4 task dependency & <turn_context> task updates', async () => {

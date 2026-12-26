@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 
 test('DaemonEventBus routes wildcard topics and retains bounded replay', () => {
   const bus = new DaemonEventBus(3);

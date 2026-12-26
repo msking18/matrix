@@ -41,7 +41,7 @@ export async function createHardwareSampler(options: {
   return async () => buildHardwareDashboardViewModel(await poller.sampleOnce(), poller.getLatestLocalModels());
 }
 
-/** Builds the `finops:getSummary` IPC handler combining active workspace, global, and impromptu usage. */
+/** Builds the `finops:getSummary` IPC handler combining active workspace, global, and quick chat usage. */
 export function createFinOpsSummaryHandler(
   runtimeOrGetter: RuntimeResolver,
   globalRegistry: GlobalRegistryService,
@@ -60,7 +60,7 @@ export function createFinOpsSummaryHandler(
     let projectUsageGroups;
     let usageRows = activeUsageRows;
     let provenanceSpans = runtime.hasWorkspace ? runtime.provRepo.listProjectSpans(runtime.projectId) : [];
-    let impromptuUsageRows: ReturnType<typeof globalRegistry.impromptu.listUsage> = [];
+    let quickChatUsageRows: ReturnType<typeof globalRegistry.quickChats.listUsage> = [];
     if (effectiveScope === 'all') {
       const openWsList = (getOpenRuntimes?.() ?? []).filter((r) => r.hasWorkspace && r.projectId !== runtime.projectId).map((r) => ({
         projectId: r.projectId,
@@ -75,11 +75,11 @@ export function createFinOpsSummaryHandler(
       );
       usageRows = projectUsageGroups.flatMap((g) => g.usageRows);
       provenanceSpans = projectUsageGroups.flatMap((g) => g.provenanceSpans ?? []);
-      impromptuUsageRows = globalRegistry.impromptu.listUsage(sinceIso);
+      quickChatUsageRows = globalRegistry.quickChats.listUsage(sinceIso);
     }
     const weekCutoff = Date.now() - 7 * 86_400_000;
     const rollingTotals = new Map<string, number>();
-    for (const r of [...usageRows, ...impromptuUsageRows]) {
+    for (const r of [...usageRows, ...quickChatUsageRows]) {
       if (r.apiKeyId && Date.parse(r.timestamp) >= weekCutoff) {
         rollingTotals.set(r.apiKeyId, (rollingTotals.get(r.apiKeyId) ?? 0) + Math.max(0, r.costUsd));
       }
@@ -90,7 +90,7 @@ export function createFinOpsSummaryHandler(
       usageRows,
       provenanceSpans,
       dateDay, dateMonth, timeframe, tzOffsetMinutes,
-      impromptuUsageRows,
+      quickChatUsageRows,
       ...(projectUsageGroups ? { projectUsageGroups } : {}),
       nodeTitlesById,
       rolling7DayDailyAvgByKey,

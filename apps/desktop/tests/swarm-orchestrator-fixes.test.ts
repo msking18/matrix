@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import type { LLMChatRequest, ProviderId } from '../../../packages/shared-types/src/index.ts';
-import { executeAgentTool, type ToolExecContext } from '../src/server/turns/agent-tools-executor.ts';
+import { executeAgentTool, type ToolExecContext } from '../src/server/turns/tools/agent-tools-executor.ts';
 import { createMockAdapter, createSwarmTestHarness, initTempGitRepo, rmSafe, waitMs, waitUntil, worktreeWriteTool } from './swarm-orchestrator-fixtures.ts';
 
 test('F1a: task.updated filters projectId/workspaceId, handles {task:{id}} & set_tasks, and wakes in_progress unblocked tasks', async () => {

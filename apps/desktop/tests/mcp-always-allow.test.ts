@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applySettingsPatch, DEFAULT_MATRIX_SETTINGS } from '../src/server/registry/matrix-settings.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { createToolAuthorizer } from '../src/server/turns/turn-runner-helpers.ts';
 
 describe('thinkingVerbosity & MCP Always Allow', () => {
@@ -14,11 +14,11 @@ describe('thinkingVerbosity & MCP Always Allow', () => {
     const verboseCfg = applySettingsPatch(DEFAULT_MATRIX_SETTINGS, { thinkingVerbosity: 'verbose' }, true);
     assert.equal(verboseCfg.thinkingVerbosity, 'verbose');
 
-    const conciseSys = buildAgentMessages({ mode: 'impromptu', prompt: 'hi', conversationId: 'c1' }, [], { toolsEnabled: true })
+    const conciseSys = buildAgentMessages({ mode: 'quick_chat', prompt: 'hi', conversationId: 'c1' }, [], { toolsEnabled: true })
       .find((m) => m.role === 'system')?.content ?? '';
     assert.match(conciseSys, /Reasoning style \(Concise\)/);
 
-    const verboseSys = buildAgentMessages({ mode: 'impromptu', prompt: 'hi', conversationId: 'c1' }, [], { toolsEnabled: true, thinkingVerbosity: 'verbose' })
+    const verboseSys = buildAgentMessages({ mode: 'quick_chat', prompt: 'hi', conversationId: 'c1' }, [], { toolsEnabled: true, thinkingVerbosity: 'verbose' })
       .find((m) => m.role === 'system')?.content ?? '';
     assert.match(verboseSys, /Reasoning style \(Verbose\)/);
   });

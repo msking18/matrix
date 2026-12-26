@@ -11,7 +11,7 @@ import { applyMigrations, DagRepository, MatrixDatabase, TurnsRepository } from 
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
 import { HANDOFF_TOTAL_BUDGET } from '../src/server/project/cognitive-handoff.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { runReadParentContext } from '../src/server/turns/agent-tools-handoff.helper.ts';
+import { runReadParentContext } from '../src/server/turns/tools/agent-tools-handoff.helper.ts';
 
 function setupWorkspace() {
   const dir = mkdtempSync(join(tmpdir(), 'matrix-handoff-test-'));

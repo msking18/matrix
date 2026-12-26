@@ -1,13 +1,13 @@
 /**
  * @fileoverview Unified turn and event persistence abstraction (`TurnStore`) bridging
- * project-scoped `TurnsRepository` and global-scoped `ImpromptuStore` (ADR D14).
+ * project-scoped `TurnsRepository` and global-scoped `QuickChatStore` (ADR D14).
  */
 import type { ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { PersistedNodeTurn, PersistedTurnEvent, TurnAttachmentMeta, TurnEventKind, TurnsRepository } from '../../../../../packages/storage/src/repositories/turns.repo.ts';
 import type { PersistedTurnView, TurnStreamEvent, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
-import type { ImpromptuStore } from '../registry/quick-chat-store.ts';
+import type { QuickChatStore } from '../registry/quick-chat-store.ts';
 
-/** Unified turn persistence contract shared by Project DAG nodes and Impromptu chats. */
+/** Unified turn persistence contract shared by Project DAG nodes and Quick Chat conversations. */
 export interface TurnStore {
   createTurn(input: {
     id?: string; role: 'user' | 'assistant' | 'system'; status: string; provider: ProviderId; modelId: string;
@@ -81,24 +81,24 @@ export function createProjectTurnStore(turnsRepo: TurnsRepository, meta: { proje
   };
 }
 
-/** Creates an impromptu-scoped `TurnStore` backed by `~/.matrix/global.db` `ImpromptuStore`. */
-export function createImpromptuTurnStore(impromptu: ImpromptuStore, conversationId: string): TurnStore {
+/** Creates a quick-chat-scoped `TurnStore` backed by `~/.matrix/global.db` `QuickChatStore`. */
+export function createQuickChatTurnStore(quickChats: QuickChatStore, conversationId: string): TurnStore {
   return {
     createTurn(input) {
-      return impromptu.createTurn({
+      return quickChats.createTurn({
         ...(input.id ? { id: input.id } : {}), conversationId, role: input.role, status: input.status, provider: input.provider,
         modelId: input.modelId, content: input.content, ...(input.reasoningText !== undefined ? { reasoningText: input.reasoningText } : {}),
         attachments: input.attachments ?? [], skills: input.skills ?? [], mcpTools: input.mcpTools ?? [],
         costUsd: input.costUsd ?? 0, totalTokens: input.totalTokens ?? 0,
       });
     },
-    updateTurnOutcome(turnId, patch) { impromptu.updateTurnOutcome(turnId, patch); },
+    updateTurnOutcome(turnId, patch) { quickChats.updateTurnOutcome(turnId, patch); },
     appendEvent(input) {
-      return impromptu.appendEvent({
+      return quickChats.appendEvent({
         turnId: input.turnId, seq: input.seq, eventType: input.eventType,
         ...(input.toolName !== undefined ? { toolName: input.toolName } : {}), payload: input.payload,
       });
     },
-    getTranscript() { return impromptu.getTranscript(conversationId).transcript; },
+    getTranscript() { return quickChats.getTranscript(conversationId).transcript; },
   };
 }

@@ -11,7 +11,7 @@ import { DaemonEventBus, type MatrixEvent } from '../src/server/daemon/daemon-ev
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { formatTaskTurnContext, injectMidTurnTaskEdits, reconcileTurnTasksOnEnd, TaskMutationTracker } from '../src/server/turns/turn-tasks-sync.helper.ts';
+import { formatTaskTurnContext, injectMidTurnTaskEdits, reconcileTurnTasksOnEnd, TaskMutationTracker } from '../src/server/turns/runtime/turn-tasks-sync.helper.ts';
 import { toWorkspaceRunnerView } from '../src/server/workspace/bootstrap-pool.helper.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 
@@ -98,7 +98,7 @@ describe('Phase 3 Task 3: Live Turn Lifecycle & <turn_context> Task Sync', () =>
     } finally { rt.close(); gReg.close(); safeRm(dir); }
   });
 
-  it('3. auto-reconciles dangling in_progress tasks to pending on finish, error, and abort in Project & Impromptu modes', async () => {
+  it('3. auto-reconciles dangling in_progress tasks to pending on finish, error, and abort in Project & Quick Chat modes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'p3-t3-rec-'));
     const { gReg, rt, node, wsId, scopeKey } = setupProjectEnv(dir);
     try {
@@ -135,21 +135,21 @@ describe('Phase 3 Task 3: Live Turn Lifecycle & <turn_context> Task Sync', () =>
         assert.ok(busEvents.some((e) => e.topic === 'task.updated' && e.workspaceId === wsId && e.payload.scopeKey === scopeKey));
       }
 
-      const conv = gReg.impromptu.create({ title: 'Imp Rec', provider: 'openai', modelId: 'gpt-4.1' });
+      const conv = gReg.quickChats.create({ title: 'Imp Rec', provider: 'openai', modelId: 'gpt-4.1' });
       for (const c of ['finish', 'error', 'abort'] as const) {
         modeCase = c;
         busEvents.length = 0;
-        gReg.impromptu.tasks.setTasks(conv.id, [{ id: 'i1', title: 'Checklist active', status: 'in_progress' }]);
+        gReg.quickChats.tasks.setTasks(conv.id, [{ id: 'i1', title: 'Checklist active', status: 'in_progress' }]);
         const evts = await runAndWait(
           runner,
-          { mode: 'impromptu', conversationId: conv.id, prompt: `Imp ${c}`, confidencePct: 99 },
+          { mode: 'quick_chat', conversationId: conv.id, prompt: `Imp ${c}`, confidencePct: 99 },
           c === 'abort' ? (runId) => setTimeout(() => runner.abortRun(runId), 20) : undefined,
         );
-        assert.equal(gReg.impromptu.tasks.list(conv.id)[0]!.status, 'pending', `impromptu ${c} must reconcile -> pending`);
-        const taskIdx = evts.findIndex((e) => e.eventType === 'status' && e.payload.state === 'TASK_LIST_UPDATED' && e.payload.scopeKey === `impromptu:${conv.id}`);
+        assert.equal(gReg.quickChats.tasks.list(conv.id)[0]!.status, 'pending', `quick chat ${c} must reconcile -> pending`);
+        const taskIdx = evts.findIndex((e) => e.eventType === 'status' && e.payload.state === 'TASK_LIST_UPDATED' && e.payload.scopeKey === `quick_chat:${conv.id}`);
         const termIdx = evts.findIndex((e) => e.eventType === termByCase[c]);
-        assert.ok(taskIdx >= 0 && termIdx > taskIdx, `impromptu ${c}: TASK_LIST_UPDATED (${taskIdx}) must arrive before ${termByCase[c]} (${termIdx})`);
-        assert.ok(busEvents.some((e) => e.topic === 'task.updated' && e.payload.scopeKey === `impromptu:${conv.id}`));
+        assert.ok(taskIdx >= 0 && termIdx > taskIdx, `quick chat ${c}: TASK_LIST_UPDATED (${taskIdx}) must arrive before ${termByCase[c]} (${termIdx})`);
+        assert.ok(busEvents.some((e) => e.topic === 'task.updated' && e.payload.scopeKey === `quick_chat:${conv.id}`));
       }
     } finally { rt.close(); gReg.close(); safeRm(dir); }
   });

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleBusyScopeStart, RunQueueManager } from '../src/server/turns/run-queue.helper.ts';
+import { handleBusyScopeStart, RunQueueManager } from '../src/server/turns/runtime/run-queue.helper.ts';
 
 describe('Pending Queued & Steered Message Editing / Deletion', () => {
   it('supports editing and deleting queued turns before shiftNext and rejects after consumption', () => {

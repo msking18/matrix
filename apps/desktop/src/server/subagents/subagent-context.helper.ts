@@ -6,11 +6,11 @@ import type { TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
 import { formatScopedRulesContext } from '../customizations/rule-frontmatter.helper.ts';
 import { formatThinkingVerbosityDirective } from '../turns/agent-turn-fallback.ts';
-import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from '../turns/capabilities-prompt.helper.ts';
-import { buildSessionEagerMcpTools } from '../turns/mcp-eager-tools.helper.ts';
-import { getModeToolDefinitions, type ToolExecContext } from '../turns/agent-tools-executor.ts';
+import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from '../turns/context/capabilities-prompt.helper.ts';
+import { buildSessionEagerMcpTools } from '../turns/guards/mcp-eager-tools.helper.ts';
+import { getModeToolDefinitions, type ToolExecContext } from '../turns/tools/agent-tools-executor.ts';
 import { createProjectTurnStore, type TurnStore } from '../turns/turn-store.ts';
-import { computeTurnUsageSummary, hasRecordedUsage, resolveAvgLlmLatencyMs, type TurnUsageAccumulator } from '../turns/turn-usage-recorder.ts';
+import { computeTurnUsageSummary, hasRecordedUsage, resolveAvgLlmLatencyMs, type TurnUsageAccumulator } from '../turns/context/turn-usage-recorder.ts';
 import { formatStructuredToolError, classifyToolError } from '../turns/guidance/tool-error-contract.ts';
 import { fingerprintToolCall, hashToolResult } from '../turns/guidance/call-fingerprint.ts';
 import type { ToolLoopDetector } from '../turns/guidance/loop-detector.ts';
@@ -52,7 +52,7 @@ export function buildSubAgentContext(p: { childRole: AgentRole; task: string; ta
   ];
   const disabledRules = new Set(p.workspaceSettings?.disabledRules ?? []);
   const enabledRules = (p.rt?.scanner?.scanRules() ?? [])
-    .filter((r) => p.parentTarget.mode !== 'impromptu' || r.scope !== 'WORKSPACE')
+    .filter((r) => p.parentTarget.mode !== 'quick_chat' || r.scope !== 'WORKSPACE')
     .filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
   const header = [
     `You are a focused ${p.childRole} sub-agent. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid `;` chaining, `export VAR=`, or single-quoted args; prefer one command per run_shell call)' : ''}. Complete the assigned sub-task concisely and accurately.`,

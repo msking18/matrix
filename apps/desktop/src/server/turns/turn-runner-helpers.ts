@@ -12,11 +12,11 @@ import {
   formatFallbackAckMarkdown,
   type SubAgentCompletionReceipt,
 } from '../subagents/subagent-completion.helper.ts';
-import type { ToolApprovalBroker, ToolCapability } from './tool-approval-broker.ts';
+import type { ToolApprovalBroker, ToolCapability } from './guards/tool-approval-broker.ts';
 import type { WorkspaceSettings } from '../workspace/workspace-settings-store.ts';
-import { createProjectFolderAuthorizer } from './folder-permission.helper.ts';
-import { getMcpApprovalKey, type McpToolAuthMeta } from './mcp-approval-policy.helper.ts';
-import { buildStepWireMessages } from './context-compactor.helper.ts';
+import { createProjectFolderAuthorizer } from './guards/folder-permission.helper.ts';
+import { getMcpApprovalKey, type McpToolAuthMeta } from './guards/mcp-approval-policy.helper.ts';
+import { buildStepWireMessages } from './context/context-compactor.helper.ts';
 export { NodeContinuationQueue, enqueueSubAgentContinuations, type ContinuationFollowUp, type EnqueueSubAgentContinuationsParams } from './turn-continuation-queue.ts';
 
 /** Ensures multi-step assistant text or thoughts don't glue headings onto prior sentences. */

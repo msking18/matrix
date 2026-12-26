@@ -7,9 +7,9 @@ import type { LLMProviderAdapter } from '../../../packages/shared-types/src/inde
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
-import { FileLeaseGuard } from '../src/server/turns/file-lease-guard.ts';
-import { RunQueueManager } from '../src/server/turns/run-queue.helper.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
+import { FileLeaseGuard } from '../src/server/turns/guards/file-lease-guard.ts';
+import { RunQueueManager } from '../src/server/turns/runtime/run-queue.helper.ts';
 import { AgentTurnRunner, type ActiveWorkspaceRunnerView } from '../src/server/turns/agent-turn-runner.ts';
 
 function toWsView(rt: WorkspaceRuntime, workspaceId: string): ActiveWorkspaceRunnerView {

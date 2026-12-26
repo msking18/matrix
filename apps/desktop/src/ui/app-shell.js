@@ -9,22 +9,22 @@ import { mountSwarmControlView } from './views/swarm-control.view.js';
 import { applyAppearanceSettings, mountSettingsView } from './views/settings.view.js';
 import { mountWorkspaceSettingsView } from './views/workspace-settings.view.js';
 import { mountAutomationsStudioView } from './views/automations-studio.view.js';
-import { openCommandPalette } from './components/command-palette.js';
-import { matchesShortcut, resolveShortcuts } from './components/keyboard-shortcuts.js';
-import { openAutomationsModal as openAutomationsDialog } from './components/automations-modal.js';
-import { renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/sidebar-background-tasks.js';
-import { openAddProjectModal } from './components/workspace-modals.js';
-import { mountWindowControls } from './components/window-controls.js';
-import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } from './components/auth-client.js';
-import { mountProjectBar } from './components/project-bar.js';
-import { loadLastModelSelection } from './components/harness-draft-store.js';
-import { createChatTabsManager } from './components/chat-tabs-manager.js';
-import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell-bootstrap.js';
-import { createWorkspaceNavController } from './components/shell-workspace-nav.js';
-import { createShellNavHistory } from './components/shell-nav-history.js';
-import { openTerminalPopupModal } from './components/terminal-popup-modal.js';
-import { mountNotificationCenter } from './components/notification-center.js';
-import { bindAutoInputTooltips } from './components/input-tooltip.helper.js';
+import { openCommandPalette } from './components/shell/command-palette.js';
+import { matchesShortcut, resolveShortcuts } from './components/core/keyboard-shortcuts.js';
+import { openAutomationsModal as openAutomationsDialog } from './components/automations/automations-modal.js';
+import { renderSidebarConversations as renderConversationsList, renderSidebarQuickChats as renderQuickChatsList } from './components/shell/sidebar-background-tasks.js';
+import { openAddProjectModal } from './components/modals/workspace-modals.js';
+import { mountWindowControls } from './components/shell/window-controls.js';
+import { authedFetch, authedInvokeIpc, initAuthClient, openDaemonEventStream } from './components/core/auth-client.js';
+import { mountProjectBar } from './components/shell/project-bar.js';
+import { loadLastModelSelection } from './components/harness/harness-draft-store.js';
+import { createChatTabsManager } from './components/shell/chat-tabs-manager.js';
+import { openPopoutWindowForWorkspace, parseInitialUrlParams, refreshShellTelemetry, showCrossProjectApprovalsModal, syncPooledActivity } from './components/shell/shell-bootstrap.js';
+import { createWorkspaceNavController } from './components/shell/shell-workspace-nav.js';
+import { createShellNavHistory } from './components/shell/shell-nav-history.js';
+import { openTerminalPopupModal } from './components/modals/terminal-popup-modal.js';
+import { mountNotificationCenter } from './components/shell/notification-center.js';
+import { bindAutoInputTooltips } from './components/core/input-tooltip.helper.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
@@ -48,7 +48,7 @@ export function createAppController() {
   const lastSel = loadLastModelSelection(), state = {
     activeView: 'launchpad', conversations: [], workspaceId: '', workspaceDir: '', workspaceName: '', detectedStack: [], isPopout: false, vcsKind: 'git', recentWorkspaces: [], workspaceFiles: [], workspaceFolders: [], openWorkspaces: [], pendingApprovals: [],
     settings: null, highlightedNodeId: null, hardware: null, finops: null, activeProvider: lastSel?.provider || 'gemini', activeModelId: lastSel?.modelId || 'gemini-2.5-pro', activeModel: lastSel?.activeModel || 'Gemini 2.5 Pro', thinkingLevel: lastSel?.thinkingLevel || 'auto', orchestration: null,
-    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, impromptuConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null, vaultTab: null,
+    selectedNodeId: null, selectedNodeLabel: '', selectedNodePhase: 'IDLE', harnessTarget: null, quickChatConversations: [], syncHarnessModel: null, syncLlmSwitcher: null, activeHarnessCleanup: null, vaultTab: null,
   };
   let telemetryTimer = null, projectBar = null, chatTabs = null, workspaceNav = null, navHistory = null, manualPanelOverride = null, explicitHarnessTarget = false, pendingTabSelect = null;
   const els = Object.fromEntries([
@@ -73,8 +73,8 @@ export function createAppController() {
 
   function syncCrumbs() {
     const parts = String(state.workspaceDir || '').split(/[\\/]/).filter(Boolean);
-    const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'impromptu';
-    const conv = isImp ? state.impromptuConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
+    const isImp = state.activeView === 'harness' && state.harnessTarget?.mode === 'quick_chat';
+    const conv = isImp ? state.quickChatConversations.find((c) => c.id === state.harnessTarget.conversationId) : null;
     setText('crumb-workspace', state.workspaceName || parts[parts.length - 1] || 'No Project');
     const nodeText = state.activeView === 'harness' ? (isImp ? (conv?.title || state.harnessTarget.conversationId || 'Quick Chat') : (state.selectedNodeLabel || chatTabs?.getOpenTabs?.(state.workspaceId)?.activeTab?.title || state.selectedNodeId || 'Chat')) : state.activeView === 'vault' && state.vaultTab === 'vault' ? 'Keys' : (VIEW_TITLES[state.activeView] || 'Home');
     setText('crumb-node', nodeText);
@@ -82,7 +82,7 @@ export function createAppController() {
   }
 
   const renderSidebarConversations = () => renderConversationsList(els['sidebar-conversations'], { state, ctx, openNodeHarness, loadHealth, switchView });
-  const renderSidebarQuickChats = () => renderQuickChatsList(els['sidebar-quick-chats'], { state, ctx, openImpromptuHarness, refreshQuickChats, switchView });
+  const renderSidebarQuickChats = () => renderQuickChatsList(els['sidebar-quick-chats'], { state, ctx, openQuickChatHarness, refreshQuickChats, switchView });
 
   function applyWorkspaceContext(data) {
     if (!data) return;
@@ -148,13 +148,13 @@ export function createAppController() {
   const setSelectedNodeInfo = (info) => { Object.assign(state, { selectedNodeId: info?.id || null, selectedNodeLabel: info?.label || info?.title || '', selectedNodePhase: info?.phase || 'IDLE' }); syncCrumbs(); navHistory?.syncUi?.(); };
   const jumpToDagNode = (nodeId) => { state.highlightedNodeId = nodeId || null; void switchView('dag'); };
   const openNodeHarness = (nodeId) => { if (state.selectedNodeId !== nodeId) Object.assign(state, { selectedNodeLabel: '', selectedNodePhase: 'EXECUTE' }); Object.assign(state, { harnessTarget: { mode: 'project', nodeId }, selectedNodeId: nodeId }); explicitHarnessTarget = true; renderSidebarConversations(); return switchView('harness'); };
-  const openImpromptuHarness = (conversationId) => { state.harnessTarget = { mode: 'impromptu', conversationId }; explicitHarnessTarget = true; return switchView('harness'); };
+  const openQuickChatHarness = (conversationId) => { state.harnessTarget = { mode: 'quick_chat', conversationId }; explicitHarnessTarget = true; return switchView('harness'); };
   const selectChatTab = (wsId, key, harnessTarget = null) => { pendingTabSelect = { wsId, key, harnessTarget }; return switchView('harness'); };
   const openChatsView = () => {
     if (chatTabs?.getOpenTabs?.(state.workspaceId)?.tabs?.length > 0) { explicitHarnessTarget = false; return switchView('harness'); }
     if (state.harnessTarget) return switchView('harness');
     if (state.conversations.length > 0) return openNodeHarness(state.conversations[0].id);
-    if (state.impromptuConversations.length > 0) return openImpromptuHarness(state.impromptuConversations[0].id);
+    if (state.quickChatConversations.length > 0) return openQuickChatHarness(state.quickChatConversations[0].id);
     showToast('No open chats yet — start a conversation or quick chat');
     manualPanelOverride = true; syncConvPanelVisibility(state.activeView);
   };
@@ -178,9 +178,9 @@ export function createAppController() {
   }, 'Failed to load workspace context');
 
   const switchWorkspace = (dirOrId, opts = {}) => safe(() => workspaceNav.switchWorkspace(dirOrId, opts), 'Failed to switch workspace');
-  const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('impromptu:list', { includeArchived: false }); state.impromptuConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
+  const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('quickChat:list', { includeArchived: false }); state.quickChatConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
   const openSettingsDrawer = () => switchView('settings');
-  const createQuickChat = () => safe(async () => { const r = await scopedIpc('impromptu:create', { provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openImpromptuHarness(r.conversation.id); }, 'Failed to create quick chat');
+  const createQuickChat = () => safe(async () => { const r = await scopedIpc('quickChat:create', { provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openQuickChatHarness(r.conversation.id); }, 'Failed to create quick chat');
   const createNewConversation = () => safe(async () => {
     if (!state.workspaceDir) { showToast('Open a project workspace first', 'error'); return; }
     const res = await scopedIpc('conversation:createNode', { title: `Conversation ${state.conversations.length + 1}`, phase: 'DESIGN', parentNodeId: null, provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel });
@@ -191,7 +191,7 @@ export function createAppController() {
   const ctx = {
     invokeIpc: scopedIpc, authedFetch, state, jumpToDagNode, refreshTopTelemetry, syncTelemetryInterval, showToast, switchView, switchWorkspace, setSelectedNodeInfo,
     applyWorkspaceContext, loadWorkspaceContext, refreshWorkspaceHealth: () => Promise.all([loadHealth(), syncPooledActivity(ctx, projectBar)]),
-    openSettingsDrawer, openNodeHarness, openImpromptuHarness, openChatsView, navBack: () => navHistory?.goBack(), navForward: () => navHistory?.goForward(), createNewConversation, createQuickChat, openVaultTab,
+    openSettingsDrawer, openNodeHarness, openQuickChatHarness, openChatsView, navBack: () => navHistory?.goBack(), navForward: () => navHistory?.goForward(), createNewConversation, createQuickChat, openVaultTab,
     toggleDock: () => openTerminalPopupModal(ctx), toggleConvPanel,
     openAutomationsModal: (nodeId) => openAutomationsDialog(ctx, nodeId ?? state.selectedNodeId, () => (state.activeView === 'dag' ? switchView('dag') : undefined)), refreshQuickChats,
   };
@@ -200,13 +200,13 @@ export function createAppController() {
   chatTabs = createChatTabsManager(els['main-view'], {
     ctx, mountHarness: mountNodeHarnessView,
     onTabsChanged: () => navHistory?.syncUi?.(),
-    onTabActivated: (tab) => { syncHarnessHeaderFromActiveTab(); syncCrumbs(); navHistory?.record({ view: 'harness', workspaceId: state.workspaceId, harnessTarget: tab.mode === 'impromptu' ? { mode: 'impromptu', conversationId: tab.conversationId } : { mode: 'project', nodeId: tab.nodeId }, tabKey: tab.key }); navHistory?.syncUi?.(); },
+    onTabActivated: (tab) => { syncHarnessHeaderFromActiveTab(); syncCrumbs(); navHistory?.record({ view: 'harness', workspaceId: state.workspaceId, harnessTarget: tab.mode === 'quick_chat' ? { mode: 'quick_chat', conversationId: tab.conversationId } : { mode: 'project', nodeId: tab.nodeId }, tabKey: tab.key }); navHistory?.syncUi?.(); },
   });
   navHistory = createShellNavHistory({ state, els, chatTabs, switchView, openVaultTab, openChatsView, selectChatTab, switchWorkspace });
   workspaceNav = createWorkspaceNavController({
     state, scopedIpc, applyWorkspaceContext, loadWorkspaceContext, loadHealth,
     syncActivity: () => syncPooledActivity(ctx, projectBar),
-    refreshTopTelemetry, switchView, openNodeHarness, openImpromptuHarness, chatTabs, showToast,
+    refreshTopTelemetry, switchView, openNodeHarness, openQuickChatHarness, chatTabs, showToast,
   });
   projectBar = mountProjectBar(els['project-bar'], {
     state, onSelectWorkspace: (w) => switchWorkspace(w.workspaceId || w.workspaceDir), onOpenNew: () => openAddProjectModal(ctx),

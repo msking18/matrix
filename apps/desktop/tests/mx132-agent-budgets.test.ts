@@ -10,8 +10,8 @@ import {
   executeBudgetTool,
   resolveUserBudgetCeiling,
   type UsageAndBudgetSnapshot,
-} from '../src/server/turns/budget-telemetry.helper.ts';
-import { executeSwarmTool } from '../src/server/turns/agent-tools-swarm.helper.ts';
+} from '../src/server/turns/context/budget-telemetry.helper.ts';
+import { executeSwarmTool } from '../src/server/turns/tools/agent-tools-swarm.helper.ts';
 import { buildSubAgentContext } from '../src/server/subagents/subagent-context.helper.ts';
 import { SubAgentManager } from '../src/server/subagents/subagent-manager.ts';
 import { runSubAgentDelegation } from '../src/server/subagents/subagent-runner.ts';

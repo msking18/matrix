@@ -1,27 +1,28 @@
 /**
  * @fileoverview Builds the full `DesktopIpcDependencies['workbench']` channel map
- * spanning workspace runtime rebinding, Launchpad, impromptu chats, SSE turns, and CRUD.
+ * spanning workspace runtime rebinding, Launchpad, quick chats, SSE turns, and CRUD.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { DesktopIpcDependencies } from '../../main/ipc-router.ts';
+import { isQuickChatMode } from '../../ipc/harness-contracts.ts';
 import type { StartTurnInput, StartTurnResult, WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import type { FsDialogService } from '../workspace/fs-dialog-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { WorkspaceService } from '../workspace/workspace-service.ts';
-import { promoteImpromptuToProject } from '../registry/impromptu-promote.ts';
+import { promoteQuickChatToProject } from '../registry/quick-chat-promote.ts';
 import { openOrCreateProjectWorkspace } from '../project/project-init-helper.ts';
 import { createCustomizationsIpcHandlers } from './customizations-ipc-handlers.ts';
 import { createImportIpcHandlers } from './import-ipc-handlers.ts';
 import { createRulesSubagentHandlers } from './rules-subagent-handlers.ts';
 import { createSettingsArchiveHandlers } from './settings-archive-handlers.ts';
 import { createWorkspaceSettingsHandlers } from './workspace-settings-handlers.ts';
-import { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
-import type { TaskMutationTracker } from '../turns/turn-tasks-sync.helper.ts';
+import { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
+import type { TaskMutationTracker } from '../turns/runtime/turn-tasks-sync.helper.ts';
 import { revertConversationToTurn } from '../turns/turn-revert-service.ts';
 import { rebuildLedgerFromTranscript } from '../turns/ledger/turn-ledger-bridge.helper.ts';
-import { createImpromptuTurnStore, createProjectTurnStore } from '../turns/turn-store.ts';
-import { reconcileWorkspaceDiskProvenance } from '../turns/shell-provenance.helper.ts';
+import { createQuickChatTurnStore, createProjectTurnStore } from '../turns/turn-store.ts';
+import { reconcileWorkspaceDiskProvenance } from '../turns/runtime/shell-provenance.helper.ts';
 import { backfillProvenanceSpanCosts } from '../registry/pricing-recompute.helper.ts';
 import { readContainedWorkspaceFile } from '../workspace/workspace-read-file.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
@@ -91,7 +92,7 @@ export function createWorkbenchIpcHandlers(
     },
     'workspace:readFile': async (req) => {
       const rt = getRuntime();
-      const rootDir = req?.conversationId ? (globalRegistry.impromptu.get(req.conversationId)?.workingDir ?? '') : rt.workspaceDir;
+      const rootDir = req?.conversationId ? (globalRegistry.quickChats.get(req.conversationId)?.workingDir ?? '') : rt.workspaceDir;
       const folders = req?.conversationId ? undefined : rt.workspaceSettingsStore.getSettings().folders;
       return readContainedWorkspaceFile(rootDir, req?.filePath ?? '', folders);
     },
@@ -152,7 +153,7 @@ export function createWorkbenchIpcHandlers(
     'orchestrator:revertTurn': async (req) => {
       const rt = getRuntime();
       const res = await revertConversationToTurn(
-        { db: rt.hasWorkspace ? rt.db : undefined, workspaceDir: rt.workspaceDir || undefined, dagRepo: rt.hasWorkspace ? rt.dagRepo : undefined, impromptuStore: globalRegistry.impromptu, turnRunner },
+        { db: rt.hasWorkspace ? rt.db : undefined, workspaceDir: rt.workspaceDir || undefined, dagRepo: rt.hasWorkspace ? rt.dagRepo : undefined, quickChatStore: globalRegistry.quickChats, turnRunner },
         req,
       );
       try {
@@ -160,9 +161,9 @@ export function createWorkbenchIpcHandlers(
           const wsId = rt.workspaceId || rt.projectId || 'default';
           const transcript = createProjectTurnStore(rt.turnsRepo, { projectId: rt.projectId, nodeId: req.nodeId }).getTranscript();
           rebuildLedgerFromTranscript({ mode: 'project', workspaceDir: rt.workspaceDir, scopeKey: `project:${wsId}:${req.nodeId}`, transcript });
-        } else if (req.mode === 'impromptu' && req.conversationId) {
-          const transcript = createImpromptuTurnStore(globalRegistry.impromptu, req.conversationId).getTranscript();
-          rebuildLedgerFromTranscript({ mode: 'impromptu', globalDbPath: globalRegistry.dbPath, scopeKey: `impromptu:${req.conversationId}`, transcript });
+        } else if (isQuickChatMode(req.mode) && req.conversationId) {
+          const transcript = createQuickChatTurnStore(globalRegistry.quickChats, req.conversationId).getTranscript();
+          rebuildLedgerFromTranscript({ mode: 'quick_chat', globalDbPath: globalRegistry.dbPath, scopeKey: `quick_chat:${req.conversationId}`, transcript });
         }
       } catch { /* best-effort ledger rebuild */ }
       return res;
@@ -191,15 +192,15 @@ export function createWorkbenchIpcHandlers(
     'workspace:createDir': async (req) => fsDialog.createDirectory(req),
     'workspace:setArchived': async (req) => globalRegistry.setWorkspaceArchived(req.workspaceDir, req.archived),
     'workspace:listRegistry': async (req) => globalRegistry.listWorkspaces(req?.includeArchived ?? true),
-    'impromptu:list': async (req) => globalRegistry.impromptu.list(req?.includeArchived ?? true),
-    'impromptu:create': async (req) => ({ conversation: globalRegistry.impromptu.create(req) }),
-    'impromptu:update': async (req) => ({ conversation: globalRegistry.impromptu.update(req) }),
-    'impromptu:setArchived': async (req) => globalRegistry.impromptu.setArchived(req.conversationId, req.archived),
-    'impromptu:getTranscript': async (req) => ({ ...globalRegistry.impromptu.getTranscript(req.conversationId), activeRunId: turnRunner.getActiveRunId?.(`impromptu:${req.conversationId}`) }),
-    'impromptu:promoteToProject': async (req) => {
+    'quickChat:list': async (req) => globalRegistry.quickChats.list(req?.includeArchived ?? true),
+    'quickChat:create': async (req) => ({ conversation: globalRegistry.quickChats.create(req) }),
+    'quickChat:update': async (req) => ({ conversation: globalRegistry.quickChats.update(req) }),
+    'quickChat:setArchived': async (req) => globalRegistry.quickChats.setArchived(req.conversationId, req.archived),
+    'quickChat:getTranscript': async (req) => ({ ...globalRegistry.quickChats.getTranscript(req.conversationId), activeRunId: turnRunner.getActiveRunId?.(`quick_chat:${req.conversationId}`) }),
+    'quickChat:promoteToProject': async (req) => {
       const gs = globalRegistry.settings.getGlobalSettings();
-      return promoteImpromptuToProject({
-        store: globalRegistry.impromptu,
+      return promoteQuickChatToProject({
+        store: globalRegistry.quickChats,
         agMemoryDataDir: getRuntime().scanner.getAgMemoryDataDir?.(),
         skipMemoryInit: (gs.memoryBackend ?? 'builtin') !== 'builtin' || !(gs.agMemoryAutoHydrate ?? true),
         rebindWorkspace: async (dir) => {
@@ -215,6 +216,13 @@ export function createWorkbenchIpcHandlers(
         },
       }, req);
     },
+    // DEV_COMPAT(MX-141): remove legacy impromptu:* IPC forwarding aliases before v1.0.0 release
+    'impromptu:list': async (req) => handlers['quickChat:list'](req),
+    'impromptu:create': async (req) => handlers['quickChat:create'](req),
+    'impromptu:update': async (req) => handlers['quickChat:update'](req),
+    'impromptu:setArchived': async (req) => handlers['quickChat:setArchived'](req),
+    'impromptu:getTranscript': async (req) => handlers['quickChat:getTranscript'](req),
+    'impromptu:promoteToProject': async (req) => handlers['quickChat:promoteToProject'](req),
   };
 
   if (deps.runInWorkspaceScope) {

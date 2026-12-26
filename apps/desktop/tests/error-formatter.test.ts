@@ -1,7 +1,7 @@
 /** @fileoverview Unit tests for concise API error formatting (`error-formatter.js`). */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatApiError } from '../src/ui/components/error-formatter.js';
+import { formatApiError } from '../src/ui/components/core/error-formatter.js';
 
 describe('formatApiError', () => {
   it('condenses verbose Gemini HTTP 429 Free Tier RESOURCE_EXHAUSTED JSON into 1 concise line', () => {

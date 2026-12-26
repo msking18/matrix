@@ -1,4 +1,4 @@
-/** @fileoverview E2E & unit tests for Agenda 2: Unbound startup, Global Vault, readFile, Grouped Memory, Impromptu isolation, and CSP-safe Markdown. */
+/** @fileoverview E2E & unit tests for Agenda 2: Unbound startup, Global Vault, readFile, Grouped Memory, Quick Chat isolation, and CSP-safe Markdown. */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { ensureProjectMemoryInitialized } from '../../packages/memory-bridge/src
 import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-plane-server.ts';
 import { CustomizationsScanner } from '../../apps/desktop/src/server/customizations/customizations-scanner.ts';
 import { buildAgentMessages } from '../../apps/desktop/src/server/turns/agent-turn-fallback.ts';
-import { renderSafeMarkdown, stripMarkdownPreview } from '../../apps/desktop/src/ui/components/markdown-renderer.js';
+import { renderSafeMarkdown, stripMarkdownPreview } from '../../apps/desktop/src/ui/components/core/markdown-renderer.js';
 
 const AUTH = new Map<string, string>();
 const ipc = async <T = unknown>(baseUrl: string, channel: string, payload?: unknown) => {
@@ -74,11 +74,11 @@ describe('Agenda 2: Global Vault, Unbound Startup, Security, Memory & Markdown',
       assert.equal(((await ipc<Array<{ id: string }>>(addr.url, 'vault:listMaskedKeys')).body.result ?? []).some((k) => k.id === 'global-key-1'), true);
       assert.equal((await ipc(addr.url, 'vault:updateKey', { id: 'global-key-1', status: 'ACTIVE', label: 'Global One' })).body.ok, true);
 
-      const created = await ipc<{ conversation: { id: string } }>(addr.url, 'impromptu:create', { title: 'Unbound Chat' });
+      const created = await ipc<{ conversation: { id: string } }>(addr.url, 'quickChat:create', { title: 'Unbound Chat' });
       assert.equal(created.body.ok, true);
       const convId = created.body.result!.conversation.id;
-      assert.equal((await ipc(addr.url, 'impromptu:getTranscript', { conversationId: convId })).body.ok, true);
-      const turn = await ipc(addr.url, 'orchestrator:startTurn', { mode: 'impromptu', conversationId: convId, prompt: 'Ping', provider: 'gemini', modelId: 'gemini-2.5-flash' });
+      assert.equal((await ipc(addr.url, 'quickChat:getTranscript', { conversationId: convId })).body.ok, true);
+      const turn = await ipc(addr.url, 'orchestrator:startTurn', { mode: 'quick_chat', conversationId: convId, prompt: 'Ping', provider: 'gemini', modelId: 'gemini-2.5-flash' });
       assert.equal(turn.body.ok, true);
 
       assert.equal((await ipc(addr.url, 'workspace:switchProject', { workspaceDir: wsLegacy })).body.ok, true);
@@ -145,17 +145,17 @@ describe('Agenda 2: Global Vault, Unbound Startup, Security, Memory & Markdown',
     } finally { await server.stop(); }
   });
 
-  it('Test 4: buildAgentMessages isolates Impromptu mode from WORKSPACE rules', () => {
+  it('Test 4: buildAgentMessages isolates Quick Chat mode from WORKSPACE rules', () => {
     const ws = join(rootDir, 'ws-rules');
     mkdirSync(ws, { recursive: true });
     writeFileSync(join(ws, 'AGENTS.md'), '# Repo Agent Rules\nAlways follow strict rules.\n', 'utf8');
     writeFileSync(join(ws, 'PROJECT_TRACKER.md'), '# Project Tracker\nCurrent sprint goals.\n', 'utf8');
     const scanner = new CustomizationsScanner(ws, { homeDir: rootDir, agMemoryDataDir: agDir });
 
-    const impSys = buildAgentMessages({ mode: 'impromptu', prompt: 'hi', conversationId: 'c1' }, [], { workspaceDir: ws, scanner })[0].content;
+    const impSys = buildAgentMessages({ mode: 'quick_chat', prompt: 'hi', conversationId: 'c1' }, [], { workspaceDir: ws, scanner })[0].content;
     assert.equal(impSys.includes('[WORKSPACE:AGENTS.md]'), false);
     assert.equal(impSys.includes('[WORKSPACE:PROJECT_TRACKER.md]'), false);
-    assert.equal(impSys.includes('isolated Impromptu chat'), true);
+    assert.equal(impSys.includes('isolated Quick Chat'), true);
 
     const projSys = buildAgentMessages({ mode: 'project', prompt: 'hi', nodeId: 'n1' }, [], { workspaceDir: ws, scanner })[0].content;
     assert.equal(projSys.includes('[WORKSPACE:AGENTS.md]') || projSys.includes('[WORKSPACE:PROJECT_TRACKER.md]'), true);

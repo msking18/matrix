@@ -5,7 +5,7 @@
  */
 import type { PersistedTurnView } from '../../../ipc/harness-contracts.ts';
 import type { FailedApproachRecord } from '../guidance/loop-detector.ts';
-import { stripPhaseMarkers } from '../phase-marker-parser.helper.ts';
+import { stripPhaseMarkers } from '../context/phase-marker-parser.helper.ts';
 import {
   mergeLedgerUpdate,
   type ChatContextLedger,

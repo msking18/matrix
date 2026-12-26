@@ -12,8 +12,8 @@ import { CustomizationsScanner } from '../src/server/customizations/customizatio
 import { collectTriggeredRuleSkills, parseRuleFrontmatter } from '../src/server/customizations/rule-frontmatter.helper.ts';
 import { SkillsManagerService } from '../src/server/customizations/skills-manager-service.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { buildStepWireMessages } from '../src/server/turns/context-compactor.helper.ts';
-import { capSkillBody } from '../src/server/turns/tool-output-budget.helper.ts';
+import { buildStepWireMessages } from '../src/server/turns/context/context-compactor.helper.ts';
+import { capSkillBody } from '../src/server/turns/tools/tool-output-budget.helper.ts';
 
 function withTempSkillsFixture(fn: (ctx: { homeDir: string; wsDir: string; scanner: CustomizationsScanner; skillsManager: SkillsManagerService }) => Promise<void> | void): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'mtx-mx136-cap-'));

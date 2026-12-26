@@ -10,7 +10,7 @@ import type { ChatMessage } from '../../../../../packages/shared-types/src/index
 import type { AgentMessageKind, ProvenanceRepository } from '../../../../../packages/storage/src/index.ts';
 import { deleteCheckpointDir, WorkspaceCheckpointer } from '../../../../../packages/sandbox/src/index.ts';
 import type { SubAgentCancelResult, SubAgentRevertResult, SubAgentRunView, SubAgentSendMessageResult, SubAgentStepLog } from '../../ipc/rules-subagent-contracts.ts';
-import { type FileSnapshotEntry, rollbackFileSnapshots } from '../turns/agent-tools-executor.ts';
+import { type FileSnapshotEntry, rollbackFileSnapshots } from '../turns/tools/agent-tools-executor.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
 import type { SendSwarmIpcResult, SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import type { SwarmWorkerWorktree, SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
@@ -39,7 +39,8 @@ export class SubAgentManager {
   private readonly runProjects = new Map<string, string>();
   private readonly batchTracker = new SubAgentBatchTracker();
   private readonly completionListeners = new Set<(evt: SubAgentCompletionEvent) => void>();
-  private isQuickChatRun(run: Pick<SubAgentRunView, 'parentNodeId'>): boolean { return run.parentNodeId.startsWith('imp-'); }
+  // DEV_COMPAT(MX-141): drop legacy imp- prefix check before v1.0.0 release
+  private isQuickChatRun(run: Pick<SubAgentRunView, 'parentNodeId'>): boolean { return run.parentNodeId.startsWith('qc-') || run.parentNodeId.startsWith('imp-'); }
   private storePath(dir = this.workspaceDir): string { return join(resolve(dir), '.matrix', 'subagent-runs.json'); }
   private writeRunStore(filePath: string, runs: SubAgentRunView[]): void {
     try {
@@ -196,9 +197,12 @@ export class SubAgentManager {
   }
   dismiss(subagentId: string): boolean {
     if (this.activeRuns.has(subagentId)) return false;
-    const run = this.completedRuns.get(subagentId) ?? this.globalRuns.get(subagentId) ?? this.recentTerminal.get(subagentId);
-    if (!run) return false;
-    run.dismissed = true;
+    const exists = this.completedRuns.has(subagentId) || this.globalRuns.has(subagentId) || this.recentTerminal.has(subagentId);
+    if (!exists) return false;
+    this.completedRuns.delete(subagentId);
+    this.globalRuns.delete(subagentId);
+    this.recentTerminal.delete(subagentId);
+    this.runProjects.delete(subagentId);
     this.persist();
     return true;
   }

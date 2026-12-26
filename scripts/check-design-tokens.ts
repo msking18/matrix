@@ -29,32 +29,32 @@ const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 const LEGACY_ALLOW_PREFIXES: string[] = []; // All views migrated; the gate is now strict everywhere.
 
 const EXEMPT_MIGRATED = new Set([
-  'components/icon.js', 'components/dom.js', 'components/provider.js', 'components/state-registry.js',
-  'components/command-palette.js', 'components/window-controls.js',
-  'components/project-bar.js', 'components/sidebar-background-tasks.js', 'components/shell-bootstrap.js',
-  'components/mx-primitives.js', 'components/mx-overlays.js', 'components/mx-decision-card.js',
-  'components/dag-color-picker.js', 'components/dag-canvas-toolbar.js', 'components/dag-node-card.js',
-  'components/chat-tabs-render.js', 'components/harness-header.js', 'components/harness-composer.js',
-  'components/harness-stream-renderer.js', 'components/harness-side-drawer.js', 'components/llm-switcher-menu.js',
-  'components/keys-view-panel.js', 'components/settings-autosave.helper.js', 'components/settings-tabs-core.js', 'components/settings-tabs-extra.js',
-  'components/settings-tab-api.js', 'components/workspace-settings-sections.js',
-  'components/vault-model-catalog.js', 'components/vault-key-edit-modal.js',
-  'components/mcp-registry-panel.js', 'components/mcp-registry-banners.helper.js',
-  'components/customizations-tabs.js', 'components/customizations-skills-rules.js',
-  'components/plugins-tab.js', 'components/memory-inspector.js',
-  'components/finops-charts.js', 'components/finops-tables.js', 'components/provenance-inspector.js',
-  'components/swarm-mission-control.js', 'components/swarm-control-panes.js', 'components/inspector-swarm-card.js',
-  'components/automation-studio-canvas.js', 'components/automation-studio-inspector.js', 'components/automations-inbox-tab.js',
-  'components/launchpad-lists.js', 'components/confirm-modal.js', 'components/workspace-modals.js', 'components/llm-switcher.js',
+  'components/core/icon.js', 'components/core/dom.js', 'components/core/provider.js', 'components/core/state-registry.js',
+  'components/shell/command-palette.js', 'components/shell/window-controls.js',
+  'components/shell/project-bar.js', 'components/shell/sidebar-background-tasks.js', 'components/shell/shell-bootstrap.js',
+  'components/core/mx-primitives.js', 'components/core/mx-overlays.js', 'components/core/mx-decision-card.js',
+  'components/dag/dag-color-picker.js', 'components/dag/dag-canvas-toolbar.js', 'components/dag/dag-node-card.js',
+  'components/shell/chat-tabs-render.js', 'components/harness/harness-header.js', 'components/harness/harness-composer.js',
+  'components/harness/harness-stream-renderer.js', 'components/inspector/harness-side-drawer.js', 'components/llm/llm-switcher-menu.js',
+  'components/vault/keys-view-panel.js', 'components/settings/settings-autosave.helper.js', 'components/settings/settings-tabs-core.js', 'components/settings/settings-tabs-extra.js',
+  'components/settings/settings-tab-api.js', 'components/settings/workspace-settings-sections.js',
+  'components/vault/vault-model-catalog.js', 'components/vault/vault-key-edit-modal.js',
+  'components/vault/mcp-registry-panel.js', 'components/vault/mcp-registry-banners.helper.js',
+  'components/vault/customizations-tabs.js', 'components/vault/customizations-skills-rules.js',
+  'components/vault/plugins-tab.js', 'components/vault/memory-inspector.js',
+  'components/finops/finops-charts.js', 'components/finops/finops-tables.js', 'components/provenance/provenance-inspector.js',
+  'components/swarm/swarm-mission-control.js', 'components/swarm/swarm-control-panes.js', 'components/inspector/inspector-swarm-card.js',
+  'components/automations/automation-studio-canvas.js', 'components/automations/automation-studio-inspector.js', 'components/automations/automations-inbox-tab.js',
+  'components/shell/launchpad-lists.js', 'components/modals/confirm-modal.js', 'components/modals/workspace-modals.js', 'components/llm/llm-switcher.js',
   'views/settings.view.js', 'views/workspace-settings.view.js', 'views/vault-mcp.view.js',
   'views/finops-hardware.view.js', 'views/provenance-blame.view.js', 'views/swarm-control.view.js',
   'views/automations-studio.view.js', 'views/launchpad.view.js',
-  'styleguide.js', 'styleguide.html', 'styles/tokens.css', 'styles/fonts.css', 'styles/icons.css',
-  'styles/aliases.css', 'styles/base.css', 'styles/shell.css', 'styles/nav.css', 'styles/styleguide.css',
-  'styles/type.css', 'styles/buttons.css', 'styles/forms.css', 'styles/surfaces.css',
-  'styles/tables.css', 'styles/overlays.css', 'styles/states.css', 'styles/graph.css', 'styles/chat.css', 'styles/chat-inspector.css',
-  'styles/settings.css', 'styles/keys-tools.css', 'styles/usage.css', 'styles/provenance.css',
-  'styles/swarm.css', 'styles/studio-home.css',
+  'styleguide.js', 'styleguide.html', 'styles/foundation/tokens.css', 'styles/foundation/fonts.css', 'styles/foundation/icons.css',
+  'styles/aliases.css', 'styles/foundation/base.css', 'styles/foundation/shell.css', 'styles/foundation/nav.css', 'styles/views/styleguide.css',
+  'styles/foundation/type.css', 'styles/foundation/buttons.css', 'styles/foundation/forms.css', 'styles/foundation/surfaces.css',
+  'styles/foundation/tables.css', 'styles/foundation/overlays.css', 'styles/foundation/states.css', 'styles/views/graph.css', 'styles/harness/chat.css', 'styles/harness/chat-inspector.css',
+  'styles/views/settings.css', 'styles/views/keys-tools.css', 'styles/views/usage.css', 'styles/views/provenance.css',
+  'styles/views/swarm.css', 'styles/views/studio-home.css',
 ]);
 
 function walkUiFiles(dir: string, out: string[] = []): string[] {
@@ -71,7 +71,7 @@ export function runDesignTokenAudit(rootDir: string, strict = false): string[] {
   const violations: string[] = [];
 
   for (const t of THEMES) {
-    const file = join(uiDir, 'styles', `theme-${t}.css`);
+    const file = join(uiDir, 'styles', 'themes', `theme-${t}.css`);
     const css = readFileSync(file, 'utf8');
     for (const tok of REQUIRED_THEME_TOKENS) {
       if (!css.includes(`${tok}:`)) violations.push(`styles/theme-${t}.css: missing required token ${tok}`);
@@ -80,7 +80,7 @@ export function runDesignTokenAudit(rootDir: string, strict = false): string[] {
 
   for (const abs of walkUiFiles(uiDir)) {
     const rel = relative(uiDir, abs).replace(/\\/g, '/');
-    if (/^styles\/theme-[a-z]+\.css$/.test(rel) || rel === 'styles/aliases.css') continue;
+    if (/^styles\/themes\/theme-[a-z]+\.css$/.test(rel) || rel === 'styles/aliases.css') continue;
     const isLegacy = !strict && !EXEMPT_MIGRATED.has(rel) && LEGACY_ALLOW_PREFIXES.some((p) => rel === p || rel.startsWith(p));
     if (isLegacy) continue;
     const text = readFileSync(abs, 'utf8');

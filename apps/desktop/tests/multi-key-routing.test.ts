@@ -11,10 +11,10 @@ import { describe, it } from 'node:test';
 import { applyMigrations, MatrixDatabase, SwarmRepository } from '../../../packages/storage/src/index.ts';
 import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
-import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
+import { QuickChatStore } from '../src/server/registry/quick-chat-store.ts';
 import { resolveSubAgentModel, runSubAgentDelegation } from '../src/server/subagents/subagent-runner.ts';
 import { SwarmOrchestrator } from '../src/server/swarm/swarm-orchestrator.ts';
-import { resolveCoordinatorTurnConfig } from '../src/server/turns/strict-coordinator.helper.ts';
+import { resolveCoordinatorTurnConfig } from '../src/server/turns/guards/strict-coordinator.helper.ts';
 import { resolveRunnerAdapter } from '../src/server/turns/turn-runner-helpers.ts';
 
 describe('Multi-API-key routing propagation', () => {
@@ -116,10 +116,10 @@ describe('Multi-API-key routing propagation', () => {
     }
   });
 
-  it('ImpromptuStore persists activeApiKeyId and Strict Coordinator respects apiKeyId', () => {
+  it('QuickChatStore persists activeApiKeyId and Strict Coordinator respects apiKeyId', () => {
     const rawDb = new DatabaseSync(':memory:');
     try {
-      const store = new ImpromptuStore(rawDb);
+      const store = new QuickChatStore(rawDb);
       const created = store.create({ title: 'QC', provider: 'openrouter', modelId: 'deepseek/deepseek-chat', apiKeyId: 'key-or-paid' });
       assert.equal(created.activeApiKeyId, 'key-or-paid');
       const reloaded = store.get(created.id);
@@ -128,10 +128,10 @@ describe('Multi-API-key routing propagation', () => {
       assert.equal(updated.activeApiKeyId, 'key-or-free');
 
       const qcCfg = resolveCoordinatorTurnConfig({
-        input: { mode: 'impromptu', conversationId: created.id, prompt: 'hi' },
-        target: { scopeKey: `impromptu:${created.id}`, turnStore: {} as any, ws: null, title: 'QC', role: 'planner', provider: 'openrouter', modelId: 'deepseek/deepseek-chat', isTemporary: false },
+        input: { mode: 'quick_chat', conversationId: created.id, prompt: 'hi' },
+        target: { scopeKey: `quick_chat:${created.id}`, turnStore: {} as any, ws: null, title: 'QC', role: 'planner', provider: 'openrouter', modelId: 'deepseek/deepseek-chat', isTemporary: false },
         settings: undefined,
-        impromptuActiveApiKeyId: updated.activeApiKeyId,
+        quickChatActiveApiKeyId: updated.activeApiKeyId,
         fallbackThinkingLevel: 'auto',
       });
       assert.equal(qcCfg.activeApiKeyId, 'key-or-free');

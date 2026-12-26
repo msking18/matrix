@@ -90,10 +90,10 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
     const runner = getRunner();
     const wsId = globalRegistry.resolveWorkspaceId(rt.workspaceDir) ?? rt.projectId;
     let createdNodeId: string | null = null;
-    let createdImpromptuId: string | null = null;
+    let createdQuickChatId: string | null = null;
     const cleanup = () => {
       if (createdNodeId) { try { rt.dagLifecycle.deleteNode(createdNodeId, true); } catch { /* ignore */ } createdNodeId = null; }
-      if (createdImpromptuId) { try { globalRegistry.impromptu.delete(createdImpromptuId); } catch { /* ignore */ } createdImpromptuId = null; }
+      if (createdQuickChatId) { try { globalRegistry.quickChats.delete(createdQuickChatId); } catch { /* ignore */ } createdQuickChatId = null; }
     };
     let targetNodeId = 'global-automation';
     if (rt.hasWorkspace) {
@@ -119,10 +119,10 @@ export function wireAutomationRunner(rt: WorkspaceRuntime, globalRegistry: Globa
       if (rt.hasWorkspace) {
         started = await runner.startTurn({ mode: 'project', workspaceId: wsId, nodeId: targetNodeId, prompt: effectivePrompt, role, provider, modelId });
       } else {
-        const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'impromptu';
+        const noWsMode = globalRegistry.settings.getGlobalSettings().globalAutomationNoWorkspaceMode ?? 'quick_chat';
         if (noWsMode === 'require_workspace') throw new Error('No active project workspace is open (Settings: require_workspace).');
-        createdImpromptuId = globalRegistry.impromptu.create({ title: 'Global Automation Run', provider, modelId }).id;
-        started = await runner.startTurn({ mode: 'impromptu', conversationId: createdImpromptuId, prompt: effectivePrompt, role, provider, modelId });
+        createdQuickChatId = globalRegistry.quickChats.create({ title: 'Global Automation Run', provider, modelId }).id;
+        started = await runner.startTurn({ mode: 'quick_chat', conversationId: createdQuickChatId, prompt: effectivePrompt, role, provider, modelId });
       }
     } catch (err) {
       cleanup();

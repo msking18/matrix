@@ -150,12 +150,19 @@ test('DeepSeek reasoning_content, Mistral 9-char tool_call_id, OpenRouter plain 
   assert.equal(tc1, 'ValidId99');
   assert.equal(tc1, mMsgs[2]!.tool_call_id);
 
-  const orMsgs = buildOpenRouterPayload({
+  const orAnthMsgs = buildOpenRouterPayload({
     modelId: 'anthropic/claude-sonnet-4', role: 'coder',
     messages: [{ role: 'system', content: 'Sys', cacheBreakpoint: true }, { role: 'tool', toolCallId: 'c1', toolName: 'read_file', content: 'tool text', cacheBreakpoint: true }],
   }).messages as Array<Record<string, unknown>>;
-  assert.ok(Array.isArray(orMsgs[0]!.content));
-  assert.equal(orMsgs[1]!.content, 'tool text');
+  assert.ok(Array.isArray(orAnthMsgs[0]!.content));
+  assert.deepEqual(orAnthMsgs[1]!.content, [{ type: 'text', text: 'tool text', cache_control: { type: 'ephemeral' } }]);
+
+  const orGoogMsgs = buildOpenRouterPayload({
+    modelId: 'google/gemini-2.5-pro', role: 'coder',
+    messages: [{ role: 'system', content: 'Sys', cacheBreakpoint: true }, { role: 'tool', toolCallId: 'c1', toolName: 'read_file', content: 'tool text', cacheBreakpoint: true }],
+  }).messages as Array<Record<string, unknown>>;
+  assert.ok(Array.isArray(orGoogMsgs[0]!.content));
+  assert.equal(orGoogMsgs[1]!.content, 'tool text');
 
   const { fetchFn } = createMockFetch((call) => {
     if (call.url.endsWith('/api/version')) return jsonResponse({ version: '0.6.0' });

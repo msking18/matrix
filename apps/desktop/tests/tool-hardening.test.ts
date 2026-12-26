@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runMultiEdit } from '../src/server/turns/tool-snapshot.helper.ts';
+import { runMultiEdit } from '../src/server/turns/tools/tool-snapshot.helper.ts';
 
 describe('Tool Hardening: runMultiEdit', () => {
   it('auto-parses valid stringified JSON edits array and gives a clear error on malformed JSON', () => {

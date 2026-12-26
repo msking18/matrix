@@ -73,7 +73,7 @@ function installMockEnv() {
 test('buildHarnessSideDrawer Tasks tab supports scope, filters, dependencies, owner badges, mutations, and chat jump', async () => {
   const env = installMockEnv();
   try {
-    const { buildHarnessSideDrawer } = await import('../src/ui/components/harness-side-drawer.js');
+    const { buildHarnessSideDrawer } = await import('../src/ui/components/inspector/harness-side-drawer.js');
     const calls: Array<{ ch: string; payload: any }> = [];
     const jumped: string[] = [];
     let mutated = 0;

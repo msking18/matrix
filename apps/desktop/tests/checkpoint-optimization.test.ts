@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { WorkspaceCheckpointer } from '../../../packages/sandbox/src/index.ts';
 import { applySettingsPatch, DEFAULT_MATRIX_SETTINGS } from '../src/server/registry/matrix-settings.helper.ts';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
-import { rollbackFileSnapshots, snapshotPreEditFailClosed, type FileSnapshotEntry } from '../src/server/turns/tool-snapshot.helper.ts';
+import { rollbackFileSnapshots, snapshotPreEditFailClosed, type FileSnapshotEntry } from '../src/server/turns/tools/tool-snapshot.helper.ts';
 import { registerSubCheckpoint, revertConversationToTurn } from '../src/server/turns/turn-revert-service.ts';
 import { cleanupRegisteredProjectCheckpoints } from '../src/server/workspace/checkpoint-cleanup.helper.ts';
 import { bootstrapWorkspaceControlPlane } from '../src/server/workspace/workspace-bootstrap.ts';
@@ -96,7 +96,7 @@ describe('Checkpoint Optimization & Retention', () => {
           db: rt.db,
           workspaceDir: ws,
           dagRepo: rt.dagRepo,
-          impromptuStore: cp.globalRegistry.impromptu,
+          quickChatStore: cp.globalRegistry.quickChats,
           turnRunner: cp.turnRunner,
         },
         { mode: 'project', nodeId, targetTurnId: turn.id },

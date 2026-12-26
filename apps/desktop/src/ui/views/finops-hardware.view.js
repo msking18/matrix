@@ -1,13 +1,13 @@
 /** @fileoverview Perspective 3: Usage, Survival ROI, FinOps Quota Center & Hardware Governor. */
-import { h } from '../components/dom.js';
-import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus, mxSurvivalBar } from '../components/mx-primitives.js';
-import { buildSpendVelocityChart } from '../components/finops-charts.js';
-import { buildModelInsightsChart, buildTokenStackChart } from '../components/finops-analytics-charts.js';
-import { buildFinOpsCacheCard } from '../components/finops-cache-card.js';
-import { buildImpromptuUsageCard, buildModelUsageCard, buildProjectUsageCard, buildProviderUsageCard, buildTableCard, fmtInOutCell } from '../components/finops-tables.js';
-import { exportFinOpsJson, exportFinOpsXlsx } from '../components/finops-export.helper.js';
-import { openEditKeyPolicyModal } from '../components/vault-key-edit-modal.js';
-import { openEditModelRateModal } from '../components/finops-rate-modal.js';
+import { h } from '../components/core/dom.js';
+import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus, mxSurvivalBar } from '../components/core/mx-primitives.js';
+import { buildSpendVelocityChart } from '../components/finops/finops-charts.js';
+import { buildModelInsightsChart, buildTokenStackChart } from '../components/finops/finops-analytics-charts.js';
+import { buildFinOpsCacheCard } from '../components/finops/finops-cache-card.js';
+import { buildQuickChatUsageCard, buildModelUsageCard, buildProjectUsageCard, buildProviderUsageCard, buildTableCard, fmtInOutCell } from '../components/finops/finops-tables.js';
+import { exportFinOpsJson, exportFinOpsXlsx } from '../components/finops/finops-export.helper.js';
+import { openEditKeyPolicyModal } from '../components/vault/vault-key-edit-modal.js';
+import { openEditModelRateModal } from '../components/finops/finops-rate-modal.js';
 
 const TIMEFRAMES = [['live', '24h'], ['today', 'Today'], ['7d', '7D'], ['30d', '30D'], ['all', 'All']];
 const fmtUsd = (n) => `$${Number(n || 0).toFixed(4)}`;
@@ -204,7 +204,7 @@ export async function mountFinOpsHardwareView(container, ctx) {
     tablesSlot.replaceChildren(
       buildProviderUsageCard(finops.providerBreakdown),
       buildModelUsageCard(finops.modelBreakdown, null, (r) => openEditModelRateModal(ctx, r, finops?.modelPricingByKey?.[`${r.provider}::${r.modelId}`], () => fetchFinOps(false, false))),
-      buildImpromptuUsageCard(finops.impromptuBreakdown, finops.totals),
+      buildQuickChatUsageCard(finops.quickChatBreakdown, finops.totals),
       buildProjectUsageCard(finops.projectBreakdown),
     );
   };

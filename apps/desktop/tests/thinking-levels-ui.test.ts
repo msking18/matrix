@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampThinkingLevel, getSupportedThinkingLevels } from '../src/ui/components/thinking-levels.helper.js';
+import { clampThinkingLevel, getSupportedThinkingLevels } from '../src/ui/components/llm/thinking-levels.helper.js';
 
 const vals = (opts: Array<[string, string]>) => opts.map(([v]) => v);
 

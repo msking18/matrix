@@ -35,7 +35,7 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
     if (!prov || !modelId || !isValidProviderId(prov)) { io.stderr(`Usage: /model <provider> <modelId>. Providers: ${SUPPORTED_PROVIDERS.join(', ')}\n`); return 'continue'; }
     st.target.provider = prov; st.target.modelId = modelId;
     if (st.target.mode === 'project' && ws) ws.projectGraph.updateConversationNode(ws.db, { nodeId: st.target.nodeId, provider: prov, modelId });
-    else rt.globalRegistry.impromptu.update({ conversationId: st.target.nodeId, provider: prov, modelId });
+    else rt.globalRegistry.quickChats.update({ conversationId: st.target.nodeId, provider: prov, modelId });
     io.stdout(`Active model: ${prov}/${modelId}\n`); return 'continue';
   }
   if (cmd === '/thinking') {
@@ -44,8 +44,8 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
     st.thinkingLevel = lvl; io.stdout(`Thinking level: ${lvl}\n`); return 'continue';
   }
   if (cmd === '/nodes') {
-    if (st.target.mode === 'impromptu') {
-      io.stdout(rt.globalRegistry.impromptu.list(false).active.map((c) => `${c.id === st.target.nodeId ? '*' : ' '} ${c.id} [${c.provider}/${c.modelId}] ${c.title}`).join('\n') + '\n');
+    if (st.target.mode === 'quick_chat') {
+      io.stdout(rt.globalRegistry.quickChats.list(false).active.map((c) => `${c.id === st.target.nodeId ? '*' : ' '} ${c.id} [${c.provider}/${c.modelId}] ${c.title}`).join('\n') + '\n');
     } else if (ws) {
       io.stdout(ws.dagRepo.getWorkspaceGraph(ws.projectId, false).nodes.map((n) => `${n.id === st.target.nodeId ? '*' : ' '} ${n.id} [${n.status}] ${n.activeProvider}/${n.activeModelId} — ${n.title}`).join('\n') + '\n');
     }
@@ -57,21 +57,21 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
       const { node } = ws.projectGraph.forkConversationNode(ws.dagRepo, ws.projectId, st.target.nodeId, { title, turnsRepo: ws.turnsRepo, provider: st.target.provider, modelId: st.target.modelId });
       st.target.nodeId = node.id; io.stdout(`Branched to node ${node.id} (${node.title})\n`);
     } else {
-      const conv = rt.globalRegistry.impromptu.create({ title: title ?? 'Branched Chat', provider: st.target.provider, modelId: st.target.modelId });
-      st.target.nodeId = conv.id; io.stdout(`Created impromptu chat ${conv.id}\n`);
+      const conv = rt.globalRegistry.quickChats.create({ title: title ?? 'Branched Chat', provider: st.target.provider, modelId: st.target.modelId });
+      st.target.nodeId = conv.id; io.stdout(`Created quick chat chat ${conv.id}\n`);
     }
     return 'continue';
   }
   if (cmd === '/revert') {
     let turnId = rest[0]?.trim();
     if (!turnId) {
-      const turns = st.target.mode === 'project' && ws ? ws.turnsRepo.listNodeTranscript(st.target.nodeId) : rt.globalRegistry.impromptu.getTranscript(st.target.nodeId).transcript;
+      const turns = st.target.mode === 'project' && ws ? ws.turnsRepo.listNodeTranscript(st.target.nodeId) : rt.globalRegistry.quickChats.getTranscript(st.target.nodeId).transcript;
       turnId = [...turns].reverse().find((t) => t.role === 'user')?.id;
     }
     if (!turnId) { io.stderr('No user turn available to revert.\n'); return 'continue'; }
     const res = await revertConversationToTurn(
-      { db: ws?.db, workspaceDir: ws?.workspaceDir, dagRepo: ws?.dagRepo, impromptuStore: rt.globalRegistry.impromptu, turnRunner: rt.runner },
-      st.target.mode === 'project' ? { mode: 'project', nodeId: st.target.nodeId, targetTurnId: turnId } : { mode: 'impromptu', conversationId: st.target.nodeId, targetTurnId: turnId },
+      { db: ws?.db, workspaceDir: ws?.workspaceDir, dagRepo: ws?.dagRepo, quickChatStore: rt.globalRegistry.quickChats, turnRunner: rt.runner },
+      st.target.mode === 'project' ? { mode: 'project', nodeId: st.target.nodeId, targetTurnId: turnId } : { mode: 'quick_chat', conversationId: st.target.nodeId, targetTurnId: turnId },
     );
     io.stdout(`Reverted ${res.revertedTurnCount} turn(s) to ${turnId}${res.restoredFiles.length ? `; restored: ${res.restoredFiles.join(', ')}` : ''}.\n`);
     return 'continue';
@@ -79,7 +79,7 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
   if (cmd === '/cost') {
     const nodeCost = st.target.mode === 'project' && ws
       ? ws.usageRepo.listUsageByProject(ws.projectId).filter((u) => u.conversationNodeId === st.target.nodeId).reduce((s, u) => s + u.costUsd, 0)
-      : (rt.globalRegistry.impromptu.get(st.target.nodeId)?.totalCostUsd ?? 0);
+      : (rt.globalRegistry.quickChats.get(st.target.nodeId)?.totalCostUsd ?? 0);
     io.stdout(`Session: ${st.sessionTokens} tok · $${st.sessionCostUsd.toFixed(4)} | Node (${st.target.nodeId}): $${nodeCost.toFixed(4)}\n`);
     return 'continue';
   }
@@ -100,7 +100,7 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
       const { node } = ws.projectGraph.createConversationNode(ws.dagRepo, ws.projectId, { title: 'CLI Chat', provider: st.target.provider, modelId: st.target.modelId });
       st.target.nodeId = node.id;
     } else {
-      st.target.nodeId = rt.globalRegistry.impromptu.create({ title: 'CLI Impromptu Chat', provider: st.target.provider, modelId: st.target.modelId }).id;
+      st.target.nodeId = rt.globalRegistry.quickChats.create({ title: 'CLI Quick Chat Chat', provider: st.target.provider, modelId: st.target.modelId }).id;
     }
     io.stdout(`Started fresh session: ${st.target.nodeId}\n`); return 'continue';
   }
@@ -112,7 +112,7 @@ async function handleSlashCommand(line: string, rt: HeadlessMatrixRuntime, st: R
 export async function runMatrixAgentRepl(parsed: ParsedCliArgs, io: AgentReplIo): Promise<number> {
   const permissionMode: CliPermissionMode = parsed.permissionMode ?? (parsed.readOnly ? 'read-only' : parsed.yes ? 'autonomous' : 'supervised');
   const runtime = createHeadlessMatrixRuntime({
-    workspaceDir: parsed.cwd, globalDir: parsed.globalDir, impromptu: parsed.impromptu,
+    workspaceDir: parsed.cwd, globalDir: parsed.globalDir, quickChat: parsed.quickChat,
     permissionMode, allowedTools: parsed.allowedTools, maxSteps: parsed.maxSteps,
     fetchFn: io.fetchFn, ollamaBaseUrl: io.ollamaBaseUrl,
   });
@@ -136,7 +136,7 @@ export async function runMatrixAgentRepl(parsed: ParsedCliArgs, io: AgentReplIo)
         catch (err) { io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`); }
         continue;
       }
-      const m = parsePromptMentions(line, parsed.impromptu ? undefined : parsed.cwd);
+      const m = parsePromptMentions(line, parsed.quickChat ? undefined : parsed.cwd);
       const started = await runtime.runner.startTurn({
         mode: state.target.mode, ...(state.target.mode === 'project' ? { nodeId: state.target.nodeId } : { conversationId: state.target.nodeId }),
         prompt: m.cleanPrompt || line, provider: state.target.provider, modelId: state.target.modelId,

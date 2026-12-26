@@ -31,7 +31,7 @@ describe('Phase 4 Task 7: Swarm IPC Contracts, Handlers & Real-Time SSE', () => 
     for (const ch of EXPECTED_CHANNELS) {
       assert.equal(ALLOWED_DESKTOP_IPC_CHANNELS.has(ch), true, `${ch} should be allowlisted`);
     }
-    const authClientSrc = readFileSync(new URL('../src/ui/components/auth-client.js', import.meta.url), 'utf8');
+    const authClientSrc = readFileSync(new URL('../src/ui/components/core/auth-client.js', import.meta.url), 'utf8');
     for (const topic of ['swarm.updated', 'swarm.message', 'swarm.escalated', 'swarm.conflict', 'swarm.completed']) {
       assert.equal(authClientSrc.includes(topic), true, `auth-client KNOWN_DAEMON_TOPICS should include ${topic}`);
     }

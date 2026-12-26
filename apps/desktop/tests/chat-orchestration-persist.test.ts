@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyMigrations, DagRepository, MatrixDatabase } from '../../../packages/storage/src/index.ts';
 import { ProjectGraphService } from '../src/server/project/project-graph-service.ts';
-import { ImpromptuStore } from '../src/server/registry/quick-chat-store.ts';
+import { QuickChatStore } from '../src/server/registry/quick-chat-store.ts';
 
 describe('Per-chat Planner & Sub-Agent model persistence', () => {
   it('persists orchestrationOverride independently per project DAG node', () => {
@@ -41,7 +41,7 @@ describe('Per-chat Planner & Sub-Agent model persistence', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mx-orch-imp-'));
     const db = new MatrixDatabase(join(dir, 'global.db'));
     try {
-      const store = new ImpromptuStore(db.raw, join(dir, 'temp'));
+      const store = new QuickChatStore(db.raw, join(dir, 'temp'));
       const c1 = store.create({ title: 'QC 1', provider: 'openai', modelId: 'gpt-5' });
       const c2 = store.create({ title: 'QC 2', provider: 'gemini', modelId: 'gemini-2.5-flash' });
 

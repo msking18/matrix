@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { SubAgentManager } from '../src/server/subagents/subagent-manager.ts';
-import { computeDiffStats, openTurnReviewDiffModal } from '../src/ui/components/harness-turn-summary-bar.js';
+import { computeDiffStats, openTurnReviewDiffModal } from '../src/ui/components/harness/harness-turn-summary-bar.js';
 
 function installMockDom() {
   const prevDoc = globalThis.document;

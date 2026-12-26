@@ -11,21 +11,21 @@ import type { McpRegistryService, McpServerCatalogItem } from '../customizations
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import { listExternalFolderEntries, resolveScopedReadPath } from '../workspace/workspace-scope.helper.ts';
 import type { WorkspaceFolderConfig } from '../workspace/workspace-settings-store.ts';
-import { buildBoundedHistoryWithAnchors } from './prompt-budget.ts';
-import { buildEpochManagedHistory, estimateTokens, type EffectiveContextBudget } from './context-window.helper.ts';
-import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './folder-context.helper.ts';
-import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './agent-tools-mcp.helper.ts';
-import { formatActiveMcpInstructions } from './mcp-eager-tools.helper.ts';
-import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from './capabilities-prompt.helper.ts';
-import { TASK_TOOL_GUIDE } from './agent-tools-tasks.helper.ts';
-import { STRICT_COORDINATOR_SYSTEM_DIRECTIVE } from './strict-coordinator.helper.ts';
-import { formatTaskTurnContext, type TurnTaskSummaryItem } from './turn-tasks-sync.helper.ts';
+import { buildBoundedHistoryWithAnchors } from './context/prompt-budget.ts';
+import { buildEpochManagedHistory, estimateTokens, type EffectiveContextBudget } from './context/context-window.helper.ts';
+import { hydrateMentionedFolders, partitionFileAndFolderPaths } from './context/folder-context.helper.ts';
+import { formatHydratedMentionedMcp, type McpToolRegistryLike } from './tools/agent-tools-mcp.helper.ts';
+import { formatActiveMcpInstructions } from './guards/mcp-eager-tools.helper.ts';
+import { formatAvailableMcpIndex, formatAvailableSkillsIndex } from './context/capabilities-prompt.helper.ts';
+import { TASK_TOOL_GUIDE } from './tools/agent-tools-tasks.helper.ts';
+import { STRICT_COORDINATOR_SYSTEM_DIRECTIVE } from './guards/strict-coordinator.helper.ts';
+import { formatTaskTurnContext, type TurnTaskSummaryItem } from './runtime/turn-tasks-sync.helper.ts';
 import type { FrozenCompactionEpoch } from './ledger/ledger-schema.ts';
-export { validateHarnessAttachments } from './attachment-storage.helper.ts';
+export { validateHarnessAttachments } from './context/attachment-storage.helper.ts';
 
 /** Execution metadata passed into {@link runFallbackTurnStream}. */
 export interface FallbackContext {
-  mode: 'project' | 'impromptu'; provider: ProviderId; modelId: string; prompt: string; reason: string;
+  mode: 'project' | 'quick_chat'; provider: ProviderId; modelId: string; prompt: string; reason: string;
   targetTitle?: string; isTemporary?: boolean; attachments?: HarnessAttachmentInput[]; skills?: string[];
   mcpServerIds?: string[]; mcpCatalog?: McpServerCatalogItem[]; mcpRegistry?: Pick<McpRegistryService, 'listCatalog'>;
   signal?: AbortSignal;
@@ -44,7 +44,7 @@ export interface MessageContextDeps {
   maxHistoryChars?: number;
   maxRulesChars?: number;
   maxFolderContextChars?: number;
-  impromptuWorkingDir?: string;
+  quickChatWorkingDir?: string;
   scratchDir?: string;
   priorBranchContext?: string | null;
   priorBranchUpdatedAt?: string;
@@ -110,7 +110,7 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
   const includeBuiltinMemory = ctx.includeBuiltinMemory !== false;
   const rawRules = ctx.scanner?.scanRules() ?? [];
   const disabledRules = new Set(ctx.workspaceSettings?.disabledRules ?? []);
-  const filteredRules = ((input.mode === 'impromptu' || !ctx.workspaceDir) ? rawRules.filter((r) => r.scope !== 'WORKSPACE') : rawRules)
+  const filteredRules = ((input.mode === 'quick_chat' || !ctx.workspaceDir) ? rawRules.filter((r) => r.scope !== 'WORKSPACE') : rawRules)
     .filter((r) => r.enabled !== false && !disabledRules.has(`${r.scope}:${r.sourceName}`));
   const partitioned = input.mode === 'project'
     ? partitionFileAndFolderPaths(ctx.workspaceDir, input.filePaths, input.folderPaths, ctx.workspaceSettings?.folders)
@@ -163,16 +163,16 @@ export function buildAgentMessages(input: StartTurnInput, history: PersistedTurn
     ...(extEntries.length > 0 ? [`External folders attached (virtual alias -> real OS path; file tools accept either the real OS path or @ext/<tag>/..., while run_shell MUST use the real OS path): ${extEntries.map((e) => `@ext/${e.tag} -> ${e.root}`).join('; ')}.`] : []),
     ...(ctx.scratchDir ? [`Scratch directory for temporary scripts/artifacts: ${ctx.scratchDir} (use this for one-off temp work so the project tree stays clean).`] : []),
   ].join('\n');
-  const impromptuToolList = includeBuiltinMemory
+  const quickChatToolList = includeBuiltinMemory
     ? 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, search_memory, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent'
     : 'inspect_attachment, load_skill, list_capabilities, inspect_mcp_tool, call_mcp_tool, read_mcp_resource, set_tasks, update_task, list_tasks, start_background_command, check_background_task, kill_background_task, spawn_subagent, check_subagent, cancel_subagent';
   const sys = [
-    `Mode: ${input.mode}${input.mode === 'impromptu' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and chain dependent commands with && instead of ;)' : ''}.`,
+    `Mode: ${input.mode}${input.mode === 'quick_chat' ? ' (sandboxed · permission-gated)' : ''}. Platform: ${process.platform}${process.platform === 'win32' ? ' (run_shell uses cmd.exe — avoid bash/PowerShell-only syntax like `;` chaining, `export VAR=`, or single-quoted args, do not use `timeout /t` since stdin is non-interactive, pass real OS paths instead of `@ext/` aliases, and chain dependent commands with && instead of ;)' : ''}.`,
     input.mode === 'project'
       ? (ctx.toolsEnabled === false
         ? 'Tool calling is UNAVAILABLE for this model in chat-only mode. NEVER claim you created, edited, or ran files or tools; inform the user this model lacks tool support and suggest switching to a tool-capable model.'
         : projectToolGuide)
-      : `You are in an isolated Impromptu chat (Quick Chat, Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default scratch folder is ${ctx.impromptuWorkingDir || 'Matrix temp folder'} unless the user specifies an exact folder path (pass targetDir). Also available: ${impromptuToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
+      : `You are in an isolated Quick Chat (Platform: ${process.platform}) with no project workspace attached. File operations (read_file, list_files, search_files, write_file, edit_file, multi_edit, move_file, delete_file) and run_shell execution are gated by explicit user approval; the default scratch folder is ${ctx.quickChatWorkingDir || 'Matrix temp folder'} unless the user specifies an exact folder path (pass targetDir). Also available: ${quickChatToolList}. Prefer edit_file/multi_edit over write_file for targeted patches. Never assume an attached codebase or fabricate tool outputs.`,
     ctx.toolsEnabled === false ? '' : TASK_TOOL_GUIDE,
     ctx.toolsEnabled === false || !ctx.isStrictCoordinator ? '' : STRICT_COORDINATOR_SYSTEM_DIRECTIVE,
     ctx.toolsEnabled === false ? '' : formatThinkingVerbosityDirective(ctx.thinkingVerbosity),

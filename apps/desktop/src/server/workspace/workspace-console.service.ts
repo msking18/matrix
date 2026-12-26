@@ -8,8 +8,8 @@ import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
-import type { BackgroundTaskManager } from '../turns/background-task-manager.ts';
-import { buildSanitizedTaskEnv, terminateChildProcess } from '../turns/background-task-sandbox.helper.ts';
+import type { BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
+import { buildSanitizedTaskEnv, terminateChildProcess } from '../turns/runtime/background-task-sandbox.helper.ts';
 
 export interface WorkspaceConsoleChunk {
   stream: 'stdout' | 'stderr' | 'system';

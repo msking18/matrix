@@ -11,9 +11,9 @@ import type { ConversationGroupRecord, ConversationNodeOverlay, ConversationPhas
 import type { AutomationKind, AutomationRecord, CreateAutomationInput, InvokeAutomationResult } from '../server/project/automations-service.ts';
 import type {
   AvailableModelOption, CreateDirInput, CreateDirResult, DualScopeMemoryResult, DualScopeMemorySearchInput,
-  HarnessIpcChannelMap, ImpromptuConversationView, ListDirInput, ListDirResult, McpProbeToolsResult, McpServerUpsertInput,
+  HarnessIpcChannelMap, ListDirInput, ListDirResult, McpProbeToolsResult, McpServerUpsertInput,
   PersistedTurnView, PickFolderInput, PickFolderResult, PromoteProjectInput, PromoteProjectResult,
-  SaveLayoutInput, SkillReadResult, SkillUpsertInput, StartTurnInput, StartTurnResult,
+  QuickChatConversationView, SaveLayoutInput, SkillReadResult, SkillUpsertInput, StartTurnInput, StartTurnResult,
   UpdateAutomationInput, WorkspaceRegistryItem,
 } from './harness-contracts.ts';
 import type { SettingsArchiveIpcChannelMap } from './settings-archive-contracts.ts';
@@ -132,11 +132,18 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'workspace:createDir': { req: CreateDirInput; res: CreateDirResult };
   'workspace:setArchived': { req: { workspaceDir: string; archived: boolean }; res: { workspaceDir: string; archivedAt: string | null } };
   'workspace:listRegistry': { req: { includeArchived?: boolean } | undefined; res: { active: WorkspaceRegistryItem[]; archived: WorkspaceRegistryItem[] } };
-  'impromptu:list': { req: { includeArchived?: boolean } | undefined; res: { active: ImpromptuConversationView[]; archived: ImpromptuConversationView[] } };
-  'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null } | undefined; res: { conversation: ImpromptuConversationView } };
-  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: ImpromptuConversationView } };
+  'quickChat:list': { req: { includeArchived?: boolean } | undefined; res: { active: QuickChatConversationView[]; archived: QuickChatConversationView[] } };
+  'quickChat:create': { req: { title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null } | undefined; res: { conversation: QuickChatConversationView } };
+  'quickChat:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: QuickChatConversationView } };
+  'quickChat:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
+  'quickChat:getTranscript': { req: { conversationId: string }; res: { conversation: QuickChatConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
+  'quickChat:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };
+  // DEV_COMPAT(MX-141): remove legacy impromptu:* IPC contracts before v1.0.0 release
+  'impromptu:list': { req: { includeArchived?: boolean } | undefined; res: { active: QuickChatConversationView[]; archived: QuickChatConversationView[] } };
+  'impromptu:create': { req: { title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null } | undefined; res: { conversation: QuickChatConversationView } };
+  'impromptu:update': { req: { conversationId: string; title?: string; provider?: ProviderId; modelId?: string; apiKeyId?: string | null; thinkingLevel?: string; orchestrateEnabled?: boolean; orchestrationOverride?: import('../../../../packages/shared-types/src/index.ts').ChatOrchestrationOverride }; res: { conversation: QuickChatConversationView } };
   'impromptu:setArchived': { req: { conversationId: string; archived: boolean }; res: { conversationId: string; archivedAt: string | null } };
-  'impromptu:getTranscript': { req: { conversationId: string }; res: { conversation: ImpromptuConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
+  'impromptu:getTranscript': { req: { conversationId: string }; res: { conversation: QuickChatConversationView; transcript: PersistedTurnView[]; activeRunId?: string } };
   'impromptu:promoteToProject': { req: PromoteProjectInput; res: PromoteProjectResult };
   'conversation:saveLayout': { req: SaveLayoutInput; res: { savedCount: number; positions: Record<string, { x: number; y: number }> } };
   'automation:update': { req: UpdateAutomationInput; res: AutomationRecord };

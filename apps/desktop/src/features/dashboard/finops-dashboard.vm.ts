@@ -10,13 +10,13 @@ import type { FinOpsDashboardPayload, FinOpsKeyCardView, MaskedApiKeyView } from
 import { buildFinOpsSpendSeries, filterUsageAndSpansByTimeframe } from './finops-timeframe.ts';
 import { buildFinOpsAnalytics } from './finops-analytics.helper.ts';
 import {
-  buildImpromptuBreakdown,
   buildModelBreakdown,
   buildProjectBreakdown,
   buildProviderBreakdown,
+  buildQuickChatBreakdown,
   toSyntheticUsageRow,
-  type ImpromptuUsageInput,
   type ProjectUsageGroupInput,
+  type QuickChatUsageInput,
 } from './finops-breakdowns.helper.ts';
 
 /** Input snapshot required to build the FinOps and Metering dashboard payload. */
@@ -29,8 +29,11 @@ export interface BuildFinOpsDashboardInput {
   rolling7DayDailyAvgByKey?: Record<string, number>;
   timeframe?: FinOpsTimeframe;
   nowIso?: string;
+  quickChatSummary?: { spendUsd: number; tokens: number };
+  quickChatUsageRows?: QuickChatUsageInput[];
+  // DEV_COMPAT(MX-141): remove legacy impromptuSummary / impromptuUsageRows before v1.0.0 release
   impromptuSummary?: { spendUsd: number; tokens: number };
-  impromptuUsageRows?: ImpromptuUsageInput[];
+  impromptuUsageRows?: QuickChatUsageInput[];
   projectUsageGroups?: ProjectUsageGroupInput[];
   nodeTitlesById?: Record<string, string>;
   customPricingCatalog?: Record<string, ModelPricing>;
@@ -73,8 +76,10 @@ function toMaskedApiKeyView(record: ApiKeyRecord): MaskedApiKeyView {
 
 /** Builds the aggregated FinOps dashboard view-model payload for the Electron Renderer. */
 export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput): FinOpsDashboardPayload {
-  const impromptuAsUsage = (input.impromptuUsageRows ?? []).map(toSyntheticUsageRow);
-  const allUsage = [...input.usageRows, ...impromptuAsUsage];
+  const qcRowsInput = input.quickChatUsageRows ?? input.impromptuUsageRows;
+  const qcSummaryInput = input.quickChatSummary ?? input.impromptuSummary;
+  const qcAsUsage = (qcRowsInput ?? []).map(toSyntheticUsageRow);
+  const allUsage = [...input.usageRows, ...qcAsUsage];
   const keyBuckets = new Map<string, KeyUsageAccumulator>();
   const keyProviderById = new Map<string, UsageLedgerRecord['provider']>();
   const keyFirstSeenAt = new Map<string, string>();
@@ -154,12 +159,12 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
   const { usageRows: scopedUsage, provenanceSpans: scopedSpans } = input.timeframe
     ? filterUsageAndSpansByTimeframe(input.usageRows, input.provenanceSpans, input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes)
     : { usageRows: input.usageRows, provenanceSpans: input.provenanceSpans };
-  const scopedImpromptuAsUsage = input.timeframe
-    ? filterUsageAndSpansByTimeframe(impromptuAsUsage, [], input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes).usageRows
-    : impromptuAsUsage;
-  const scopedImpromptuIds = new Set(scopedImpromptuAsUsage.map((r) => r.id));
-  const scopedImpromptu = (input.impromptuUsageRows ?? []).filter((r) => scopedImpromptuIds.has(r.id));
-  const scopedAllUsage = [...scopedUsage, ...scopedImpromptuAsUsage];
+  const scopedQcAsUsage = input.timeframe
+    ? filterUsageAndSpansByTimeframe(qcAsUsage, [], input.dateDay, input.dateMonth, input.timeframe, input.nowIso, input.tzOffsetMinutes).usageRows
+    : qcAsUsage;
+  const scopedQcIds = new Set(scopedQcAsUsage.map((r) => r.id));
+  const scopedQc = (qcRowsInput ?? []).filter((r) => scopedQcIds.has(r.id));
+  const scopedAllUsage = [...scopedUsage, ...scopedQcAsUsage];
 
   let dailySpendUsd = 0, monthlySpendUsd = 0, dailyTokens = 0, monthlyTokens = 0;
   let deadEndWasteUsd = 0, inputTokens = 0, outputTokens = 0, cachedReadTokens = 0, cachedWriteTokens = 0, reasoningTokens = 0;
@@ -209,11 +214,16 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     }))
     .sort((a, b) => (b.spendUsd !== a.spendUsd ? b.spendUsd - a.spendUsd : a.title.localeCompare(b.title)));
 
-  const impromptuTotals = input.impromptuUsageRows !== undefined
-    ? { impromptuSpendUsd: roundMetric(scopedImpromptu.reduce((s, r) => s + Math.max(0, r.costUsd), 0)), impromptuTokens: scopedImpromptu.reduce((s, r) => s + Math.max(0, r.totalTokens), 0) }
-    : input.impromptuSummary
-      ? { impromptuSpendUsd: roundMetric(Math.max(0, input.impromptuSummary.spendUsd)), impromptuTokens: Math.max(0, input.impromptuSummary.tokens) }
-      : {};
+  const qcTotals = qcRowsInput !== undefined
+    ? { spend: roundMetric(scopedQc.reduce((s, r) => s + Math.max(0, r.costUsd), 0)), tokens: scopedQc.reduce((s, r) => s + Math.max(0, r.totalTokens), 0) }
+    : qcSummaryInput
+      ? { spend: roundMetric(Math.max(0, qcSummaryInput.spendUsd)), tokens: Math.max(0, qcSummaryInput.tokens) }
+      : null;
+  // DEV_COMPAT(MX-141): drop impromptuSpendUsd/impromptuTokens mirrors before v1.0.0 release
+  const quickChatTotals = qcTotals
+    ? { quickChatSpendUsd: qcTotals.spend, quickChatTokens: qcTotals.tokens, impromptuSpendUsd: qcTotals.spend, impromptuTokens: qcTotals.tokens }
+    : {};
+  const quickChatBreakdown = buildQuickChatBreakdown(scopedQc);
 
   const rawModelBreakdown = buildModelBreakdown(scopedAllUsage);
   const analytics = buildFinOpsAnalytics({
@@ -230,7 +240,7 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     totals: {
       dailySpendUsd: roundMetric(dailySpendUsd), monthlySpendUsd: roundMetric(monthlySpendUsd),
       dailyTokens, monthlyTokens, deadEndWasteUsd: roundMetric(deadEndWasteUsd), cacheHitEfficiency,
-      keyedWindowSpendUsd: roundMetric(keyedWindowSpendUsd), inputCostUsd: roundMetric(inputCostUsd), outputCostUsd: roundMetric(outputCostUsd), ...impromptuTotals,
+      keyedWindowSpendUsd: roundMetric(keyedWindowSpendUsd), inputCostUsd: roundMetric(inputCostUsd), outputCostUsd: roundMetric(outputCostUsd), ...quickChatTotals,
     },
     tokenBreakdown: { inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens, reasoningTokens },
     cacheSummary: analytics.cacheSummary,
@@ -240,6 +250,8 @@ export function buildFinOpsDashboardViewModel(input: BuildFinOpsDashboardInput):
     efficiencyScatter: computeCodeSurvivalRoi(scopedUsage, scopedSpans), providerBreakdown: buildProviderBreakdown(allUsage, scopedAllUsage, input.dateDay, input.dateMonth),
     modelBreakdown, modelPricingByKey: Object.fromEntries(modelBreakdown.map((m) => [`${m.provider}::${m.modelId}`, getModelPricing(m.provider, m.modelId, input.customPricingCatalog)])),
     ...(input.projectUsageGroups ? { projectBreakdown: buildProjectBreakdown(input.projectUsageGroups, input.dateDay, input.dateMonth, input.timeframe, input.nowIso) } : {}),
-    impromptuBreakdown: buildImpromptuBreakdown(scopedImpromptu),
+    quickChatBreakdown,
+    // DEV_COMPAT(MX-141): drop legacy impromptuBreakdown mirror before v1.0.0 release
+    impromptuBreakdown: quickChatBreakdown,
   };
 }

@@ -13,8 +13,8 @@ import { buildMonacoBlameGutter } from '../src/features/provenance/monaco-blame-
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
 import { scanImportSources } from '../src/server/customizations/mcp-import-wizard.helper.ts';
 import { listCodexConversations, parseCodexConversation } from '../src/server/importers/codex.adapter.ts';
-import { applyToolProvEvent } from '../src/server/turns/provenance-live.helper.ts';
-import { reconcileWorkspaceDiskProvenance } from '../src/server/turns/shell-provenance.helper.ts';
+import { applyToolProvEvent } from '../src/server/turns/runtime/provenance-live.helper.ts';
+import { reconcileWorkspaceDiskProvenance } from '../src/server/turns/runtime/shell-provenance.helper.ts';
 
 const safeRm = (dir: string) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 }); } catch { /* ignore */ } };
 

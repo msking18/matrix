@@ -1,11 +1,11 @@
 /** @fileoverview Perspective 2: Repository Provenance Treemap, Blame Gutter & Inspector. */
-import { h } from '../components/dom.js';
-import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus } from '../components/mx-primitives.js';
+import { h } from '../components/core/dom.js';
+import { mxButton, mxEmptyState, mxProviderChip, mxSegmented, mxStatus } from '../components/core/mx-primitives.js';
 import {
   compactModel, populateFileSelect, renderInspector,
   renderSpanSummary, spineVar,
-} from '../components/provenance-inspector.js';
-import { collectOrderedSpans, renderBlameReader } from '../components/provenance-blame-reader.js';
+} from '../components/provenance/provenance-inspector.js';
+import { collectOrderedSpans, renderBlameReader } from '../components/provenance/provenance-blame-reader.js';
 
 const fetchJson = async (url, fetcher = fetch) => {
   const r = await fetcher(url, { headers: { Accept: 'application/json' } });

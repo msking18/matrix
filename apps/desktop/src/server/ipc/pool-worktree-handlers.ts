@@ -4,8 +4,8 @@
  */
 import { resolve } from 'node:path';
 import type { ChatWorktreeInfo, PoolWorktreeIpcChannelMap } from '../../ipc/pool-worktree-contracts.ts';
-import { stopScopedProcessesForPath } from '../turns/background-task-manager.ts';
-import type { ToolApprovalBroker } from '../turns/tool-approval-broker.ts';
+import { stopScopedProcessesForPath } from '../turns/runtime/background-task-manager.ts';
+import type { ToolApprovalBroker } from '../turns/guards/tool-approval-broker.ts';
 import type { ChatWorktreeService } from '../workspace/chat-worktree-service.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
 import type { WorkspaceRuntimePool } from '../workspace/workspace-runtime-pool.ts';

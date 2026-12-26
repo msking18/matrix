@@ -8,11 +8,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { ToolApprovalBroker, type PendingToolApproval } from '../src/server/turns/tool-approval-broker.ts';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { ToolApprovalBroker, type PendingToolApproval } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { createToolAuthorizer } from '../src/server/turns/turn-runner-helpers.ts';
-import { buildSessionEagerMcpTools } from '../src/server/turns/mcp-eager-tools.helper.ts';
-import { formatMcpRiskHint, resolveMcpCallTarget, resolveMcpToolApprovalDecision } from '../src/server/turns/mcp-approval-policy.helper.ts';
+import { buildSessionEagerMcpTools } from '../src/server/turns/guards/mcp-eager-tools.helper.ts';
+import { formatMcpRiskHint, resolveMcpCallTarget, resolveMcpToolApprovalDecision } from '../src/server/turns/guards/mcp-approval-policy.helper.ts';
 
 const MOCK_STDIO_MCP = `
 const fs = require('node:fs'); let buf = '';

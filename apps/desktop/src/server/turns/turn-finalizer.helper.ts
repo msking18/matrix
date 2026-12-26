@@ -8,15 +8,15 @@ import type { GlobalRegistryService } from '../registry/global-registry-service.
 import { formatApiError } from '../../../../../packages/llm-gateway/src/index.ts';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { SubAgentCompletionReceipt } from '../subagents/subagent-completion.helper.ts';
-import { executeAgentTool, type ToolExecContext } from './agent-tools-executor.ts';
+import { executeAgentTool, type ToolExecContext } from './tools/agent-tools-executor.ts';
 import { buildAgentMessages } from './agent-turn-fallback.ts';
-import { createImpromptuTurnStore, createProjectTurnStore, type TurnStore } from './turn-store.ts';
-import { computeRetryBudgets, parsePayloadTooLargeError } from './prompt-budget.ts';
+import { createQuickChatTurnStore, createProjectTurnStore, type TurnStore } from './turn-store.ts';
+import { computeRetryBudgets, parsePayloadTooLargeError } from './context/prompt-budget.ts';
 import { isRetryableGatewayError } from '../../../../../packages/llm-gateway/src/adapters/adapter-utils.ts';
 import { ensureStepSeparator, parseReceiptFromToolOutput, runForcedSubAgentSynthesis, runMaxStepsWrapUp } from './turn-runner-helpers.ts';
-import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './turn-usage-recorder.ts';
+import { addUsageSample, computeTurnUsageSummary, hasRecordedUsage, recordTurnUsageLedger, type TurnUsageAccumulator } from './context/turn-usage-recorder.ts';
 import type { ActiveWorkspaceRunnerView, AgentTurnRunnerDeps, RunEventListener } from './agent-turn-runner.ts';
-import { wrapUntrustedToolContent } from './external-content-guard.helper.ts';
+import { wrapUntrustedToolContent } from './guards/external-content-guard.helper.ts';
 import { fingerprintToolCall, hashToolResult } from './guidance/call-fingerprint.ts';
 import { classifyToolError, formatStructuredToolError } from './guidance/tool-error-contract.ts';
 import type { ToolLoopDetector } from './guidance/loop-detector.ts';
@@ -41,7 +41,7 @@ export const isToolOk = (n: string, out: string): boolean => {
   if (!JSON_STATUS_TOOLS.has(n) || !out.startsWith('{')) return true;
   try { const parsed = JSON.parse(out) as { ok?: unknown; blockedReason?: unknown }; return parsed.ok !== false && !parsed.blockedReason; } catch { return true; }
 };
-/** Resolves project DAG node or impromptu conversation target binding for a new turn. */
+/** Resolves project DAG node or quick chat conversation target binding for a new turn. */
 export function resolveTurnTarget(deps: AgentTurnRunnerDeps, input: StartTurnInput): TargetBinding {
   if (input.mode === 'project') {
     const ws = input.workspaceId && deps.getWorkspaceById ? deps.getWorkspaceById(input.workspaceId) : deps.getActiveWorkspace(), nodeId = input.nodeId?.trim();
@@ -52,9 +52,9 @@ export function resolveTurnTarget(deps: AgentTurnRunnerDeps, input: StartTurnInp
     const orch = ws.getSettings?.()?.orchestration?.orchestrator, workspaceId = input.workspaceId?.trim() || ws.workspaceId || ws.projectId || 'default';
     return { scopeKey: `project:${workspaceId}:${nodeId}`, workspaceId, turnStore: createProjectTurnStore(ws.turnsRepo, { projectId: ws.projectId, nodeId }), ws, node, title: node.title, role: node.role, provider: input.provider ?? (node.activeProvider || orch?.provider) ?? 'gemini', modelId: input.modelId?.trim() || node.activeModelId?.trim() || orch?.modelId?.trim() || 'gemini-2.5-pro', isTemporary: Boolean(ws.isTemporaryNode?.(node.id)) };
   }
-  const convId = input.conversationId?.trim(); if (!convId) throw new Error('conversationId is required in impromptu mode.');
-  const conv = deps.globalRegistry.impromptu.get(convId); if (!conv) throw new Error(`Unknown impromptu conversation "${convId}".`);
-  return { scopeKey: `impromptu:${conv.id}`, turnStore: createImpromptuTurnStore(deps.globalRegistry.impromptu, conv.id), ws: deps.getActiveWorkspace(), conversationId: conv.id, title: conv.title, role: 'planner', provider: input.provider ?? conv.provider, modelId: input.modelId?.trim() || conv.modelId, isTemporary: false };
+  const convId = input.conversationId?.trim(); if (!convId) throw new Error('conversationId is required in quick chat mode.');
+  const conv = deps.globalRegistry.quickChats.get(convId); if (!conv) throw new Error(`Unknown quick chat conversation "${convId}".`);
+  return { scopeKey: `quick_chat:${conv.id}`, turnStore: createQuickChatTurnStore(deps.globalRegistry.quickChats, conv.id), ws: deps.getActiveWorkspace(), conversationId: conv.id, title: conv.title, role: 'planner', provider: input.provider ?? conv.provider, modelId: input.modelId?.trim() || conv.modelId, isTemporary: false };
 }
 /** Attempts context trimming, chat-only fallback, or transient 429/5xx/network backoff when a stream call fails before emitting output. */
 export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOutput: boolean; maxTransientRetries?: number; input: StartTurnInput; history: PersistedTurnView[]; messages: ChatMessage[]; activeTools?: NormalizedToolDefinition[]; msgDeps: Parameters<typeof buildAgentMessages>[2]; emit: EmitFn }): { retry: boolean; activeTools?: NormalizedToolDefinition[]; delayMs?: number } {
@@ -204,7 +204,7 @@ export async function runTurnPostLoopWrapUp(p: { hitStepLimit: boolean; usedSuba
   return '';
 }
 /** Persists completed/warning/paused turn outcome, records usage ledger, updates DAG node, and emits `turn_completed`. */
-export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeModel?: { provider: ProviderId; modelId: string }; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
+export function finalizeTurnSuccess(p: { mode: 'project' | 'quick_chat'; nodeModel?: { provider: ProviderId; modelId: string }; turnId: string; ckptId?: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; warningCode?: string; pausedGate: boolean; fullContent: string; fullReasoning: string; t0: number; customCatalog?: Record<string, ModelPricing>; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
   if (p.usageAcc.resolvedModel && p.usageAcc.resolvedModel !== p.target.modelId) p.emit('status', { state: 'MODEL_ALIAS_RESOLVED', requestedModelId: p.target.modelId, resolvedModelId: p.usageAcc.resolvedModel, message: `Requested ${p.target.modelId} → served by ${p.usageAcc.resolvedModel}` });
   const completedAt = new Date().toISOString(), summary = computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, warningCode: p.warningCode, customCatalog: p.customCatalog }), finalStatus = p.pausedGate ? 'PAUSED_GATE' : p.warningCode ? 'WARNING' : 'COMPLETED';
   p.target.turnStore.updateTurnOutcome(p.turnId, { status: finalStatus, provider: p.target.provider, modelId: summary.resolvedModel, content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, completedAt });
@@ -225,7 +225,7 @@ export function finalizeTurnSuccess(p: { mode: 'project' | 'impromptu'; nodeMode
   p.emit('turn_completed', { turnId: p.turnId, status: finalStatus, ...(p.warningCode ? { warning: p.warningCode } : {}), content: p.fullContent, reasoningText: p.fullReasoning, costUsd: summary.costUsd, inputCostUsd: summary.inputCostUsd, outputCostUsd: summary.outputCostUsd, totalTokens: summary.totalTokens, inputTokens: summary.promptTokens, outputTokens: summary.completionTokens, cachedReadTokens: p.usageAcc.cRead, cachedWriteTokens: p.usageAcc.cWrite, lastStepPromptTokens: summary.lastStepPromptTokens, resolvedModelId: summary.resolvedModel, ...(p.ckptId ? { checkpointId: p.ckptId } : {}) });
 }
 /** Persists aborted or failed turn outcome, records dead-end usage when present, and emits `turn_aborted`/`turn_error`. */
-export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: 'project' | 'impromptu'; turnId: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; fullContent: string; fullReasoning: string; t0: number; dlp: DlpSecretFirewall; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
+export function finalizeTurnFailure(p: { err: unknown; sig: AbortSignal; mode: 'project' | 'quick_chat'; turnId: string; target: TargetBinding; usageAcc: TurnUsageAccumulator; resolvedApiKeyId: string | null; resolvedIsFreeTier: boolean; fullContent: string; fullReasoning: string; t0: number; dlp: DlpSecretFirewall; globalRegistry: GlobalRegistryService; eventBus?: { publish(evt: { topic: string; source: string; workspaceId?: string; payload: Record<string, unknown> }): unknown }; emit: EmitFn }): void {
   const completedAt = new Date().toISOString(), aborted = isAbortErr(p.err, p.sig), status = aborted ? 'ABORTED' : 'FAILED', customCatalog = (p.target.ws?.getSettings?.() ?? p.globalRegistry.settings.getGlobalSettings()).customPricingCatalog;
   const summary = hasRecordedUsage(p.usageAcc) ? computeTurnUsageSummary(p.usageAcc, { provider: p.target.provider, apiKeyId: p.resolvedApiKeyId, isFreeTier: p.resolvedIsFreeTier, customCatalog }) : null;
   if (summary) recordTurnUsageLedger({ mode: p.mode, target: p.target, turnId: p.turnId, apiKeyId: p.resolvedApiKeyId, role: p.target.role, acc: p.usageAcc, summary, status, wasDeadEnd: true, latencyMs: Date.now() - p.t0, completedAt, globalRegistry: p.globalRegistry, eventBus: p.eventBus });

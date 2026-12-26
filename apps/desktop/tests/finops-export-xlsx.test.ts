@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildFinOpsJsonPayload, buildFinOpsWorkbookSheets } from '../src/ui/components/finops-export.helper.js';
-import { buildXlsxBytes } from '../src/ui/components/xlsx-writer.helper.js';
+import { buildFinOpsJsonPayload, buildFinOpsWorkbookSheets } from '../src/ui/components/finops/finops-export.helper.js';
+import { buildXlsxBytes } from '../src/ui/components/core/xlsx-writer.helper.js';
 
 function readZipEntries(bytes) {
   const dec = new TextDecoder();
@@ -56,7 +56,7 @@ describe('FinOps Excel (.xlsx) & JSON export', () => {
     tokenStackSeries: [{ label: '2026-12-24', inputTokens: 100000, cachedReadTokens: 300000, cachedWriteTokens: 15000, outputTokens: 20000, reasoningTokens: 5000 }],
     efficiencyScatter: [{ modelId: 'gemini-3.5-flash-lite', survivingLines: 8, totalGeneratedLines: 10, survivalRate: 0.8, totalSpendUsd: 0 }],
     projectBreakdown: [{ projectName: 'matrix-test-6', turns: 19, inputTokens: 1000, cachedReadTokens: 500, outputTokens: 200, reasoningTokens: 50, totalTokens: 1750, inputCostUsd: 8.0, outputCostUsd: 0.28, deadEndUsd: 0.65, totalSpendUsd: 8.28 }],
-    impromptuBreakdown: [{ conversationTitle: 'Orchestration test', provider: 'anthropic', modelId: 'claude-sonnet-5-5', turns: 6, inputTokens: 54, cachedReadTokens: 243612, outputTokens: 7949, reasoningTokens: 0, totalTokens: 294154, inputCostUsd: 0.13, outputCostUsd: 0.08, totalSpendUsd: 0.21 }],
+    quickChatBreakdown: [{ conversationTitle: 'Orchestration test', provider: 'anthropic', modelId: 'claude-sonnet-5-5', turns: 6, inputTokens: 54, cachedReadTokens: 243612, outputTokens: 7949, reasoningTokens: 0, totalTokens: 294154, inputCostUsd: 0.13, outputCostUsd: 0.08, totalSpendUsd: 0.21 }],
   };
 
   it('produces a valid multi-sheet .xlsx ZIP archive with numeric cells and escaped XML', () => {

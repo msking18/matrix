@@ -4,7 +4,7 @@ import {
   buildCompactedHistoryBlock,
   buildEpochManagedHistory,
   computeEffectiveContextBudget,
-} from '../src/server/turns/context-window.helper.ts';
+} from '../src/server/turns/context/context-window.helper.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
 import { resolveSweetSpotCapTokens } from '../src/server/registry/matrix-settings.helper.ts';
 import type { PersistedTurnView } from '../src/ipc/harness-contracts.ts';

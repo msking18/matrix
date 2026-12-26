@@ -131,8 +131,8 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 - Secondary / triggered views: `harness` (opened from DAG node, sidebar conversation, or Quick Chat), `automations` (footer `⚡ Autos`), `settings` (`Ctrl+,` or footer `⚙ Settings`), `workspace-settings` (sidebar gear `⚙`).
 
 ### 4.2 Shared `ctx` & `state`
-- `state` holds `activeView`, `workspaceId`, `workspaceDir`, `workspaceName`, `vcsKind`, `conversations`, `impromptuConversations`, `openWorkspaces`, `pendingApprovals`, `settings`, `hardware`, `finops`, `activeProvider`, `activeModelId`, `thinkingLevel`, `selectedNodeId`, `harnessTarget`, and cleanup hooks (`activeViewCleanup`, `activeHarnessCleanup`).
-- `ctx` exposes `invokeIpc(channel, payload)` (auto-scoped to `state.workspaceId` unless in `GLOBAL_IPC_NO_WS`), `authedFetch`, `switchView`, `switchWorkspace`, `openNodeHarness`, `openImpromptuHarness`, `createNewConversation`, `createQuickChat`, `openAutomationsModal`, `showToast`, and `refreshWorkspaceHealth`.
+- `state` holds `activeView`, `workspaceId`, `workspaceDir`, `workspaceName`, `vcsKind`, `conversations`, `quickChatConversations`, `openWorkspaces`, `pendingApprovals`, `settings`, `hardware`, `finops`, `activeProvider`, `activeModelId`, `thinkingLevel`, `selectedNodeId`, `harnessTarget`, and cleanup hooks (`activeViewCleanup`, `activeHarnessCleanup`).
+- `ctx` exposes `invokeIpc(channel, payload)` (auto-scoped to `state.workspaceId` unless in `GLOBAL_IPC_NO_WS`), `authedFetch`, `switchView`, `switchWorkspace`, `openNodeHarness`, `openQuickChatHarness`, `createNewConversation`, `createQuickChat`, `openAutomationsModal`, `showToast`, and `refreshWorkspaceHealth`.
 
 ### 4.3 Real-Time SSE Streams
 - **Daemon Bus (`GET /api/events`):** Subscribes to `workspace.*`, `turn.*`, `approval.*`, `file_lease.*`, `task.updated`, `swarm.*`, `automation.*`; dispatches `matrix:task-updated`, `matrix:swarm-event`, and `matrix:automation-event` custom window events.
@@ -155,8 +155,8 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 
 ### 5.1 Projects & Launchpad (`launchpad` — `Ctrl+0`)
 - **View:** [`views/launchpad.view.js`](../../apps/desktop/src/ui/views/launchpad.view.js) | **Screenshot:** [`01-launchpad.png`](./screenshots/01-launchpad.png)
-- **Layout:** Hero banner (active workspace badge, VCS kind, indexed file count, 4 KPI stat boxes, `Resume Conversation Graph →` CTA) → 3-column Bento grid (`Initialize New Project`, `Open Local Workspace` with detected stack pills, `Clone Remote Repo` HTTPS/SSH/gh) → Bottom section (`Impromptu Conversations` active/archived toggle + `Registered Workspaces` list).
-- **IPC:** `project:openOrCreate`, `impromptu:list`, `impromptu:create`, `workspace:listRegistry`.
+- **Layout:** Hero banner (active workspace badge, VCS kind, indexed file count, 4 KPI stat boxes, `Resume Conversation Graph →` CTA) → 3-column Bento grid (`Initialize New Project`, `Open Local Workspace` with detected stack pills, `Clone Remote Repo` HTTPS/SSH/gh) → Bottom section (`Quick Chats` active/archived toggle + `Registered Workspaces` list).
+- **IPC:** `project:openOrCreate`, `quickChat:list`, `quickChat:create`, `workspace:listRegistry`.
 
 ### 5.2 Conversation Graph / DAG (`dag` — `Ctrl+1`)
 - **View:** [`views/dag-canvas.view.js`](../../apps/desktop/src/ui/views/dag-canvas.view.js) | **Screenshot:** [`02-conversation-graph-dag.png`](./screenshots/02-conversation-graph-dag.png)
@@ -166,7 +166,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 ### 5.3 Node Harness & Chat (`harness`)
 - **View:** [`views/node-harness.view.js`](../../apps/desktop/src/ui/views/node-harness.view.js) | **Screenshot:** [`03-node-harness-chat.png`](./screenshots/03-node-harness-chat.png)
 - **Layout:** Per-project Chat Tab Strip (`Open Chat ▾`, `+ New Chat ▾`, `Split`, `Worktree`) → Harness Header (`← Back to Graph`, inline title, `PROJECT NODE` / `IMPROMPTU` badge, model pill, cost/tokens, `Browser` pane toggle, phase/group selectors, `Temp` toggle, `Automations`, `Inspector` toggle, `Archive`, `Delete`) → Pinned collapsible `Tasks` checklist bar → Main split body (`harness-trail` Markdown/thought/diff/approval/milestone stream + collapsible right `INSPECTOR` drawer with `Files`, `Tasks`, `Swarm`, `Agents`, `Tools` tabs + optional `Browser` pane) → Auto-growing Composer (`Attach`, `@ Mention`, `/ Actions`, `Thinking`, `Orchestrate`, `Gate 95%`, `Confidence`, `Queue`/`Send`).
-- **IPC:** `orchestrator:getNodeTranscript`, `impromptu:getTranscript`, `orchestrator:runTurn`, `orchestrator:abortTurn`, `orchestrator:revertTurn`, `orchestrator:resolveToolApproval`, `sandbox:rollbackCheckpoint`.
+- **IPC:** `orchestrator:getNodeTranscript`, `quickChat:getTranscript`, `orchestrator:runTurn`, `orchestrator:abortTurn`, `orchestrator:revertTurn`, `orchestrator:resolveToolApproval`, `sandbox:rollbackCheckpoint`.
 
 ### 5.4 Code Provenance (`provenance` — `Ctrl+2`)
 - **View:** [`views/provenance-blame.view.js`](../../apps/desktop/src/ui/views/provenance-blame.view.js) | **Screenshot:** [`04-code-provenance.png`](./screenshots/04-code-provenance.png)
@@ -175,7 +175,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 
 ### 5.5 FinOps & Hardware (`finops` — `Ctrl+3`)
 - **View:** [`views/finops-hardware.view.js`](../../apps/desktop/src/ui/views/finops-hardware.view.js) | **Screenshot:** [`05-finops-hardware.png`](./screenshots/05-finops-hardware.png)
-- **Layout:** Header + timeframe/scope bar (`This Workspace` / `All Projects`, `24h Live` / `Today` / `7D` / `30D` / `All-Time`, `Export CSV`, `Governor Rules`, `Refresh Telemetry`) → 4-card KPI grid (`Spend Today/Window` + sparkline, `Dead-End Waste & Survival` segmented bar, `Active Vault Keys & Cache`, `Token Distribution` stacked bar) → `Spend & Token Velocity Telemetry` SVG chart → 2-column Hardware Grid (`Live Host Hardware Governor` CPU/RAM/GPU meters with 80%/95% ticks + `Active Local Models in VRAM` with `Unload VRAM`) → Per-key Quota Cards & Provider/Model/Project/Impromptu breakdown tables.
+- **Layout:** Header + timeframe/scope bar (`This Workspace` / `All Projects`, `24h Live` / `Today` / `7D` / `30D` / `All-Time`, `Export CSV`, `Governor Rules`, `Refresh Telemetry`) → 4-card KPI grid (`Spend Today/Window` + sparkline, `Dead-End Waste & Survival` segmented bar, `Active Vault Keys & Cache`, `Token Distribution` stacked bar) → `Spend & Token Velocity Telemetry` SVG chart → 2-column Hardware Grid (`Live Host Hardware Governor` CPU/RAM/GPU meters with 80%/95% ticks + `Active Local Models in VRAM` with `Unload VRAM`) → Per-key Quota Cards & Provider/Model/Project/Quick Chat breakdown tables.
 
 ### 5.6 Vault & MCP (`vault` — `Ctrl+4`)
 - **View:** [`views/vault-mcp.view.js`](../../apps/desktop/src/ui/views/vault-mcp.view.js) | **Sub-tabs:** 5
@@ -223,7 +223,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 | | `workspace-modals.js` | 63 | `field`, `mkIn`, `modalActions`, `runSubmit`, `mountModal`, `openSettingsDrawer` | Modal mounting primitives & legacy drawer shim |
 | | `workspace-switcher-modal.js` | 105 | `openWorkspaceSwitcherModal` | Searchable Workspace Quick Switcher modal |
 | | `workspace-settings-sections.js` | 176 | `renderPermissionsSection`, `renderFoldersSection`, `renderRulesSkillsSection`, `renderGovernanceSection` | 4 section renderers for Workspace Settings |
-| | `promote-project-modal.js` | 92 | `openPromoteProjectModal` | Promote Impromptu chat to Workspace Project |
+| | `promote-project-modal.js` | 92 | `openPromoteProjectModal` | Promote Quick Chat to Workspace Project |
 | **DAG Canvas** | `dag-canvas-interactions.js` | 197 | `attachCanvasInteractions` | Pan, zoom, drag nodes, port-connect, marquee select |
 | | `dag-canvas-render.js` | 109 | `mkSvg`, `filterGraph`, `renderGroupFrames`, `renderEdges` | Graph filtering, group holsters, SVG edge rendering |
 | | `dag-canvas-toolbar.js` | 106 | `buildDagToolbar` | Top DAG toolbar (Pan/Select, Zoom, Filters, Sort) |
@@ -240,7 +240,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 | | `chat-tabs-manager.js` | 197 | `createChatTabsManager` | Per-project multi-chat tabs & 2-pane split manager |
 | | `chat-tabs-render.js` | 111 | `renderChatTabStrip`, `mountSplitPaneHarness` | Chat tab strip & split-pane DOM renderer |
 | | `new-chat-menu.js` | 76 | `buildNewChatMenu` | `+ New Chat ▾` split-button (Project/Custom/Quick) |
-| | `harness-header.js` | 195 | `buildHarnessHeader` | Node Harness header bar (Project & Impromptu) |
+| | `harness-header.js` | 195 | `buildHarnessHeader` | Node Harness header bar (Project & Quick Chat) |
 | | `harness-readonly-bar.js` | 51 | `buildReadOnlyBanner` | Read-only footer banner with Fork-to-Continue |
 | | `harness-stream-renderer.js` | 188 | `createHarnessTrailController` | Live SSE + historical transcript trail controller |
 | | `harness-stream-status.helper.js` | 55 | `applyStreamStatusEvent` | Status dispatcher (approvals, sub-agents, browser, tasks) |
@@ -293,7 +293,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 | | `memory-inspector.js` | 194 | `renderMemoryInspector` | Dual-Scope `.ag-memory-mcp` & Dead-Ends explorer |
 | | `memory-project-groups.js` | 58 | `renderProjectMemoryGroups` | Grouped project memory accordion renderer |
 | **FinOps & Provenance** | `finops-charts.js` | 173 | `buildSpendSparkline`, `buildSpendVelocityChart` | Non-clipping SVG sparkline & spend velocity chart |
-| | `finops-tables.js` | 176 | `buildTableCard`, `buildProviderUsageCard`, `buildModelUsageCard`, `exportFinOpsCsv` | Provider, Model, Project, Impromptu tables + CSV |
+| | `finops-tables.js` | 176 | `buildTableCard`, `buildProviderUsageCard`, `buildModelUsageCard`, `exportFinOpsCsv` | Provider, Model, Project, Quick Chat tables + CSV |
 | | `finops-rate-modal.js` | 87 | `openEditModelRateModal` | Custom per-model $/1M token rate editor modal |
 | | `provenance-inspector.js` | 77 | `colorFor`, `compactModel`, `populateFileSelect`, `renderInspector`, `renderSpanSummary` | Provenance Inspector sidebar & AST span cards |
 | **Automations** | `automation-studio-canvas.js` | 116 | `renderStudioCanvas` | Visual node-chain canvas for Automation Studio |
@@ -303,7 +303,7 @@ Portals at body root: #toast-root.toast-stack (bottom-right) | #modal-root (cent
 | **Settings & Shared** | `settings-tabs-core.js` | 183 | `renderModelsTab`, `renderHarnessTab`, `renderFinOpsTab` | Settings tabs 1–3 (Models, Harness, FinOps) |
 | | `settings-tabs-extra.js` | 136 | `renderAppearanceTab`, `renderShortcutsTab`, `renderDataArchiveTab` | Settings tabs 4, 7, 8 (Appearance, Shortcuts, Archive) |
 | | `settings-tab-api.js` | 121 | `renderApiTab` | Settings tab 6 (API Tokens, Webhooks, Proxy/MCP) |
-| | `launchpad-lists.js` | 183 | `buildWorkspaceBuckets`, `createImpromptuCard`, `createWorkspacesCard` | Launchpad Impromptu & Workspace Registry cards |
+| | `launchpad-lists.js` | 183 | `buildWorkspaceBuckets`, `createQuickChatCard`, `createWorkspacesCard` | Launchpad Quick Chat & Workspace Registry cards |
 | | `confirm-modal.js` | 91 | `openConfirmModal`, `promptArchiveNode`, `promptDeleteNode` | Reusable confirmation & archive/delete dialogs |
 | | `file-viewer-modal.js` | 127 | `openFileViewerModal` | In-app workspace file & unified diff viewer modal |
 | | `markdown-renderer.js` | 184 | `renderSafeMarkdown` | CSP-safe pure-DOM Markdown block renderer |

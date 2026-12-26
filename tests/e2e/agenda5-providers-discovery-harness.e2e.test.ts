@@ -1,4 +1,4 @@
-/** @fileoverview E2E tests for Agenda 5: Model Discovery Multi-Select, Groq + Major Cloud Providers & Impromptu Harness Fix. */
+/** @fileoverview E2E tests for Agenda 5: Model Discovery Multi-Select, Groq + Major Cloud Providers & Quick Chat Harness Fix. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -10,9 +10,9 @@ import { getModelPricing } from '../../packages/metering/src/index.ts';
 import { ControlPlaneServer } from '../../apps/desktop/src/server/http/control-plane-server.ts';
 import { installMockDom, MockDomNode } from './agenda4-workbench-governance.helpers.ts';
 
-describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers & Impromptu Harness', () => {
+describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers & Quick Chat Harness', () => {
   it('1. Model Discovery: supports Shift+Click range, Ctrl+Click disjoint selection, Select/Deselect Filtered, Reset & single Apply', async () => {
-    const { createModelSelectionController } = await import('../../apps/desktop/src/ui/components/vault-model-selection.js');
+    const { createModelSelectionController } = await import('../../apps/desktop/src/ui/components/vault/vault-model-selection.js');
     const models = [
       { id: 'm1', isVisible: false, isFree: true },
       { id: 'm2', isVisible: false, isFree: false },
@@ -42,7 +42,7 @@ describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers &
     installMockDom();
     const g = globalThis as unknown as { document: Record<string, unknown> };
     g.document.createElementNS = (_ns: string, tag: string) => new MockDomNode(tag.toUpperCase());
-    const { renderVaultModelCatalog } = await import('../../apps/desktop/src/ui/components/vault-model-catalog.js');
+    const { renderVaultModelCatalog } = await import('../../apps/desktop/src/ui/components/vault/vault-model-catalog.js');
     const ipcCalls: Array<{ ch: string; p: unknown }> = [];
     const host = new MockDomNode('DIV');
     renderVaultModelCatalog(host as never, {
@@ -163,11 +163,11 @@ describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers &
       const dRes = await ipc<{ provider: string; models: Array<{ modelId: string }> }>('vault:discoverModels', { apiKeyId: 'key-groq-e2e' });
       assert.equal(dRes.result.provider, 'groq');
       assert.ok(dRes.result.models.some((m) => m.modelId === 'llama-3.3-70b-versatile'));
-      assert.equal((await fetch(`${baseUrl}/components/vault-model-selection.js`)).status, 200);
+      assert.equal((await fetch(`${baseUrl}/components/vault/vault-model-selection.js`)).status, 200);
     } finally { await server.stop(); rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('3. Impromptu Harness: mounts node-harness.view.js cleanly without ReferenceError (loadHarnessTarget)', async () => {
+  it('3. Quick Chat Harness: mounts node-harness.view.js cleanly without ReferenceError (loadHarnessTarget)', async () => {
     installMockDom();
     (MockDomNode.prototype as unknown as { appendChild?: (n: MockDomNode) => MockDomNode }).appendChild = function (n: MockDomNode) { this.append(n); return n; };
     (MockDomNode.prototype as unknown as { value?: string; focus?: () => void }).value = '';
@@ -181,16 +181,16 @@ describe('Agenda 5: Multi-Select Model Discovery, Groq + Major Cloud Providers &
     const calls: string[] = [];
     const container = new MockDomNode('MAIN');
     await mountNodeHarnessView(container as never, {
-      state: { harnessTarget: { mode: 'impromptu', conversationId: 'imp-1' }, activeProvider: 'gemini', activeModelId: 'gemini-2.5-pro' },
+      state: { harnessTarget: { mode: 'quick_chat', conversationId: 'imp-1' }, activeProvider: 'gemini', activeModelId: 'gemini-2.5-pro' },
       invokeIpc: async (ch: string) => {
         calls.push(ch);
-        if (ch === 'impromptu:getTranscript') return { conversation: { id: 'imp-1', title: 'Quick Chat', provider: 'gemini', modelId: 'gemini-2.5-pro' }, transcript: [] };
+        if (ch === 'quickChat:getTranscript') return { conversation: { id: 'imp-1', title: 'Quick Chat', provider: 'gemini', modelId: 'gemini-2.5-pro' }, transcript: [] };
         return { skills: [], rules: [], mcpServers: [], files: [], models: [] };
       },
       showToast: (msg: string) => { throw new Error(`Unexpected toast: ${msg}`); },
       switchView: async () => undefined,
     });
-    assert.ok(calls.includes('impromptu:getTranscript'));
+    assert.ok(calls.includes('quickChat:getTranscript'));
     assert.ok(container.children.some((c) => c.classList.contains('harness-shell')));
   });
 });

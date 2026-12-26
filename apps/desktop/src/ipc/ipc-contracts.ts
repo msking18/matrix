@@ -8,7 +8,7 @@ import type {
 } from '../../../../packages/shared-types/src/index.ts';
 import type { ModelPricing } from '../../../../packages/metering/src/index.ts';
 import type { FinOpsTimeframe } from './harness-contracts.ts';
-import type { FinOpsCacheSummary, FinOpsImpromptuBreakdownRow, FinOpsModelBreakdownRow, FinOpsModelTrendSeries, FinOpsProjectBreakdownRow, FinOpsProviderBreakdownRow, FinOpsTokenStackBucket } from './finops-contracts.ts';
+import type { FinOpsCacheSummary, FinOpsModelBreakdownRow, FinOpsModelTrendSeries, FinOpsProjectBreakdownRow, FinOpsProviderBreakdownRow, FinOpsQuickChatBreakdownRow, FinOpsTokenStackBucket } from './finops-contracts.ts';
 import type { WorkbenchIpcChannelMap } from './workbench-contracts.ts';
 import type { SwarmIpcChannelMap } from './swarm-contracts.ts';
 
@@ -135,6 +135,9 @@ export interface FinOpsDashboardPayload {
     cacheHitEfficiency: number;
     inputCostUsd?: number;
     outputCostUsd?: number;
+    quickChatSpendUsd?: number;
+    quickChatTokens?: number;
+    // DEV_COMPAT(MX-141): remove legacy impromptu* mirrors before v1.0.0 release
     impromptuSpendUsd?: number;
     impromptuTokens?: number;
   };
@@ -153,7 +156,10 @@ export interface FinOpsDashboardPayload {
   efficiencyScatter: CodeSurvivalRoiReport[];
   providerBreakdown?: FinOpsProviderBreakdownRow[]; modelBreakdown?: FinOpsModelBreakdownRow[];
   modelPricingByKey?: Record<string, ModelPricing>;
-  projectBreakdown?: FinOpsProjectBreakdownRow[]; impromptuBreakdown?: FinOpsImpromptuBreakdownRow[];
+  projectBreakdown?: FinOpsProjectBreakdownRow[];
+  quickChatBreakdown?: FinOpsQuickChatBreakdownRow[];
+  // DEV_COMPAT(MX-141): remove legacy impromptuBreakdown mirror before v1.0.0 release
+  impromptuBreakdown?: FinOpsQuickChatBreakdownRow[];
 }
 
 /** Aggregated CPU, RAM, GPU VRAM, and local Ollama residency telemetry payload. */

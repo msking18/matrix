@@ -1,6 +1,6 @@
 /**
  * @fileoverview End-to-end verification suite for Phase 13 (ADR D14): Launchpad, directory
- * browser, Impromptu SSE streaming & Promote-to-Project, Canvas layout & Automations,
+ * browser, Quick Chat SSE streaming & Promote-to-Project, Canvas layout & Automations,
  * MCP probe/pinning & Skills CRUD, dual-scope `.ag-memory-mcp`, model switcher, and FinOps.
  */
 import { after, before, describe, it } from 'node:test';
@@ -69,26 +69,26 @@ describe('ADR D14 Interactive Workbench, Canvas & SSE Harness E2E', () => {
     }
   });
 
-  it('3. runs Impromptu chat SSE stream, archives/restores, and promotes to project DAG', async () => {
-    const created = await ipcOk<{ conversation: { id: string; title: string } }>(baseUrl, 'impromptu:create', { title: 'OAuth Design', provider: 'gemini', modelId: 'gemini-2.5-pro' });
+  it('3. runs Quick Chat SSE stream, archives/restores, and promotes to project DAG', async () => {
+    const created = await ipcOk<{ conversation: { id: string; title: string } }>(baseUrl, 'quickChat:create', { title: 'OAuth Design', provider: 'gemini', modelId: 'gemini-2.5-pro' });
     const convId = created.result.conversation.id;
-    assert.ok((await ipcOk<{ active: Array<{ id: string }> }>(baseUrl, 'impromptu:list')).result.active.some((c) => c.id === convId));
+    assert.ok((await ipcOk<{ active: Array<{ id: string }> }>(baseUrl, 'quickChat:list')).result.active.some((c) => c.id === convId));
 
-    const started = await ipcOk<{ status: string; runId?: string }>(baseUrl, 'orchestrator:startTurn', { mode: 'impromptu', conversationId: convId, prompt: 'Outline OAuth design steps', confidencePct: 97 });
+    const started = await ipcOk<{ status: string; runId?: string }>(baseUrl, 'orchestrator:startTurn', { mode: 'quick_chat', conversationId: convId, prompt: 'Outline OAuth design steps', confidencePct: 97 });
     assert.equal(started.result.status, 'STARTED');
     assert.ok(started.result.runId);
     const frames = await readSseEvents(baseUrl, started.result.runId!);
     for (const ev of ['turn_started', 'assistant_delta', 'turn_completed']) assert.ok(frames.some((f) => f.event === ev), `Missing SSE event ${ev}`);
 
-    const tx = await ipcOk<{ transcript: Array<{ role: string; content: string; events?: unknown[] }> }>(baseUrl, 'impromptu:getTranscript', { conversationId: convId });
+    const tx = await ipcOk<{ transcript: Array<{ role: string; content: string; events?: unknown[] }> }>(baseUrl, 'quickChat:getTranscript', { conversationId: convId });
     assert.ok(tx.result.transcript.length >= 2);
     assert.ok((tx.result.transcript.find((t) => t.role === 'assistant')?.events?.length ?? 0) > 0);
 
-    await ipcOk(baseUrl, 'impromptu:setArchived', { conversationId: convId, archived: true });
-    assert.ok((await ipcOk<{ archived: Array<{ id: string }> }>(baseUrl, 'impromptu:list', { includeArchived: true })).result.archived.some((c) => c.id === convId));
-    await ipcOk(baseUrl, 'impromptu:setArchived', { conversationId: convId, archived: false });
+    await ipcOk(baseUrl, 'quickChat:setArchived', { conversationId: convId, archived: true });
+    assert.ok((await ipcOk<{ archived: Array<{ id: string }> }>(baseUrl, 'quickChat:list', { includeArchived: true })).result.archived.some((c) => c.id === convId));
+    await ipcOk(baseUrl, 'quickChat:setArchived', { conversationId: convId, archived: false });
 
-    const promo = await ipcOk<{ workspace: { workspaceDir: string }; nodeId: string; migratedTurns: number }>(baseUrl, 'impromptu:promoteToProject', {
+    const promo = await ipcOk<{ workspace: { workspaceDir: string }; nodeId: string; migratedTurns: number }>(baseUrl, 'quickChat:promoteToProject', {
       conversationId: convId, mode: 'NEW', path: promoteParent, name: 'oauth-project', initGit: false, nodeTitle: 'OAuth Epic',
     });
     assert.ok(promo.result.migratedTurns >= 2);

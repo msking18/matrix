@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests for task system hardening: collision-safe `setTasks` ID remapping
- * across workspace nodes and impromptu conversations, user description context rendering,
+ * across workspace nodes and quick chat conversations, user description context rendering,
  * and pre-exit `in_progress` task update nudge.
  */
 import assert from 'node:assert/strict';
@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { applyMigrations, MatrixDatabase, WorkspaceTasksRepository } from '../../../packages/storage/src/index.ts';
-import { ImpromptuTasksStore } from '../src/server/registry/impromptu-tasks-store.ts';
-import { buildPreExitTaskUpdateNudge, formatTaskTurnContext } from '../src/server/turns/turn-tasks-sync.helper.ts';
+import { QuickChatTasksStore } from '../src/server/registry/quick-chat-tasks-store.ts';
+import { buildPreExitTaskUpdateNudge, formatTaskTurnContext } from '../src/server/turns/runtime/turn-tasks-sync.helper.ts';
 
 function withTempDir(fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'mtx-tasks-hard-'));
@@ -54,13 +54,13 @@ describe('Task System Hardening (ID Collisions, Notes & Pre-Exit Nudge)', () => 
     });
   });
 
-  it('remaps colliding task IDs across impromptu conversations', () => {
+  it('remaps colliding task IDs across quick chat conversations', () => {
     withTempDir((dir) => {
       const db = new DatabaseSync(join(dir, 'global.db'));
       try {
-        db.exec('CREATE TABLE impromptu_conversations (id TEXT PRIMARY KEY);');
-        db.prepare('INSERT INTO impromptu_conversations (id) VALUES (?), (?)').run('conv-1111', 'conv-2222');
-        const store = new ImpromptuTasksStore(db);
+        db.exec('CREATE TABLE quick_chat_conversations (id TEXT PRIMARY KEY);');
+        db.prepare('INSERT INTO quick_chat_conversations (id) VALUES (?), (?)').run('conv-1111', 'conv-2222');
+        const store = new QuickChatTasksStore(db);
 
         const c1 = store.setTasks('conv-1111', [{ id: 't1', title: 'First chat task' }]);
         assert.equal(c1[0]!.id, 't1');

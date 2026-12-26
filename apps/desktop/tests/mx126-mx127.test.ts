@@ -12,9 +12,9 @@ import { resolveRunnerAdapter } from '../src/server/turns/turn-runner-helpers.ts
 import { bootstrapWorkspaceControlPlane } from '../src/server/workspace/workspace-bootstrap.ts';
 import { CustomizationsScanner } from '../src/server/customizations/customizations-scanner.ts';
 import { RulesManagerService } from '../src/server/customizations/rules-manager-service.ts';
-import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator, recordTurnUsageLedger } from '../src/server/turns/turn-usage-recorder.ts';
-import { groupModelsByKey } from '../src/ui/components/llm-switcher-menu.js';
-import { getStateMeta } from '../src/ui/components/state-registry.js';
+import { addUsageSample, computeTurnUsageSummary, createUsageAccumulator, recordTurnUsageLedger } from '../src/server/turns/context/turn-usage-recorder.ts';
+import { groupModelsByKey } from '../src/ui/components/llm/llm-switcher-menu.js';
+import { getStateMeta } from '../src/ui/components/core/state-registry.js';
 import { buildFinOpsDashboardViewModel } from '../src/features/dashboard/finops-dashboard.vm.ts';
 
 describe('MX-126 & MX-127: Transcript Optimization & Multi-API-Key Routing', () => {

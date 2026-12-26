@@ -3,19 +3,19 @@
  * and `revert_subagent` tool hooks to `SubAgentManager` (with fallback to direct delegation).
  */
 import type { LLMProviderAdapter, NormalizedToolCall, ProviderId, ThinkingLevel } from '../../../../../packages/shared-types/src/index.ts';
-import type { ToolExecContext } from '../turns/agent-tools-executor.ts';
+import type { ToolExecContext } from '../turns/tools/agent-tools-executor.ts';
 import type { CustomizationsScanner } from '../customizations/customizations-scanner.ts';
 import type { McpRegistryService } from '../customizations/mcp-registry-service.ts';
 import type { SkillsManagerService } from '../customizations/skills-manager-service.ts';
 import type { WorkspaceTasksRepository } from '../../../../../packages/storage/src/index.ts';
-import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/background-task-manager.ts';
-import type { FileLeaseGuard } from '../turns/file-lease-guard.ts';
+import { stopScopedProcessesForPath, type BackgroundTaskManager } from '../turns/runtime/background-task-manager.ts';
+import type { FileLeaseGuard } from '../turns/guards/file-lease-guard.ts';
 import type { SwarmArtifactStore } from '../swarm/swarm-artifact-store.ts';
 import type { SwarmIpcMailbox } from '../swarm/swarm-ipc-mailbox.ts';
 import type { SwarmWorktreeCoordinator } from '../swarm/swarm-worktree-coordinator.ts';
 import type { SubAgentManager } from './subagent-manager.ts';
 import { type OrchestrationSettingsView, runSubAgentDelegation, type SubAgentDelegationParams } from './subagent-runner.ts';
-import { clampDelegationBudget, type UserBudgetCeiling } from '../turns/budget-telemetry.helper.ts';
+import { clampDelegationBudget, type UserBudgetCeiling } from '../turns/context/budget-telemetry.helper.ts';
 
 /** Workspace slice required by {@link buildSubAgentToolHooks}. */
 export interface SubAgentWiringWorkspace {
@@ -96,8 +96,8 @@ export function buildSubAgentToolHooks(params: BuildSubAgentHooksParams): Pick<T
 
   const mgr = ws?.subagentManager ?? params.subagentManager;
   const spawnSubagent = async (a: Record<string, unknown>) => {
-    const isImpromptu = parentTarget.mode === 'impromptu';
-    const isolation = isImpromptu ? 'shared' : (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
+    const isQuickChat = parentTarget.mode === 'quick_chat';
+    const isolation = isQuickChat ? 'shared' : (typeof a.isolation === 'string' && (a.isolation === 'shared' || a.isolation === 'worktree')) ? a.isolation : params.isolation;
     const background = Boolean(a.background);
     const fastPath = !background && isolation !== 'worktree';
     let budgetUsd = typeof a.budgetUsd === 'number' ? a.budgetUsd : undefined;

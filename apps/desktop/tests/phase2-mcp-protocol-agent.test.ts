@@ -11,12 +11,12 @@ import { DlpSecretFirewall } from '../../../packages/security-vault/src/index.ts
 import { McpRegistryService } from '../src/server/customizations/mcp-registry-service.ts';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
-import { executeAgentTool, getModeToolDefinitions } from '../src/server/turns/agent-tools-executor.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
+import { executeAgentTool, getModeToolDefinitions } from '../src/server/turns/tools/agent-tools-executor.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { buildSessionEagerMcpTools } from '../src/server/turns/mcp-eager-tools.helper.ts';
-import { buildSlashItems } from '../src/ui/components/composer-palette-items.js';
-import { buildHarnessComposer } from '../src/ui/components/harness-composer.js';
+import { buildSessionEagerMcpTools } from '../src/server/turns/guards/mcp-eager-tools.helper.ts';
+import { buildSlashItems } from '../src/ui/components/harness/composer-palette-items.js';
+import { buildHarnessComposer } from '../src/ui/components/harness/harness-composer.js';
 
 const MOCK_MCP = `
 let buf = '';
@@ -63,9 +63,9 @@ function installMockDom() {
 }
 
 describe('Phase 2 Task 5: MCP Protocol Completeness & Prefix-Cache Stability', () => {
-  it('1. exposes get_mcp_prompt in project & impromptu tools and DLP-scrubs prompt output', async () => {
+  it('1. exposes get_mcp_prompt in project & quick chat tools and DLP-scrubs prompt output', async () => {
     assert.ok(getModeToolDefinitions('project').some((t) => t.name === 'get_mcp_prompt'));
-    assert.ok(getModeToolDefinitions('impromptu').some((t) => t.name === 'get_mcp_prompt'));
+    assert.ok(getModeToolDefinitions('quick_chat').some((t) => t.name === 'get_mcp_prompt'));
     const ws = mkdtempSync(join(tmpdir(), 'p2-t5-ws-')), home = mkdtempSync(join(tmpdir(), 'p2-t5-hm-'));
     const reg = new McpRegistryService(ws, { homeDir: home, mcpGlobalPath: join(home, '.matrix', 'mcp.json') });
     try {
@@ -109,9 +109,9 @@ describe('Phase 2 Task 5: MCP Protocol Completeness & Prefix-Cache Stability', (
           return sse({ choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } });
         },
       });
-      const conv = gReg.impromptu.create({ title: 'Eager Lock', provider: 'openai', modelId: 'gpt-4.1' });
+      const conv = gReg.quickChats.create({ title: 'Eager Lock', provider: 'openai', modelId: 'gpt-4.1' });
       const waitTurn = async (prompt: string) => {
-        const started = await runner.startTurn({ mode: 'impromptu', conversationId: conv.id, prompt, confidencePct: 99 });
+        const started = await runner.startTurn({ mode: 'quick_chat', conversationId: conv.id, prompt, confidencePct: 99 });
         const evts: any[] = [];
         await new Promise<void>((res) => runner.subscribe(started.runId!, (e) => {
           evts.push(e);
@@ -141,8 +141,9 @@ describe('Phase 2 Task 5: MCP Protocol Completeness & Prefix-Cache Stability', (
     const mPlain = buildAgentMessages({ mode: 'project', prompt: 'Hello' }, [], {});
     const mEager = buildAgentMessages({ mode: 'project', prompt: 'Hello' }, [], { mcpRegistry: mockReg });
     const mMentioned = buildAgentMessages({ mode: 'project', prompt: 'Hello', mcpServerIds: ['lazy-extra'] }, [], { mcpRegistry: mockReg });
-    assert.equal(mEager[0].content, mPlain[0].content);
-    assert.equal(mMentioned[0].content, mPlain[0].content);
+    assert.doesNotMatch(mPlain[0].content, /Available MCP Servers/);
+    assert.equal(mMentioned[0].content, mEager[0].content);
+    assert.doesNotMatch(mEager[0].content, /MCP Server Instructions:/);
     assert.match(mEager.at(-1)!.content, /<turn_context>[\s\S]*MCP Server Instructions:[\s\S]*Use cite\(\) before answering\.[\s\S]*<\/turn_context>/);
     assert.doesNotMatch(mEager.at(-1)!.content, /Lazy secret guide/);
     assert.match(mMentioned.at(-1)!.content, /Lazy secret guide/);

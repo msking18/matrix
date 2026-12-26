@@ -89,7 +89,7 @@ test('Multi-project parallel workflow: two projects open, concurrent conversatio
 });
 
 test('auth-client attaches Bearer token, injects workspaceId, and never leaks token in URLs', async () => {
-  const { initAuthClient, authedInvokeIpc, openDaemonEventStream } = await import('../src/ui/components/auth-client.js');
+  const { initAuthClient, authedInvokeIpc, openDaemonEventStream } = await import('../src/ui/components/core/auth-client.js');
   const prevFetch = globalThis.fetch;
   const prevWin = (globalThis as any).window;
   const calls: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
@@ -118,7 +118,7 @@ test('auth-client attaches Bearer token, injects workspaceId, and never leaks to
 test('project-bar renders live run/approval badges and triggers switch, popout, and approval jump', async () => {
   const dom = installMockDom();
   try {
-    const { mountProjectBar } = await import('../src/ui/components/project-bar.js');
+    const { mountProjectBar } = await import('../src/ui/components/shell/project-bar.js');
     const host = dom.mkNode('div');
     const events: string[] = [];
     const state = {
@@ -154,8 +154,8 @@ test('project-bar renders live run/approval badges and triggers switch, popout, 
 test('chat-tabs-manager supports per-project tabs, 2-pane split view, and worktree toggle', async () => {
   const dom = installMockDom();
   try {
-    const { createChatTabsManager } = await import('../src/ui/components/chat-tabs-manager.js');
-    const { parseInitialUrlParams } = await import('../src/ui/components/shell-bootstrap.js');
+    const { createChatTabsManager } = await import('../src/ui/components/shell/chat-tabs-manager.js');
+    const { parseInitialUrlParams } = await import('../src/ui/components/shell/shell-bootstrap.js');
     assert.deepEqual(parseInitialUrlParams('?workspaceId=ws-b&view=harness&nodeId=n-2&sessionToken=bad'), {
       workspaceId: 'ws-b', view: 'harness', nodeId: 'n-2',
     });
@@ -192,7 +192,7 @@ test('chat-tabs-manager supports per-project tabs, 2-pane split view, and worktr
     await mgr.toggleWorktree('ws-a', 'n-1');
     assert.equal(ipcCalls.some((c) => c.ch === 'worktree:create' && c.payload.nodeId === 'n-1'), true);
     assert.equal(mountedTargets.length, 3);
-    const { buildStreamingConcurrencyControls } = await import('../src/ui/components/harness-concurrency.js');
+    const { buildStreamingConcurrencyControls } = await import('../src/ui/components/harness/harness-concurrency.js');
     const seenModes: string[] = [];
     const ctrl = buildStreamingConcurrencyControls({ mk: (t: string, c?: string, tx?: string, p?: any) => Object.assign(dom.mkNode(t), c ? { className: c } : {}, tx != null ? { textContent: tx } : {}, p || {}), onFollowupSubmit: (m: string) => seenModes.push(m) });
     ctrl.sync(true, true); ctrl.modeSel.value = 'steer'; ctrl.followupBtn.click();

@@ -14,8 +14,8 @@ import { WorkspaceRuntime } from '../src/server/workspace/workspace-runtime.ts';
 import { GlobalRegistryService } from '../src/server/registry/global-registry-service.ts';
 import { AgentTurnRunner } from '../src/server/turns/agent-turn-runner.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { executeAgentTool } from '../src/server/turns/agent-tools-executor.ts';
-import { createComposerPalette, detectComposerTrigger } from '../src/ui/components/composer-palette.js';
+import { executeAgentTool } from '../src/server/turns/tools/agent-tools-executor.ts';
+import { createComposerPalette, detectComposerTrigger } from '../src/ui/components/harness/composer-palette.js';
 import type { PersistedTurnView, TurnStreamEvent } from '../src/ipc/harness-contracts.ts';
 
 const mkTurn = (partial: Partial<PersistedTurnView>): PersistedTurnView => ({
@@ -53,7 +53,7 @@ describe('Debugger Fixes (Bugs 2, 3, 5, 6, 7)', () => {
       assert.equal(readFileSync(join(ws, 'src', 'hello.ts'), 'utf8'), 'export const x = 1;\n');
       assert.equal(rt.turnService.rollbackCheckpoint({ nodeId: 'node-route-2', checkpointId: 'ckpt-dbg-1' }).rolledBack, true);
       assert.equal(existsSync(join(ws, 'src', 'hello.ts')), false);
-      await assert.rejects(() => executeAgentTool({ ...ctx, mode: 'impromptu' }, { id: 'w2', name: 'write_file', arguments: { filePath: 'a.txt', content: 'x' } }), /Impromptu/);
+      await assert.rejects(() => executeAgentTool({ ...ctx, mode: 'quick_chat' }, { id: 'w2', name: 'write_file', arguments: { filePath: 'a.txt', content: 'x' } }), /Quick Chat/);
 
       const cap = JSON.parse((await executeAgentTool(ctx, { id: 'c1', name: 'list_capabilities', arguments: {} })).output);
       assert.ok(cap.tools.includes('write_file') && cap.tools.includes('list_capabilities'));
@@ -159,7 +159,7 @@ describe('Debugger Fixes (Bugs 2, 3, 5, 6, 7)', () => {
       skills.push({ name: 'debugger', description: 'Root cause specialist', source: 'global' });
       const ctx = { state: { skills: [] as typeof skills, mcpServers: [], automations: [] }, invokeIpc: async () => ({ skills, mcpServers: [] }) };
       const textarea = Object.assign(mkEl('textarea'), { value: 'use /', selectionStart: 5 }) as unknown as HTMLTextAreaElement;
-      const palette = createComposerPalette({ textarea, mode: 'impromptu', ctx, onPick: () => {} });
+      const palette = createComposerPalette({ textarea, mode: 'quick_chat', ctx, onPick: () => {} });
       palette.refresh();
       assert.equal(palette.isOpen(), true);
       await new Promise((r) => setTimeout(r, 10));

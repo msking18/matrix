@@ -11,7 +11,7 @@ import { classifyResumeIntentSemantic, type ResumeProfile } from './intent-route
 import { createEmptyLedger, type ChatContextLedger, type FrozenCompactionEpoch, type LastExecutedModel } from './ledger-schema.ts';
 import { loadChatLedger, saveChatLedger, type LedgerStoreLocation } from './ledger-store.ts';
 import { updateShadowLedgerAfterTurn } from './ledger-updater.ts';
-import type { ToolApprovalBroker } from '../tool-approval-broker.ts';
+import type { ToolApprovalBroker } from '../guards/tool-approval-broker.ts';
 
 export interface PrepareTurnLedgerResult {
   location: LedgerStoreLocation;
@@ -27,7 +27,7 @@ export interface PrepareTurnLedgerResult {
  * cold-resume history when applicable, and emits status events for transparency.
  */
 export async function prepareTurnLedger(params: {
-  mode: 'project' | 'impromptu';
+  mode: 'project' | 'quick_chat';
   workspaceDir?: string;
   globalDbPath?: string;
   scopeKey: string;
@@ -216,7 +216,7 @@ export function persistShadowLedgerAfterTurn(params: {
 
 /** Rebuilds and atomically persists a chat's Context Ledger from the remaining transcript after a revert. */
 export function rebuildLedgerFromTranscript(params: {
-  mode: 'project' | 'impromptu';
+  mode: 'project' | 'quick_chat';
   workspaceDir?: string;
   globalDbPath?: string;
   scopeKey: string;
@@ -255,7 +255,7 @@ export function createColdResumeConfirmer(params: {
   runId: string;
   nodeId: string;
   workspaceId?: string;
-  mode: 'project' | 'impromptu';
+  mode: 'project' | 'quick_chat';
   conversationId?: string;
   emitStatus: (payload: Record<string, unknown>) => void;
   signal?: AbortSignal;

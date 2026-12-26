@@ -14,10 +14,10 @@ import type { PersistedTurnView } from '../src/ipc/harness-contracts.ts';
 import { CustomizationsScanner } from '../src/server/customizations/customizations-scanner.ts';
 import { SkillsManagerService } from '../src/server/customizations/skills-manager-service.ts';
 import { buildAgentMessages } from '../src/server/turns/agent-turn-fallback.ts';
-import { buildStepWireMessages } from '../src/server/turns/context-compactor.helper.ts';
-import { buildEpochManagedHistory, computeEffectiveContextBudget } from '../src/server/turns/context-window.helper.ts';
-import { resolveInitialStickyUpstream, resolveStepCacheOptions, resolveStepWireOptions } from '../src/server/turns/prompt-cache.helper.ts';
-import { addUsageSample, createUsageAccumulator } from '../src/server/turns/turn-usage-recorder.ts';
+import { buildStepWireMessages } from '../src/server/turns/context/context-compactor.helper.ts';
+import { buildEpochManagedHistory, computeEffectiveContextBudget } from '../src/server/turns/context/context-window.helper.ts';
+import { resolveInitialStickyUpstream, resolveStepCacheOptions, resolveStepWireOptions } from '../src/server/turns/context/prompt-cache.helper.ts';
+import { addUsageSample, createUsageAccumulator } from '../src/server/turns/context/turn-usage-recorder.ts';
 import { sumTx } from '../src/ui/views/node-harness-helpers.js';
 
 function makeTurn(i: number, role: 'user' | 'assistant', content: string): PersistedTurnView {

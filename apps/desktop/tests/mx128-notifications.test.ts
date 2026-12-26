@@ -10,7 +10,7 @@ import { NotificationStore } from '../src/server/registry/notifications-store.ts
 import { NotificationService } from '../src/server/notifications/notification-service.ts';
 import { createNotificationsIpcHandlers } from '../src/server/ipc/notifications-handlers.ts';
 import { createWindowManager } from '../src/main/window-manager.mjs';
-import { shouldSuppressActiveChatNotification } from '../src/ui/components/notification-center.js';
+import { shouldSuppressActiveChatNotification } from '../src/ui/components/shell/notification-center.js';
 
 describe('MX-128 notification system', () => {
   it('NotificationStore handles CRUD, dedupe, and unread counts', () => {
@@ -197,7 +197,7 @@ describe('MX-128 notification system', () => {
       harnessTarget: { mode: 'project', nodeId: 'n1', workspaceId: 'ws-1' },
       visibleHarnessTargets: [
         { mode: 'project', nodeId: 'n1', workspaceId: 'ws-1' },
-        { mode: 'impromptu', conversationId: 'imp-2' },
+        { mode: 'quick_chat', conversationId: 'imp-2' },
       ],
     };
 
@@ -205,7 +205,7 @@ describe('MX-128 notification system', () => {
       assert.equal(shouldSuppressActiveChatNotification({ topic, workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: true, state: baseState }), true, topic);
       assert.equal(shouldSuppressActiveChatNotification({ topic, workspaceId: 'ws-1', nodeId: 'n1' }, { winFocused: false, state: baseState }), false, `${topic} unfocused`);
     }
-    // Split-view secondary impromptu pane is suppressed when window is focused
+    // Split-view secondary quick chat pane is suppressed when window is focused
     assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.failed', conversationId: 'imp-2' }, { winFocused: true, state: baseState }), true);
     // Different chat, different workspace, or non-harness view -> NOT suppressed
     assert.equal(shouldSuppressActiveChatNotification({ topic: 'turn.completed', workspaceId: 'ws-1', nodeId: 'n-other' }, { winFocused: true, state: baseState }), false);

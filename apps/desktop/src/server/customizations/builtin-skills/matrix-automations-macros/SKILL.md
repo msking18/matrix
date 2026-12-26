@@ -40,7 +40,7 @@ steps:
 - `shell`: Classified by `@matrix/sandbox` AST gate (`DEFAULT_APPROVED_SHELL_PREFIXES` auto-approves safe read/test commands).
 - `agent` / `subagent`: Dispatches via `AgentTurnRunner` with `role` (`planner` | `coder` | `reviewer`) and optional `provider`/`modelId`.
 - `mcp`: Invokes a configured MCP server tool (`serverId`, `toolName`, `arguments`).
-- **Global automations without an open workspace:** Controlled by `globalAutomationNoWorkspaceMode` (`impromptu` | `require_workspace`).
+- **Global automations without an open workspace:** Controlled by `globalAutomationNoWorkspaceMode` (`quick_chat` | `require_workspace`).
 
 ## 4. Invoking & Testing
 - **In chat:** Type `/auto:<id>` or `/macro:<id>` in the Node Harness composer.

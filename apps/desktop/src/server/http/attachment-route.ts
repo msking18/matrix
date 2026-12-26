@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { resolveStoredAttachmentPath } from '../turns/attachment-storage.helper.ts';
+import { resolveStoredAttachmentPath } from '../turns/context/attachment-storage.helper.ts';
 
 /** Serves a persisted chat attachment from `.matrix/attachments` or `~/.matrix/attachments`. */
 export function handleAttachmentRoute(

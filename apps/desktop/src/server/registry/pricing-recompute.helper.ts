@@ -1,6 +1,6 @@
 /**
  * @fileoverview Shared SQLite cost recalculation utilities for project `usage_ledger`
- * / `node_turns` and global `impromptu_usage_ledger` (non-free cloud models only).
+ * / `node_turns` and global `quick_chat_usage_ledger` (non-free cloud models only).
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { calculateTurnCost, getModelPricing, type ModelPricing } from '../../../../../packages/metering/src/index.ts';
@@ -52,16 +52,16 @@ export function recomputeWorkspaceUsageCosts(params: RecomputeCostParams): numbe
   return updated;
 }
 
-/** Recalculates USD costs on non-free cloud rows in `impromptu_usage_ledger`. */
-export function recomputeImpromptuUsageCosts(params: RecomputeCostParams): number {
+/** Recalculates USD costs on non-free cloud rows in `quick_chat_usage_ledger`. */
+export function recomputeQuickChatUsageCosts(params: RecomputeCostParams): number {
   const { db, customCatalog, keys, targetModel } = params;
   const freeKeyIds = new Set(keys.filter((k) => k.isFreeTier).map((k) => k.id));
   const where = targetModel ? 'WHERE provider = ? AND model_id = ? AND total_tokens > 0' : 'WHERE cost_usd <= 0 AND total_tokens > 0';
   const rows = (targetModel
-    ? db.prepare(`SELECT id, api_key_id, provider, model_id, input_tokens, output_tokens, cached_read_tokens, cached_write_tokens, reasoning_tokens, total_tokens, cost_usd FROM impromptu_usage_ledger ${where}`).all(targetModel.provider, targetModel.modelId)
-    : db.prepare(`SELECT id, api_key_id, provider, model_id, input_tokens, output_tokens, cached_read_tokens, cached_write_tokens, reasoning_tokens, total_tokens, cost_usd FROM impromptu_usage_ledger ${where}`).all()
+    ? db.prepare(`SELECT id, api_key_id, provider, model_id, input_tokens, output_tokens, cached_read_tokens, cached_write_tokens, reasoning_tokens, total_tokens, cost_usd FROM quick_chat_usage_ledger ${where}`).all(targetModel.provider, targetModel.modelId)
+    : db.prepare(`SELECT id, api_key_id, provider, model_id, input_tokens, output_tokens, cached_read_tokens, cached_write_tokens, reasoning_tokens, total_tokens, cost_usd FROM quick_chat_usage_ledger ${where}`).all()
   ) as unknown as LedgerSqlRow[];
-  const upd = db.prepare('UPDATE impromptu_usage_ledger SET input_cost_usd = ?, output_cost_usd = ?, cost_usd = ? WHERE id = ?');
+  const upd = db.prepare('UPDATE quick_chat_usage_ledger SET input_cost_usd = ?, output_cost_usd = ?, cost_usd = ? WHERE id = ?');
   let updated = 0;
   for (const r of rows) {
     if (isFreeCloudModel(r.provider, r.model_id) || (r.api_key_id && freeKeyIds.has(r.api_key_id))) continue;
@@ -116,5 +116,5 @@ export function backfillNonFreeCloudUsage(
   const customCatalog = globalRegistry.settings.getGlobalSettings().customPricingCatalog, keys = globalRegistry.vault.keysRepo.listKeys();
   let updated = rt.hasWorkspace ? recomputeWorkspaceUsageCosts({ db: rt.db.raw, customCatalog, keys }) : 0;
   if (rt.hasWorkspace) updated += backfillProvenanceSpanCosts(rt.db.raw);
-  return updated + recomputeImpromptuUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys });
+  return updated + recomputeQuickChatUsageCosts({ db: globalRegistry.rawDb, customCatalog, keys });
 }

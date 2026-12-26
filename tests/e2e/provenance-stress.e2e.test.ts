@@ -13,8 +13,8 @@ import type { UsageLedgerRecord } from '../../packages/shared-types/src/index.ts
 import { applyMigrations, MatrixDatabase, ProvenanceRepository } from '../../packages/storage/src/index.ts';
 import { computeCodeSurvivalRoi } from '../../packages/metering/src/index.ts';
 import { normalizeProvenancePath } from '../../packages/vcs-provenance/src/index.ts';
-import { executeAgentTool, type ToolExecContext } from '../../apps/desktop/src/server/turns/agent-tools-executor.ts';
-import { reconcileWorkspaceDiskProvenance } from '../../apps/desktop/src/server/turns/shell-provenance.helper.ts';
+import { executeAgentTool, type ToolExecContext } from '../../apps/desktop/src/server/turns/tools/agent-tools-executor.ts';
+import { reconcileWorkspaceDiskProvenance } from '../../apps/desktop/src/server/turns/runtime/shell-provenance.helper.ts';
 import { rollbackCheckpointArtifacts } from '../../apps/desktop/src/server/turns/turn-revert-service.ts';
 import { readWorkspaceFileLines } from '../../apps/desktop/src/server/workspace/bootstrap-helpers.ts';
 import { buildMonacoBlameGutter, buildRepositoryProvenanceTreemap } from '../../apps/desktop/src/index.ts';

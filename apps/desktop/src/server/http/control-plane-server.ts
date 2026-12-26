@@ -72,7 +72,7 @@ export class ControlPlaneServer {
         masterPassphrase: this.options.masterPassphrase, enableLiveHardware: this.options.enableLiveHardware,
         globalDbPath: this.options.globalDbPath, mcpGlobalPath: this.options.mcpGlobalPath,
         skillsGlobalDir: this.options.skillsGlobalDir, agMemoryDataDir: this.options.agMemoryDataDir,
-        pluginsGlobalDir: this.options.pluginsGlobalDir, seedDemo: this.options.seedDemo,
+        pluginsGlobalDir: this.options.pluginsGlobalDir, seedDemo: (process.env.NODE_ENV === 'production' || process.env.MATRIX_ENV === 'production') ? false : this.options.seedDemo,
       });
       this.ownsPlane = true;
     }

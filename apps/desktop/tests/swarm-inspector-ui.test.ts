@@ -68,7 +68,7 @@ function installMockEnv() {
 test('1. inspector-swarm-panel renders badges, budget meter, worker controls, IPC feed, messaging & conflict actions', async () => {
   const env = installMockEnv();
   try {
-    const { renderInspectorSwarmSection, formatSwarmStatusBadge, formatSwarmBudget } = await import('../src/ui/components/inspector-swarm-panel.js');
+    const { renderInspectorSwarmSection, formatSwarmStatusBadge, formatSwarmBudget } = await import('../src/ui/components/inspector/inspector-swarm-panel.js');
     for (const st of ['RUNNING', 'WAITING', 'PAUSED', 'CONFLICT', 'COMPLETED', 'FAILED', 'ABORTED']) assert.equal(formatSwarmStatusBadge(st).label, st);
     assert.equal(formatSwarmBudget({ spentUsd: 0.5, budgetUsd: 2, spentTokens: 5000, budgetTokens: 10000 }).pct, 50);
 
@@ -131,7 +131,7 @@ test('1. inspector-swarm-panel renders badges, budget meter, worker controls, IP
 test('2. swarm-artifact-modal paginates lossless slices via swarm:getArtifact without truncation', async () => {
   const env = installMockEnv();
   try {
-    const { openSwarmArtifactModal } = await import('../src/ui/components/swarm-artifact-modal.js');
+    const { openSwarmArtifactModal } = await import('../src/ui/components/swarm/swarm-artifact-modal.js');
     const full = 'AAAA-BBBB-CCCC-DDDD';
     const slices: Record<number, { content: string; nextOffset: number | null }> = { 0: { content: 'AAAA-', nextOffset: 5 }, 5: { content: 'BBBB-', nextOffset: 10 }, 10: { content: 'CCCC-DDDD', nextOffset: null } };
     const ctx = { showToast: () => {}, invokeIpc: async (ch: string, payload: any) => { assert.equal(ch, 'swarm:getArtifact'); const s = slices[payload.offset ?? 0]; return { ok: true, artifactId: 'art-9', kind: 'output', title: 'Full Log', totalChars: full.length, offset: payload.offset ?? 0, nextOffset: s.nextOffset, content: s.content, sha256: 'deadbeefcafe1234' }; } };
@@ -152,7 +152,7 @@ test('2. swarm-artifact-modal paginates lossless slices via swarm:getArtifact wi
 test('3. harness-side-drawer updates Agents badge & refreshes live on swarm.* SSE events + CSS/HTML checks', async () => {
   const env = installMockEnv();
   try {
-    const { buildHarnessSideDrawer } = await import('../src/ui/components/harness-side-drawer.js');
+    const { buildHarnessSideDrawer } = await import('../src/ui/components/inspector/harness-side-drawer.js');
     let swarmStatus = 'RUNNING', listCalls = 0;
     const ctx = {
       state: { workspaceId: 'ws-1' }, showToast: () => {},
@@ -192,8 +192,8 @@ test('3. harness-side-drawer updates Agents badge & refreshes live on swarm.* SS
     drawer.dispose();
 
     const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8');
-    const css = readFileSync(new URL('../src/ui/styles/swarm-inspector.css', import.meta.url), 'utf8');
-    assert.equal(html.includes('/styles/swarm-inspector.css'), true);
+    const css = readFileSync(new URL('../src/ui/styles/views/swarm-inspector.css', import.meta.url), 'utf8');
+    assert.equal(html.includes('/styles/views/swarm-inspector.css'), true);
     assert.equal(css.includes('flex-direction: column') && css.includes('flex-shrink: 0'), true);
     assert.equal(css.includes('.view-stack') || css.includes('.topbar-left'), false);
   } finally { env.restore(); }

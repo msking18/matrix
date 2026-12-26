@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import { getModelPricing } from '../../../packages/metering/src/index.ts';
 import { buildGeminiPayload } from '../../../packages/llm-gateway/src/adapters/gemini.adapter.ts';
 import { isFreeModel } from '../src/server/registry/model-discovery.helper.ts';
-import { BackgroundTaskManager } from '../src/server/turns/background-task-manager.ts';
-import { createProjectFolderAuthorizer } from '../src/server/turns/folder-permission.helper.ts';
-import { ToolApprovalBroker } from '../src/server/turns/tool-approval-broker.ts';
+import { BackgroundTaskManager } from '../src/server/turns/runtime/background-task-manager.ts';
+import { createProjectFolderAuthorizer } from '../src/server/turns/guards/folder-permission.helper.ts';
+import { ToolApprovalBroker } from '../src/server/turns/guards/tool-approval-broker.ts';
 import { enqueueSubAgentContinuations, NodeContinuationQueue } from '../src/server/turns/turn-continuation-queue.ts';
 import { resolveSubAgentModel } from '../src/server/subagents/subagent-runner.ts';
 import { SubAgentManager } from '../src/server/subagents/subagent-manager.ts';
 import { DEFAULT_MATRIX_SETTINGS } from '../src/server/registry/global-settings-store.ts';
 import { runMaxStepsWrapUp } from '../src/server/turns/turn-runner-helpers.ts';
-import { renderSafeMarkdown } from '../src/ui/components/markdown-renderer.js';
+import { renderSafeMarkdown } from '../src/ui/components/core/markdown-renderer.js';
 
 function createMinimalDoc() {
   const mkNode = (tag: string) => {
@@ -170,8 +170,8 @@ describe('7-Component Agenda Fixes', () => {
   });
 
   it('7. Thinking mode UI files preserve thinkingLevel and support Orchestrator/Sub-Agent defaults', () => {
-    const settingsJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/settings-tabs-core.js'), 'utf8');
-    const switcherJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/llm-switcher.js'), 'utf8');
+    const settingsJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/settings/settings-tabs-core.js'), 'utf8');
+    const switcherJs = readFileSync(join(process.cwd(), 'apps/desktop/src/ui/components/llm/llm-switcher.js'), 'utf8');
     assert.match(settingsJs, /(Planner|Orchestrator) Default Thinking/);
     assert.match(settingsJs, /Sub-Agent Default Thinking/);
     assert.match(switcherJs, /updateRoleOrch/);
