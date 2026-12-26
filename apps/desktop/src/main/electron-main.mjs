@@ -1,6 +1,8 @@
 /** @fileoverview Electron main process attaching to the persistent Matrix daemon and multi-window manager. */
 import { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readLiveDaemonLock, resolveDaemonLockPath } from '../server/daemon/daemon-lock.ts';
@@ -8,10 +10,57 @@ import { probeDaemonHealth, stopMatrixDaemon } from '../server/daemon/daemon-pro
 import { createWindowManager } from './window-manager.mjs';
 
 const mainDir = fileURLToPath(new URL('.', import.meta.url));
-const desktopDir = resolve(mainDir, '..', '..');
-const repoRoot = resolve(desktopDir, '..', '..');
-const daemonPath = join(desktopDir, 'src', 'server', 'daemon', 'matrix-daemon.ts');
-const preloadPath = join(desktopDir, 'src', 'preload', 'electron-preload.cjs');
+const isPackaged = Boolean(app.isPackaged);
+const bundledDaemonPath = resolve(mainDir, '..', 'daemon', 'matrix-daemon.mjs');
+const isCompiledDist = !isPackaged && existsSync(bundledDaemonPath);
+
+function resolveRuntimePaths() {
+  if (isPackaged) {
+    const resDir = process.resourcesPath;
+    const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
+    const iconName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+    return {
+      nodeBin: process.env.MATRIX_NODE_BIN || join(resDir, 'runtime', nodeName),
+      daemonPath: join(resDir, 'app', 'daemon', 'matrix-daemon.mjs'),
+      preloadPath: join(mainDir, 'electron-preload.cjs'),
+      iconPath: join(resDir, 'icons', iconName),
+      trayIconPath: join(resDir, 'icons', 'tray-icon.png'),
+      spawnCwd: homedir(),
+      uiDir: join(resDir, 'app', 'ui'),
+      skillsDir: join(resDir, 'app', 'daemon', 'builtin-skills'),
+      workerPath: join(resDir, 'app', 'daemon', 'plugin-worker-runner.mjs'),
+    };
+  }
+  if (isCompiledDist) {
+    const rootDir = resolve(mainDir, '..', '..');
+    return {
+      nodeBin: process.env.MATRIX_NODE_BIN || 'node',
+      daemonPath: bundledDaemonPath,
+      preloadPath: join(mainDir, 'electron-preload.cjs'),
+      iconPath: join(rootDir, 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+      trayIconPath: join(rootDir, 'resources', 'tray-icon.png'),
+      spawnCwd: rootDir,
+      uiDir: join(rootDir, 'dist', 'ui'),
+      skillsDir: join(rootDir, 'dist', 'daemon', 'builtin-skills'),
+      workerPath: join(rootDir, 'dist', 'daemon', 'plugin-worker-runner.mjs'),
+    };
+  }
+  const desktopDir = resolve(mainDir, '..', '..');
+  const repoRoot = resolve(desktopDir, '..', '..');
+  return {
+    nodeBin: process.env.MATRIX_NODE_BIN || 'node',
+    daemonPath: join(desktopDir, 'src', 'server', 'daemon', 'matrix-daemon.ts'),
+    preloadPath: join(desktopDir, 'src', 'preload', 'electron-preload.cjs'),
+    iconPath: join(repoRoot, 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    trayIconPath: join(repoRoot, 'resources', 'tray-icon.png'),
+    spawnCwd: repoRoot,
+    uiDir: null,
+    skillsDir: null,
+    workerPath: null,
+  };
+}
+
+const runtimePaths = resolveRuntimePaths();
 const lockPath = resolveDaemonLockPath(process.env.MATRIX_DAEMON_LOCK_PATH);
 const port = String(process.env.MATRIX_PORT || '4173');
 const keepAliveEnabled = process.env.MATRIX_KEEP_ALIVE !== 'false';
@@ -28,7 +77,6 @@ async function ensureDaemonLock() {
   const existing = readLiveDaemonLock(lockPath);
   if (existing && (await probeDaemonHealth(existing))) return existing;
 
-  const nodeBin = process.env.MATRIX_NODE_BIN || 'node';
   const explicitWorkspace = process.env.MATRIX_WORKSPACE_DIR?.trim();
   const childEnv = {
     ...process.env,
@@ -36,16 +84,22 @@ async function ensureDaemonLock() {
     MATRIX_PORT: port,
     MATRIX_DAEMON_LOCK_PATH: lockPath,
     MATRIX_HEADLESS: process.env.MATRIX_HEADLESS === 'true' ? 'true' : 'false',
+    ...(runtimePaths.uiDir ? { MATRIX_UI_DIR: runtimePaths.uiDir } : {}),
+    ...(runtimePaths.skillsDir ? { MATRIX_BUILTIN_SKILLS_DIR: runtimePaths.skillsDir } : {}),
+    ...(runtimePaths.workerPath ? { MATRIX_PLUGIN_WORKER_PATH: runtimePaths.workerPath } : {}),
   };
-  if (app.isPackaged) {
+  if (isPackaged) {
     childEnv.MATRIX_ENV = 'production';
     delete childEnv.MATRIX_SEED_DEMO;
   }
   if (explicitWorkspace) childEnv.MATRIX_WORKSPACE_DIR = resolve(explicitWorkspace);
   else delete childEnv.MATRIX_WORKSPACE_DIR;
 
-  const child = spawn(nodeBin, ['--experimental-strip-types', daemonPath], {
-    cwd: repoRoot,
+  const spawnArgs = runtimePaths.daemonPath.endsWith('.ts')
+    ? ['--experimental-strip-types', runtimePaths.daemonPath]
+    : [runtimePaths.daemonPath];
+  const child = spawn(runtimePaths.nodeBin, spawnArgs, {
+    cwd: runtimePaths.spawnCwd,
     env: childEnv,
     detached: keepAliveEnabled,
     windowsHide: keepAliveEnabled,
@@ -129,7 +183,9 @@ app.whenReady().then(async () => {
   const baseUrl = `http://${lock.host}:${lock.port}`;
   windowManager = createWindowManager({
     baseUrl,
-    preloadPath,
+    preloadPath: runtimePaths.preloadPath,
+    iconPath: runtimePaths.iconPath,
+    trayIconPath: runtimePaths.trayIconPath,
     sessionToken: lock.sessionToken,
     getDaemonStatus: () => fetchDaemonStatus(baseUrl, lock.sessionToken),
     stopDaemon,

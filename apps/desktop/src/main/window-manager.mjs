@@ -32,7 +32,7 @@ export function shouldKeepDaemonAlive(status) {
 }
 
 /** Creates an Electron multi-window + tray lifecycle manager with injected Electron primitives. */
-export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDaemonStatus, stopDaemon, electron }) {
+export function createWindowManager({ baseUrl, preloadPath, iconPath, trayIconPath, sessionToken, getDaemonStatus, stopDaemon, electron }) {
   const { BrowserWindow, Tray, Menu, session, ipcMain, shell, nativeImage, app } = electron;
   const windows = new Set();
   const bypassCloseIds = new Set();
@@ -63,7 +63,11 @@ export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDae
 
   function ensureTray() {
     if (tray || !Tray) return tray;
-    const icon = nativeImage?.createFromDataURL?.(TRAY_PNG_DATA_URL) ?? nativeImage?.createEmpty?.() ?? '';
+    const trayPath = trayIconPath || iconPath;
+    const fromFile = trayPath && nativeImage?.createFromPath ? nativeImage.createFromPath(trayPath) : null;
+    const icon = fromFile && !fromFile.isEmpty?.()
+      ? fromFile
+      : (nativeImage?.createFromDataURL?.(TRAY_PNG_DATA_URL) ?? nativeImage?.createEmpty?.() ?? '');
     tray = new Tray(icon);
     tray.setToolTip?.('Matrix — Persistent Daemon Active');
     if (Menu?.buildFromTemplate) {
@@ -113,6 +117,7 @@ export function createWindowManager({ baseUrl, preloadPath, sessionToken, getDae
     const isPopout = Boolean(opts?.popout || opts?.view || opts?.nodeId);
     const win = new BrowserWindow({
       width: isPopout ? 1200 : 1440, height: isPopout ? 820 : 920, minWidth: 1024, minHeight: 680,
+      ...(iconPath ? { icon: iconPath } : {}),
       frame: false, show: false, backgroundColor: '#0F0E0D', title: 'Matrix — Multi-LLM Agentic Workbench',
       webPreferences: {
         contextIsolation: true, sandbox: true, nodeIntegration: false,

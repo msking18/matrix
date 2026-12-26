@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "matrix": "../../dist/cli/bin.mjs"
+  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {

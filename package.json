@@ -4,6 +4,10 @@
   "private": true,
   "description": "Matrix: Multi-LLM Agentic Coding Platform & Orchestrator",
   "type": "module",
+  "main": "dist/electron/electron-main.mjs",
+  "bin": {
+    "matrix": "./dist/cli/bin.mjs"
+  },
   "engines": {
     "node": ">=24.0.0"
   },
@@ -16,11 +20,21 @@
     "dev:web": "node --experimental-strip-types apps/desktop/src/server/http/control-plane-server.ts",
     "dev:desktop": "electron apps/desktop/src/main/electron-main.mjs",
     "cli": "node --experimental-strip-types apps/cli/src/bin.ts",
+    "build:dist": "node --experimental-strip-types scripts/build-dist.ts",
+    "build:icons": "electron scripts/generate-icons.mjs",
+    "stage:runtime": "node --experimental-strip-types scripts/stage-node-runtime.ts",
+    "pack:dir": "electron-builder --config electron-builder.config.mjs --dir",
+    "pack:win": "electron-builder --config electron-builder.config.mjs --win nsis",
+    "pack:mac": "electron-builder --config electron-builder.config.mjs --mac dmg",
+    "pack:linux": "electron-builder --config electron-builder.config.mjs --linux AppImage",
     "check:modularity": "node --experimental-strip-types scripts/check-modularity.ts",
     "check:design-tokens": "node --experimental-strip-types scripts/check-design-tokens.ts",
     "test": "node --experimental-strip-types scripts/run-tests.ts"
   },
   "devDependencies": {
-    "electron": "^45.4.1"
+    "@electron/fuses": "2.1.3",
+    "electron": "^45.4.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
   }
 }

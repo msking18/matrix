@@ -1,6 +1,8 @@
 node_modules/
 dist/
 build/
+release/
+resources/runtime/
 .matrix/
 *.db
 *.db-wal

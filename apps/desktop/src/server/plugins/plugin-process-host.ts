@@ -3,7 +3,8 @@
  * scoped `#3` API tokens, JSON-RPC timeouts, and crash auto-disable.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { InstalledPluginRecord } from '../../../../../packages/shared-types/src/index.ts';
@@ -28,7 +29,16 @@ interface WorkerEntry {
   stopping: boolean;
 }
 
-const WORKER_RUNNER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'plugin-worker-runner.ts');
+function resolveWorkerRunnerPath(): string {
+  const envPath = process.env.MATRIX_PLUGIN_WORKER_PATH?.trim();
+  if (envPath) return resolve(envPath);
+  const selfDir = dirname(fileURLToPath(import.meta.url));
+  const localBundled = join(selfDir, 'plugin-worker-runner.mjs');
+  if (existsSync(localBundled)) return localBundled;
+  const daemonBundled = join(selfDir, '..', 'daemon', 'plugin-worker-runner.mjs');
+  if (existsSync(daemonBundled)) return daemonBundled;
+  return join(selfDir, 'plugin-worker-runner.ts');
+}
 
 /** Spawns and supervises isolated child processes for active Tier 2 plugins. */
 export class PluginProcessHost {
@@ -60,9 +70,11 @@ export class PluginProcessHost {
       : null;
 
     const spawnEnv = createCleanProcessEnv(process.env);
+    const workerPath = resolveWorkerRunnerPath();
+    const spawnArgs = workerPath.endsWith('.ts') ? ['--experimental-strip-types', workerPath] : [workerPath];
     let child: ChildProcessWithoutNullStreams;
     if (sandboxPolicy) {
-      const cmdLine = `${JSON.stringify(process.execPath)} --experimental-strip-types ${JSON.stringify(WORKER_RUNNER_PATH)}`;
+      const cmdLine = `${JSON.stringify(process.execPath)} ${spawnArgs.map((a) => JSON.stringify(a)).join(' ')}`;
       const spec = resolveSandboxSpawnSpec({ command: cmdLine, cwd: record.installDir, policy: sandboxPolicy });
       if (spec.blocked || spec.actualTier === 'FAIL_CLOSED') {
         if (minted?.record.id) this.apiTokens.revokeToken(minted.record.id);
@@ -70,7 +82,7 @@ export class PluginProcessHost {
       }
       child = spawn(spec.file, spec.args, { env: spawnEnv, shell: spec.shell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } else {
-      child = spawn(process.execPath, ['--experimental-strip-types', WORKER_RUNNER_PATH], {
+      child = spawn(process.execPath, spawnArgs, {
         env: spawnEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,

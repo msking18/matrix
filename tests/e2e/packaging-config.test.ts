@@ -40,12 +40,17 @@ describe('Electron cross-platform packaging configuration', () => {
     assert.equal(config.linux.category, 'Development');
   });
 
-  it('enables asar packaging and excludes local databases, env files, .matrix state, and tests', () => {
+  it('enables asar packaging, drops stale node-pty unpack, configures extraResources and afterPack', () => {
     const config = buildElectronPackagingConfig();
 
     assert.equal(config.asar, true);
-    assert.ok(Array.isArray(config.asarUnpack));
-    assert.ok(config.asarUnpack.length > 0);
+    assert.deepEqual(config.asarUnpack, []);
+    assert.equal(config.afterPack, 'scripts/after-pack-fuses.mjs');
+
+    const dests = config.extraResources.map((e) => e.to);
+    for (const req of ['app/daemon', 'app/ui', 'app/cli', 'runtime']) {
+      assert.equal(dests.includes(req), true, `missing extraResource destination: ${req}`);
+    }
 
     assert.ok(config.files.includes('!**/*.db*'));
     assert.ok(config.files.includes('!**/.env*'));

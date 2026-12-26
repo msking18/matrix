@@ -21,53 +21,48 @@ export interface ElectronFusesConfig {
   enableEmbeddedAsarIntegrityValidation: true;
 }
 
+/** Extra resource copy mapping copied outside `app.asar` into `resources/`. */
+export interface ExtraResourceEntry {
+  from: string;
+  to: string;
+}
+
 /** Windows NSIS installer target definition. */
 export interface WindowsPackagingTarget {
-  /** Target platform packaging entries for Windows. */
   target: Array<{ target: 'nsis'; arch: Array<'x64' | 'arm64'> }>;
-  /** Output installer artifact filename template. */
   artifactName: string;
+  icon: string;
 }
 
 /** macOS DMG packaging target and notarization hardening settings. */
 export interface MacPackagingTarget {
-  /** Target platform packaging entries for macOS. */
   target: Array<{ target: 'dmg'; arch: Array<'x64' | 'arm64'> }>;
-  /** Enables Apple Hardened Runtime for Gatekeeper and notarization compliance. */
   hardenedRuntime: true;
-  /** Disables legacy pre-notarization Gatekeeper assessment during build. */
   gatekeeperAssess: false;
-  /** macOS App Store / Finder application category UTI. */
   category: 'public.app-category.developer-tools';
+  icon: string;
 }
 
 /** Linux AppImage packaging target definition. */
 export interface LinuxPackagingTarget {
-  /** Target platform packaging entries for Linux. */
   target: Array<{ target: 'AppImage'; arch: Array<'x64' | 'arm64'> }>;
-  /** FreeDesktop desktop menu category. */
   category: 'Development';
+  icon: string;
 }
 
 /** Cross-platform Electron Builder packaging configuration for Matrix. */
 export interface ElectronBuilderConfig {
-  /** Reverse-DNS application identifier. */
   appId: 'matrix.agent.harness';
-  /** Human-readable application product name. */
   productName: 'Matrix';
-  /** Packages application sources inside an integrity-checked ASAR archive. */
+  directories: { output: string; buildResources: string };
+  afterPack: string;
   asar: true;
-  /** Native binary paths unpacked outside the ASAR archive for OS loading. */
   asarUnpack: string[];
-  /** Glob patterns controlling bundled assets and mandatory secret/DB exclusions. */
   files: string[];
-  /** Windows packaging target configuration. */
+  extraResources: ExtraResourceEntry[];
   win: WindowsPackagingTarget;
-  /** macOS packaging target configuration. */
   mac: MacPackagingTarget;
-  /** Linux packaging target configuration. */
   linux: LinuxPackagingTarget;
-  /** Electron binary fuses enforcing production runtime hardening. */
   fuses: ElectronFusesConfig;
 }
 
@@ -77,9 +72,7 @@ const REQUIRED_FILE_EXCLUSIONS: ReadonlyArray<string> = [
   '!**/.matrix/**',
 ];
 
-const EXPECTED_FUSE_INVARIANTS: ReadonlyArray<
-  readonly [keyof ElectronFusesConfig, boolean]
-> = [
+const EXPECTED_FUSE_INVARIANTS: ReadonlyArray<readonly [keyof ElectronFusesConfig, boolean]> = [
   ['runAsNode', false],
   ['enableCookieEncryption', true],
   ['enableNodeOptionsEnvironmentVariable', false],
@@ -89,39 +82,48 @@ const EXPECTED_FUSE_INVARIANTS: ReadonlyArray<
   ['enableEmbeddedAsarIntegrityValidation', true],
 ];
 
-/**
- * Builds the default hardened cross-platform Electron Builder configuration
- * for Matrix across Windows (`nsis`), macOS (`dmg`), and Linux (`AppImage`).
- *
- * @returns Immutable-ready Electron Builder configuration object.
- */
+/** Builds the default hardened cross-platform Electron Builder configuration (Option B). */
 export function buildElectronPackagingConfig(): ElectronBuilderConfig {
   return {
     appId: 'matrix.agent.harness',
     productName: 'Matrix',
+    directories: { output: 'release', buildResources: 'resources' },
+    afterPack: 'scripts/after-pack-fuses.mjs',
     asar: true,
-    asarUnpack: ['**/node_modules/node-pty/build/Release/**'],
+    asarUnpack: [],
     files: [
-      'dist/**',
+      'dist/electron/**',
       'package.json',
       '!**/*.db*',
       '!**/.env*',
       '!**/.matrix/**',
       '!**/tests/**',
     ],
+    extraResources: [
+      { from: 'dist/daemon', to: 'app/daemon' },
+      { from: 'dist/ui', to: 'app/ui' },
+      { from: 'dist/cli', to: 'app/cli' },
+      { from: 'resources/runtime/${os}-${arch}', to: 'runtime' },
+      { from: 'resources/icon.png', to: 'icons/icon.png' },
+      { from: 'resources/icon.ico', to: 'icons/icon.ico' },
+      { from: 'resources/tray-icon.png', to: 'icons/tray-icon.png' },
+    ],
     win: {
       target: [{ target: 'nsis', arch: ['x64', 'arm64'] }],
       artifactName: '${productName}-${version}-win-${arch}.${ext}',
+      icon: 'resources/icon.ico',
     },
     mac: {
       target: [{ target: 'dmg', arch: ['x64', 'arm64'] }],
       hardenedRuntime: true,
       gatekeeperAssess: false,
       category: 'public.app-category.developer-tools',
+      icon: 'resources/icon.icns',
     },
     linux: {
       target: [{ target: 'AppImage', arch: ['x64', 'arm64'] }],
       category: 'Development',
+      icon: 'resources/icon.png',
     },
     fuses: {
       runAsNode: false,
@@ -135,15 +137,7 @@ export function buildElectronPackagingConfig(): ElectronBuilderConfig {
   };
 }
 
-/**
- * Audits an Electron Builder configuration against Matrix security invariants:
- * ASAR packaging, all six Electron Fuses, macOS Hardened Runtime, and
- * exclusions preventing local databases, `.env` secrets, and `.matrix` state
- * from leaking into distributed installers.
- *
- * @param config Packaging configuration to audit.
- * @returns Validation summary indicating pass/fail and any security violations.
- */
+/** Audits an Electron Builder configuration against Matrix security invariants. */
 export function validatePackagingSecurity(
   config: ElectronBuilderConfig,
 ): { valid: boolean; violations: string[] } {
@@ -152,13 +146,17 @@ export function validatePackagingSecurity(
   if (config.asar !== true) {
     violations.push('asar packaging must be enabled (asar === true)');
   }
+  if (!config.afterPack || !config.afterPack.trim()) {
+    violations.push('afterPack fuses hook must be configured');
+  }
+  if (Array.isArray(config.asarUnpack) && config.asarUnpack.some((p) => p.includes('node-pty'))) {
+    violations.push('asarUnpack must not contain stale node-pty rule');
+  }
 
   const fuses = config.fuses;
   for (const [fuseName, expectedValue] of EXPECTED_FUSE_INVARIANTS) {
     if (!fuses || fuses[fuseName] !== expectedValue) {
-      violations.push(
-        `Electron fuse "${fuseName}" must be ${String(expectedValue)}`,
-      );
+      violations.push(`Electron fuse "${fuseName}" must be ${String(expectedValue)}`);
     }
   }
 
@@ -173,8 +171,5 @@ export function validatePackagingSecurity(
     }
   }
 
-  return {
-    valid: violations.length === 0,
-    violations,
-  };
+  return { valid: violations.length === 0, violations };
 }

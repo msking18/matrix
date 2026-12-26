@@ -3,7 +3,8 @@
  * `daemon.json` lock registration, detached spawning, and keep-alive accounting.
  */
 import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
@@ -133,8 +134,9 @@ export async function ensureDaemonRunning(opts: EnsureDaemonOptions = {}): Promi
     return handle.lock;
   }
 
-  const entryPath = fileURLToPath(import.meta.url);
-  const child = spawn(process.execPath, ['--experimental-strip-types', entryPath], {
+  const entryPath = resolveDaemonEntryPath();
+  const spawnArgs = entryPath.endsWith('.ts') ? ['--experimental-strip-types', entryPath] : [entryPath];
+  const child = spawn(process.execPath, spawnArgs, {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -162,7 +164,21 @@ export async function ensureDaemonRunning(opts: EnsureDaemonOptions = {}): Promi
   throw new Error(`Failed to start Matrix daemon (lockPath=${lockPath})`);
 }
 
-const isEntrypoint = process.argv[1] ? import.meta.url === pathToFileURL(resolve(process.argv[1])).href : false;
+function resolveDaemonEntryPath(): string {
+  const envEntry = process.env.MATRIX_DAEMON_ENTRY?.trim();
+  if (envEntry) return resolve(envEntry);
+  const selfPath = fileURLToPath(import.meta.url);
+  if (selfPath.endsWith('matrix-daemon.ts') || selfPath.endsWith('matrix-daemon.mjs')) return selfPath;
+  const siblingDaemon = resolve(dirname(selfPath), '..', 'daemon', 'matrix-daemon.mjs');
+  return existsSync(siblingDaemon) ? siblingDaemon : selfPath;
+}
+
+const isEntrypoint = (() => {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  const resolved = resolve(arg);
+  return /^matrix-daemon\.(ts|mjs|js)$/.test(basename(resolved)) && import.meta.url === pathToFileURL(resolved).href;
+})();
 if (isEntrypoint) {
   const rawPort = process.env.MATRIX_PORT;
   const parsedPort = rawPort !== undefined ? Number(rawPort) : 4173;

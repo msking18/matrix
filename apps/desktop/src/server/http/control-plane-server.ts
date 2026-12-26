@@ -5,7 +5,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { DesktopIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import { generateSessionToken } from './daemon-auth.helper.ts';
@@ -22,6 +23,15 @@ import { handleMcpOAuthRoute } from './mcp-oauth-route.ts';
 import { probeSandboxCapabilitiesAsync, stopAllSessionContainers } from '../../../../../packages/sandbox/src/index.ts';
 import { SandboxEgressProxy } from './sandbox-egress-proxy.ts';
 import { bootstrapWorkspaceControlPlane, type BootstrappedControlPlane } from '../workspace/workspace-bootstrap.ts';
+
+function resolveDefaultUiDir(): string {
+  const envUi = process.env.MATRIX_UI_DIR?.trim();
+  if (envUi) return resolve(envUi);
+  const selfDir = dirname(fileURLToPath(import.meta.url));
+  const siblingUi = resolve(selfDir, '..', 'ui');
+  if (existsSync(join(siblingUi, 'index.html'))) return siblingUi;
+  return resolve(selfDir, '..', '..', 'ui');
+}
 
 /** Configuration options for `ControlPlaneServer`. */
 export interface ControlPlaneServerOptions {
@@ -56,7 +66,7 @@ export class ControlPlaneServer {
     if (host !== '127.0.0.1' && host !== 'localhost') throw new Error(`ControlPlaneServer refuses non-loopback host "${host}"`);
     this.options = options; this.host = host; this.requestedPort = options.port ?? 4173;
     this.authToken = options.authToken?.trim() || generateSessionToken();
-    this.uiDir = options.uiDir ? resolve(options.uiDir) : resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui');
+    this.uiDir = options.uiDir ? resolve(options.uiDir) : resolveDefaultUiDir();
     this.plane = options.controlPlane ?? null; this.ownsPlane = !options.controlPlane;
   }
 
@@ -210,7 +220,12 @@ export class ControlPlaneServer {
 
 }
 
-const isEntrypoint = process.argv[1] ? import.meta.url === pathToFileURL(resolve(process.argv[1])).href : false;
+const isEntrypoint = (() => {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  const resolved = resolve(arg);
+  return /^control-plane-server\.(ts|mjs|js)$/.test(basename(resolved)) && import.meta.url === pathToFileURL(resolved).href;
+})();
 if (isEntrypoint) {
   const port = Number(process.env.MATRIX_PORT ?? '4173');
   const srv = new ControlPlaneServer({ workspaceDir: process.env.MATRIX_WORKSPACE_DIR?.trim() || null, port: Number.isFinite(port) ? port : 4173 });
