@@ -126,7 +126,8 @@ export async function renderKeysViewPanel(container, ctx) {
 
   const handleAction = async (kind, k) => {
     try {
-      if (kind === 'edit') { openEditKeyPolicyModal(ctx, k, reloadKeys); return; }
+      if (kind === 'edit') { openEditKeyPolicyModal(ctx, k, reloadKeys, { onSecretReplaced: () => handleAction('discover', k) }); return; }
+      if (kind === 'replace') { openEditKeyPolicyModal(ctx, k, reloadKeys, { focusRotate: true, onSecretReplaced: () => handleAction('discover', k) }); return; }
       if (kind === 'toggle') {
         const status = k.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
         await ctx.invokeIpc('vault:updateKey', { id: k.id, status });
@@ -189,17 +190,18 @@ export async function renderKeysViewPanel(container, ctx) {
           ),
         ),
         h('td', { className: 'mx-mono' }, k.keyHint || '—'),
-        h('td', null, mxStatus(k.status === 'AUTH_FAILED' ? 'failed' : (isAct ? 'done' : 'paused'), { text: k.status })),
+        h('td', { title: k.status === 'AUTH_FAILED' ? 'Provider rejected this key (401/403) — use Replace key to update it' : undefined }, mxStatus(k.status === 'AUTH_FAILED' ? 'failed' : (isAct ? 'done' : 'paused'), { text: k.status })),
         h('td', { className: 'mx-mono' }, k.isFreeTier ? 'Free ($0)' : 'Paid'),
         h('td', { className: 'mx-mono mx-tabular' }, `${capDaily} / ${capMonthly}`),
-        h('td', { className: 'mx-mono' }, k.hardStopOnLimit ? 'Hard stop' : 'Soft warn'),
+        h('td', { className: 'mx-mono', title: k.hardStopOnLimit ? 'Blocks dispatch and triggers failover when spend cap is reached' : 'Warns in telemetry when spend cap is reached without blocking' }, k.hardStopOnLimit ? 'Hard stop' : 'Soft warn'),
         h('td', { className: 'mx-num' },
           h('div', { className: 'mx-key-actions' },
-            mxButton({ label: 'Discover', size: 'sm', variant: 'primary', onClick: () => { void handleAction('discover', k); } }),
+            mxButton({ label: 'Discover', size: 'sm', variant: 'primary', title: 'Query this provider for live models available to this API key', onClick: () => { void handleAction('discover', k); } }),
             mxOverflowMenu({
               triggerLabel: `More actions for ${k.label}`,
               items: [
                 { label: 'Edit caps', icon: 'edit', onSelect: () => { void handleAction('edit', k); } },
+                { label: 'Replace key', icon: 'key-sealed', onSelect: () => { void handleAction('replace', k); } },
                 { label: isAct ? 'Pause' : 'Resume', icon: isAct ? 'pause' : 'play', onSelect: () => { void handleAction('toggle', k); } },
                 { label: k.isFreeTier ? 'Set paid' : 'Set free', icon: 'usage', onSelect: () => { void handleAction('toggleFree', k); } },
                 { label: 'Models', icon: 'model', onSelect: () => { void handleAction('models', k); } },
@@ -237,7 +239,7 @@ export async function renderKeysViewPanel(container, ctx) {
       h('div', { className: 'mx-small' }, 'Write-only AES-256-GCM enclave for provider and gateway credentials.'),
     ),
     h('div', { className: 'mx-view-head-right' },
-      h('span', { className: 'mx-enclave-badge' }, icon('lock', { size: 16 }), 'AES-256-GCM write-only'),
+      h('span', { className: 'mx-enclave-badge', title: 'Keys are encrypted with your OS Keychain / DPAPI master key and are never readable back in plaintext' }, icon('lock', { size: 16 }), 'AES-256-GCM write-only'),
       mxButton({ label: 'Add key', iconName: 'add', variant: 'primary', onClick: () => openAddKeyDrawer(ctx, reloadKeys) }),
     ),
   );

@@ -63,7 +63,9 @@ export function createCustomizationsIpcHandlers(deps: CustomizationsIpcHandlerDe
     'automation:delete': async (req) => getRuntime().automations.deleteAutomation(req.automationId),
     'automation:invoke': async (req) => getRuntime().automations.invokeAutomation(req),
     'vault:updateKey': async (req) => {
-      const res = updateOrDeleteVaultKey(globalRegistry.vault.vaultDb, globalRegistry.vault.keysRepo, 'update', req);
+      const res = updateOrDeleteVaultKey(globalRegistry.vault.vaultDb, globalRegistry.vault.keysRepo, 'update', req, globalRegistry.vault.enclave);
+      const nextRawKey = typeof req.plaintextKey === 'string' ? req.plaintextKey.trim() : '';
+      if (nextRawKey) globalRegistry.vault.dlpFirewall.registerSecret(req.id, nextRawKey);
       return { updated: Boolean(res.updated), id: res.id, status: res.status! };
     },
     'vault:deleteKey': async (req) => {

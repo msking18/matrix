@@ -32,11 +32,8 @@ function mkIn(type, val, props, onChange) {
   return inp;
 }
 
-function mkSel(opts, val, onChange) {
-  const sel = h('select', {
-    className: 'mx-select',
-    onChange: () => onChange(sel.value),
-  }, opts.map(([v, l]) => h('option', { value: v }, l)));
+function mkSel(opts, val, onChange, title) {
+  const sel = h('select', { className: 'mx-select', title, onChange: () => onChange(sel.value) }, opts.map(([v, l]) => h('option', { value: v }, l)));
   sel.value = val;
   return sel;
 }
@@ -102,7 +99,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
       mkField('Planner Default Thinking', plannerThinkSel, null, ['orchestration', 'orchestrator', 'thinkingLevel'], fieldCtx),
       mkField('Sub-Agent Model Override (Optional)', mkModelSelect(availableModels, orch.subAgent, (v) => { if (!v) return; setField(['orchestration', 'subAgent'], { ...(draft.orchestration?.subAgent || {}), ...v }); syncRoleThink(subAgentThinkSel, 'subAgent', v); }), 'Optional cheaper/faster model for delegated sub-agents; falls back to Executor when unset.', ['orchestration', 'subAgent'], fieldCtx),
       mkField('Sub-Agent Default Thinking', subAgentThinkSel, null, ['orchestration', 'subAgent', 'thinkingLevel'], fieldCtx),
-      mkField('Default Swarm Budget (Tokens)', mkIn('number', orch.defaultSwarmBudgetTokens ?? '', { min: '100', max: '10000000', placeholder: 'Unlimited (unset)' }, (v) => setField(['orchestration', 'defaultSwarmBudgetTokens'], v === '' || Number(v) <= 0 ? null : Math.max(100, Math.min(10000000, Math.round(Number(v)))), { debounce: true })), null, ['orchestration', 'defaultSwarmBudgetTokens'], fieldCtx),
+      mkField('Default Swarm Budget (Tokens)', mkIn('number', orch.defaultSwarmBudgetTokens ?? '', { min: '100', max: '10000000', placeholder: 'Unlimited (unset)', title: 'Total token ceiling shared across all parallel workers in a swarm run' }, (v) => setField(['orchestration', 'defaultSwarmBudgetTokens'], v === '' || Number(v) <= 0 ? null : Math.max(100, Math.min(10000000, Math.round(Number(v)))), { debounce: true })), null, ['orchestration', 'defaultSwarmBudgetTokens'], fieldCtx),
     ),
     h('div', { className: 'mx-small' }, 'Optional Per-Role Overrides (falls back to Sub-Agent Default when unset):'),
     h('div', { className: 'mx-form-grid' },
@@ -149,7 +146,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
   const inferenceCard = h('section', { className: 'mx-settings-card' },
     h('h3', { className: 'mx-sec-title' }, 'Inference & Native Tools'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Default Temperature (0-2)', mkIn('number', draft.defaultTemperature ?? 0.2, { min: '0', max: '2', step: '0.05' }, (v) => setField(['defaultTemperature'], v, { debounce: true })), null, ['defaultTemperature'], fieldCtx),
+      mkField('Default Temperature (0-2)', mkIn('number', draft.defaultTemperature ?? 0.2, { min: '0', max: '2', step: '0.05', title: 'Lower values (0.0–0.3) give more deterministic coding output; higher values increase creativity' }, (v) => setField(['defaultTemperature'], v, { debounce: true })), null, ['defaultTemperature'], fieldCtx),
       mkField('Max Output Tokens', mkIn('number', (draft.maxOutputTokens ?? 0) > 0 ? draft.maxOutputTokens : '', { min: '0', max: '131072', step: '256', placeholder: 'Auto (model default)' }, (v) => setField(['maxOutputTokens'], v === '' || Number(v) <= 0 ? 0 : Math.max(256, Math.min(131072, Math.round(Number(v)))), { debounce: true })), 'Leave blank or 0 for Auto (uses model native output limit without capping).', ['maxOutputTokens'], fieldCtx),
       mkField('Agent Thinking Style', mkSel([['concise', 'Concise (Recommended)'], ['verbose', 'Verbose (Deep Reasoning)']], draft.thinkingVerbosity || 'concise', (v) => setField(['thinkingVerbosity'], v)), 'Concise keeps reasoning brief and action-oriented to save output tokens; Verbose encourages detailed step-by-step analysis.', ['thinkingVerbosity'], fieldCtx),
     ),
@@ -201,10 +198,10 @@ export function renderHarnessTab(host, draft, setField, fieldCtx = null, ctx = n
   const gatesCard = h('section', { className: 'mx-settings-card' },
     h('h3', { className: 'mx-sec-title' }, 'Execution Governance & Safety Gates'),
     h('div', { className: 'mx-form-grid' },
-      mkField('Sandbox Isolation Tier', mkSel([['TIER1_KERNEL', 'TIER1_KERNEL (OS Sandbox)'], ['TIER2_CONTAINER', 'TIER2_CONTAINER (Container)']], draft.sandboxMode || 'TIER1_KERNEL', (v) => setField(['sandboxMode'], v)), null, ['sandboxMode'], fieldCtx),
+      mkField('Sandbox Isolation Tier', mkSel([['TIER1_KERNEL', 'TIER1_KERNEL (OS Sandbox)'], ['TIER2_CONTAINER', 'TIER2_CONTAINER (Container)']], draft.sandboxMode || 'TIER1_KERNEL', (v) => setField(['sandboxMode'], v), 'Tier 1 runs in a workspace-scoped OS sandbox; Tier 2 isolates shell execution inside a Docker/Podman container'), null, ['sandboxMode'], fieldCtx),
       mkField('Max Autonomous Tool Steps (0-500)', mkIn('number', draft.maxAgentSteps ?? 50, { min: '0', max: '500' }, (v) => setField(['maxAgentSteps'], v, { debounce: true })), '0 = unlimited (up to 1000 safety cap); default 50.', ['maxAgentSteps'], fieldCtx),
       mkField('Max Sub-Agent Steps (1-250)', mkIn('number', draft.orchestration?.maxSubAgentSteps ?? 50, { min: '1', max: '250' }, (v) => setField(['orchestration', 'maxSubAgentSteps'], Math.max(1, Math.min(250, Number(v) || 50)), { debounce: true })), 'Per-sub-agent LLM step cap; default 50.', ['orchestration', 'maxSubAgentSteps'], fieldCtx),
-      mkField('Global Automation (No Open Workspace)', mkSel([['quick_chat', 'Run via Quick Chat (Recommended)'], ['require_workspace', 'Require Open Project Workspace']], draft.globalAutomationNoWorkspaceMode || 'quick_chat', (v) => setField(['globalAutomationNoWorkspaceMode'], v)), null, ['globalAutomationNoWorkspaceMode'], fieldCtx),
+      mkField('Global Automation (No Open Workspace)', mkSel([['quick_chat', 'Run via Quick Chat (Recommended)'], ['require_workspace', 'Require Open Project Workspace']], draft.globalAutomationNoWorkspaceMode || 'quick_chat', (v) => setField(['globalAutomationNoWorkspaceMode'], v), 'Controls how scheduled or webhook automations run when no project workspace is currently open'), null, ['globalAutomationNoWorkspaceMode'], fieldCtx),
     ),
     mxSwitch({ label: 'Pre-Turn Workspace Checkpoint Snapshots', checked: draft.preTurnCheckpointsEnabled ?? true, onChange: (v) => setField(['preTurnCheckpointsEnabled'], v) }),
     mxSwitch({ label: 'Auto-Clean Worktrees on Project Removal', checked: draft.worktreeAutoCleanup ?? false, onChange: (v) => setField(['worktreeAutoCleanup'], v) }),

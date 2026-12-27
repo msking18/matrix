@@ -70,7 +70,7 @@ export type {
 /** Request payload for updating a sealed API key's lifecycle status or budget caps. */
 export interface UpdateApiKeyInput {
   id: string; label?: string; status?: ApiKeyStatus; dailyBudgetUsd?: number | null; monthlyBudgetUsd?: number | null;
-  alertThresholdPct?: number; hardStopOnLimit?: boolean; isFreeTier?: boolean;
+  alertThresholdPct?: number; hardStopOnLimit?: boolean; isFreeTier?: boolean; plaintextKey?: string;
 }
 
 /** Sanitized discovered model entry returned to the Renderer (zero secrets). */

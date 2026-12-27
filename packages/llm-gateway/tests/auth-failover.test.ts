@@ -7,6 +7,9 @@ import { test } from 'node:test';
 import type { ApiKeyRecord, LLMChatRequest, LLMChatResponse, LLMProviderAdapter } from '../../shared-types/src/index.ts';
 import { evaluateKeyQuota } from '../../metering/src/index.ts';
 import { formatApiError, GatewayHttpError, isAuthGatewayError, SmartRouter } from '../src/index.ts';
+import { VaultEnclave } from '../../security-vault/src/index.ts';
+import { ApiKeysRepository, applyMigrations, MatrixDatabase } from '../../storage/src/index.ts';
+import { updateOrDeleteVaultKey } from '../../../apps/desktop/src/server/workspace/bootstrap-helpers.ts';
 import { tryRecoverStreamError } from '../../../apps/desktop/src/server/turns/turn-finalizer.helper.ts';
 
 function makeKey(overrides: Partial<ApiKeyRecord> = {}): ApiKeyRecord {
@@ -143,4 +146,37 @@ test('tryRecoverStreamError marks failing key AUTH_FAILED and switches to ACTIVE
   assert.equal(keys[1].status, 'AUTH_FAILED');
   assert.equal(rec2.retry, false);
   assert.equal(rec2.nextApiKeyId, undefined);
+});
+
+test('updateOrDeleteVaultKey replaces secret write-only, updates keyHint, and resets AUTH_FAILED to ACTIVE', async () => {
+  const db = new MatrixDatabase(':memory:');
+  applyMigrations(db);
+  const repo = new ApiKeysRepository(db);
+  const enclave = new VaultEnclave('test-passphrase-rotate');
+  try {
+    repo.upsertKey(makeKey({
+      id: 'k-rot',
+      provider: 'gemini',
+      label: 'Primary Gemini',
+      encryptedKey: enclave.encryptSecret('AIza-old-bad-1111'),
+      keyHint: '...1111',
+      dailyBudgetUsd: 5,
+      status: 'AUTH_FAILED',
+    }));
+    const res = updateOrDeleteVaultKey(db, repo, 'update', { id: 'k-rot', plaintextKey: '  AIza-new-good-9999  ' }, enclave);
+    assert.equal(res.updated, true);
+    assert.equal(res.secretReplaced, true);
+    assert.equal(res.status, 'ACTIVE');
+    const updated = repo.getKeyById('k-rot');
+    assert.ok(updated);
+    assert.equal(updated.label, 'Primary Gemini');
+    assert.equal(updated.dailyBudgetUsd, 5);
+    assert.equal(updated.status, 'ACTIVE');
+    assert.equal(updated.keyHint, '...9999');
+    const decrypted = await enclave.withEphemeralSecret(updated.encryptedKey, (buf) => buf.toString('utf8'));
+    assert.equal(decrypted, 'AIza-new-good-9999');
+  } finally {
+    enclave.destroy();
+    db.close();
+  }
 });

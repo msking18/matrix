@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { ApiKeysRepository, MatrixDatabase } from '../../../../../packages/storage/src/index.ts';
+import { extractKeyHint, type VaultEnclave } from '../../../../../packages/security-vault/src/index.ts';
 import type { ApiKeyRecord, ProvenanceSpanRecord } from '../../../../../packages/shared-types/src/index.ts';
 import type { FinOpsTimeframe } from '../../ipc/ipc-contracts.ts';
 import type { UpdateApiKeyInput } from '../../ipc/workbench-contracts.ts';
@@ -131,8 +132,8 @@ export function readWorkspaceFileLines(
   return { lines, resolvedTotalLines: lines.length, totalLines: lines.length, truncated: false, isBinary: false };
 }
 
-/** Updates key status/budgets or revokes an API key safely inside SQLite. */
-export function updateOrDeleteVaultKey(db: MatrixDatabase, keysRepo: ApiKeysRepository, action: 'update' | 'delete', input: UpdateApiKeyInput | { id: string }): { id: string; status?: ApiKeyRecord['status']; updated?: boolean; deleted?: boolean } {
+/** Updates key status/budgets/secret or revokes an API key safely inside SQLite. */
+export function updateOrDeleteVaultKey(db: MatrixDatabase, keysRepo: ApiKeysRepository, action: 'update' | 'delete', input: UpdateApiKeyInput | { id: string }, enclave?: VaultEnclave): { id: string; status?: ApiKeyRecord['status']; updated?: boolean; deleted?: boolean; secretReplaced?: boolean } {
   const existing = keysRepo.getKeyById(input.id);
   if (!existing) throw new Error(`API key "${input.id}" not found`);
   if (action === 'delete') {
@@ -159,9 +160,19 @@ export function updateOrDeleteVaultKey(db: MatrixDatabase, keysRepo: ApiKeysRepo
   const nextThreshold = patch.alertThresholdPct !== undefined ? patch.alertThresholdPct : existing.alertThresholdPct;
   const nextHardStop = patch.hardStopOnLimit !== undefined ? (patch.hardStopOnLimit ? 1 : 0) : (existing.hardStopOnLimit ? 1 : 0);
   const nextFreeTier = patch.isFreeTier !== undefined ? (patch.isFreeTier ? 1 : 0) : (existing.isFreeTier ? 1 : 0);
+  const nextRawKey = typeof patch.plaintextKey === 'string' ? patch.plaintextKey.trim() : '';
   const shouldUnblock = existing.status === 'QUOTA_EXHAUSTED' && patch.status === undefined
     && (patch.dailyBudgetUsd !== undefined || patch.monthlyBudgetUsd !== undefined || patch.hardStopOnLimit === false || patch.isFreeTier === true);
-  const nextStatus = patch.status ?? (shouldUnblock ? 'ACTIVE' : existing.status);
+  const shouldReactivate = Boolean(nextRawKey) && existing.status === 'AUTH_FAILED' && patch.status === undefined;
+  const nextStatus = patch.status ?? (shouldReactivate || shouldUnblock ? 'ACTIVE' : existing.status);
+  if (nextRawKey) {
+    if (!enclave) throw new Error('Vault enclave required to replace an API key secret');
+    const encryptedKey = enclave.encryptSecret(nextRawKey);
+    const keyHint = extractKeyHint(nextRawKey);
+    db.raw.prepare('UPDATE api_keys SET label = ?, status = ?, daily_budget_usd = ?, monthly_budget_usd = ?, alert_threshold_pct = ?, hard_stop_on_limit = ?, is_free_tier = ?, encrypted_key = ?, key_hint = ? WHERE id = ?')
+      .run(nextLabel, nextStatus, nextDaily, nextMonthly, nextThreshold, nextHardStop, nextFreeTier, encryptedKey, keyHint, input.id);
+    return { id: input.id, status: nextStatus, updated: true, secretReplaced: true };
+  }
   db.raw.prepare('UPDATE api_keys SET label = ?, status = ?, daily_budget_usd = ?, monthly_budget_usd = ?, alert_threshold_pct = ?, hard_stop_on_limit = ?, is_free_tier = ? WHERE id = ?')
     .run(nextLabel, nextStatus, nextDaily, nextMonthly, nextThreshold, nextHardStop, nextFreeTier, input.id);
   return { id: input.id, status: nextStatus, updated: true };
