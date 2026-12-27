@@ -33,6 +33,7 @@ export const MATRIX_MCP_TOOLS: readonly MatrixMcpToolDef[] = [
         prompt: { type: 'string' },
         modelId: { type: 'string' },
         provider: { type: 'string' },
+        thinkingLevel: { type: 'string', enum: ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] },
       },
     },
   },
@@ -65,6 +66,9 @@ export const MATRIX_MCP_TOOLS: readonly MatrixMcpToolDef[] = [
         title: { type: 'string' },
         parentNodeId: { type: 'string' },
         workers: { type: 'array' },
+        isolation: { type: 'string', enum: ['worktree', 'shared'] },
+        maxBudgetUsd: { type: 'number' },
+        contextMode: { type: 'string', enum: ['inherit', 'clean'] },
       },
     },
   },
@@ -84,7 +88,7 @@ export const MATRIX_MCP_TOOLS: readonly MatrixMcpToolDef[] = [
     requiredScope: 'finops:read',
     inputSchema: {
       type: 'object',
-      properties: { workspaceId: { type: 'string' }, timeframe: { type: 'string', enum: ['daily', 'monthly', 'all'] } },
+      properties: { workspaceId: { type: 'string' }, timeframe: { type: 'string', enum: ['live', 'today', '7d', '30d', 'daily', 'monthly', 'all'] } },
     },
   },
 ];

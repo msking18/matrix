@@ -97,8 +97,29 @@ export async function handleV1WorkspaceExtraRoute(
   const autoRun = subPath.match(/^\/automations\/([^/]+)\/run$/);
   if (autoRun && method === 'POST') {
     if (!requireScope(res, principal, 'automations:trigger', wsId)) return true;
-    const body = (await readJsonBody(req)) as { nodeId?: string };
-    const result = await rt.automations.invokeAutomation({ automationId: decodeURIComponent(autoRun[1]), parentNodeId: body?.nodeId ?? 'api-trigger' });
+    const body = (await readJsonBody(req)) as { nodeId?: string; input?: string };
+    const startedAt = new Date().toISOString();
+    const result = await rt.automations.invokeAutomation({
+      automationId: decodeURIComponent(autoRun[1]),
+      parentNodeId: body?.nodeId ?? 'api-trigger',
+      ...(typeof body?.input === 'string' ? { input: body.input } : {}),
+    });
+    try {
+      plane.globalRegistry.automationInbox.recordRun({
+        scheduleId: null,
+        workspaceId: wsId,
+        workflowId: result.automation.id,
+        workflowName: result.automation.title,
+        status: result.status,
+        summary: result.reportSummary,
+        generatedTaskIds: result.generatedTaskIds,
+        costUsd: result.costUsd,
+        totalTokens: result.totalTokens,
+        durationMs: result.durationMs,
+        startedAt,
+        completedAt: new Date().toISOString(),
+      });
+    } catch { /* non-fatal inbox log */ }
     sendJson(res, 200, { ok: true, result });
     return true;
   }

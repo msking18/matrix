@@ -94,7 +94,7 @@ export async function runMatrixAutomationCliCommand(
         return { exitCode: 0, stdout: json ? JSON.stringify(runs, null, 2) : (runs.map((r) => `${r.id} | ${r.workflowName} | ${r.status} | $${r.costUsd.toFixed(4)}`).join('\n') || '(inbox empty)'), stderr: '' };
       }
       const scheds = reg.automationInbox.listSchedules();
-      return { exitCode: 0, stdout: json ? JSON.stringify(scheds, null, 2) : (scheds.map((s) => `${s.id} | ${s.name} | ${s.cronExpr} | next=${s.nextRunAt}`).join('\n') || '(no schedules)'), stderr: '' };
+      return { exitCode: 0, stdout: json ? JSON.stringify(scheds, null, 2) : (scheds.map((s) => `${s.id} | ${s.name} | ${s.cronExpr} | tz=${s.timezone || 'UTC'} | next=${s.nextRunAt}`).join('\n') || '(no schedules)'), stderr: '' };
     } finally { reg.close(); }
   }
 

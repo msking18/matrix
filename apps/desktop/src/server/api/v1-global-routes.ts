@@ -55,12 +55,23 @@ export async function handleV1GlobalRoute(
     const approvalId = decodeURIComponent(apprMatch[1]);
     const existing = plane.approvalBroker.listPending().find((a) => a.approvalId === approvalId);
     if (!requireScope(res, principal, 'approvals:resolve', existing?.workspaceId)) return true;
-    const body = (await readJsonBody(req)) as { approved?: boolean; action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree'; alwaysAllow?: boolean; reason?: string };
+    const body = (await readJsonBody(req)) as {
+      approved?: boolean;
+      action?: 'approve' | 'deny' | 'wait' | 'proceed' | 'fork_worktree' | 'compact' | 'full' | 'answer' | 'skip';
+      alwaysAllow?: boolean;
+      workingDir?: string;
+      reason?: string;
+      answer?: string;
+      selectedOptions?: string[];
+    };
     const result = plane.approvalBroker.resolveApprovalAtomic(approvalId, {
       approved: Boolean(body?.approved),
       ...(body?.action ? { action: body.action } : {}),
       ...(body?.alwaysAllow !== undefined ? { alwaysAllow: Boolean(body.alwaysAllow) } : {}),
+      ...(typeof body?.workingDir === 'string' ? { workingDir: body.workingDir } : {}),
       ...(body?.reason ? { reason: String(body.reason) } : {}),
+      ...(body?.answer !== undefined ? { answer: String(body.answer) } : {}),
+      ...(Array.isArray(body?.selectedOptions) ? { selectedOptions: body.selectedOptions.map(String) } : {}),
     });
     sendJson(res, result.resolved ? 200 : 404, { ok: result.resolved, ...result });
     return true;

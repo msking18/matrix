@@ -188,11 +188,11 @@ export class AutomationsService {
     return res;
   }
 
-  async invokeAutomation(input: { automationId: string; parentNodeId: string; input?: string }): Promise<InvokeAutomationResult> {
+  async invokeAutomation(input: { automationId: string; parentNodeId: string; input?: string; isUnattended?: boolean }): Promise<InvokeAutomationResult> {
     const rawId = input.automationId.trim().replace(/^\/(?:auto|macro):/i, '');
     const wf = this.yamlStore.getWorkflow(rawId);
     if (!wf) throw new Error(`Unknown automation "${input.automationId}".`);
-    const res = await this.invokeWorkflow(wf.id, { input: input.input, nodeId: input.parentNodeId });
+    const res = await this.invokeWorkflow(wf.id, { input: input.input, nodeId: input.parentNodeId, isUnattended: input.isUnattended });
     const record = toRecord(wf, this.runCounts);
     const now = new Date().toISOString();
     const runId = `autorun-${Date.now().toString(36)}`;

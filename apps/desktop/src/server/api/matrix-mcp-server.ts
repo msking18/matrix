@@ -2,7 +2,7 @@
  * @fileoverview Matrix-as-an-MCP-Server Streamable HTTP JSON-RPC 2.0 handler (`POST /api/v1/mcp`).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { AuthPrincipal } from '../../../../../packages/shared-types/src/index.ts';
+import { MATRIX_VERSION, type AuthPrincipal } from '../../../../../packages/shared-types/src/index.ts';
 import { readJsonBody, sendJson } from '../http/http-utils.helper.ts';
 import type { BootstrappedControlPlane } from '../workspace/workspace-bootstrap.ts';
 import { hasScope } from './api-auth.helper.ts';
@@ -35,7 +35,7 @@ export async function dispatchMatrixMcpRpc(
     return rpcOk(req.id, {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
-      serverInfo: { name: 'matrix-platform-mcp', version: '1.0.0' },
+      serverInfo: { name: 'matrix-platform-mcp', version: MATRIX_VERSION },
     });
   }
   if (method === 'notifications/initialized' || method === 'ping') {

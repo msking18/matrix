@@ -62,7 +62,30 @@ export async function handleInboundWebhookTrigger(
     return true;
   }
   const rt = plane.resolveRuntime(hook.workspaceId);
-  const result = await rt.automations.invokeAutomation({ automationId: hook.automationId, parentNodeId: `webhook:${hook.id}` });
+  const inputStr = typeof parsedPayload === 'string' ? parsedPayload : JSON.stringify(parsedPayload);
+  const startedAt = new Date().toISOString();
+  const result = await rt.automations.invokeAutomation({
+    automationId: hook.automationId,
+    parentNodeId: `webhook:${hook.id}`,
+    input: inputStr,
+    isUnattended: true,
+  });
+  try {
+    plane.globalRegistry.automationInbox.recordRun({
+      scheduleId: null,
+      workspaceId: hook.workspaceId,
+      workflowId: result.automation.id,
+      workflowName: result.automation.title,
+      status: result.status,
+      summary: result.reportSummary,
+      generatedTaskIds: result.generatedTaskIds,
+      costUsd: result.costUsd,
+      totalTokens: result.totalTokens,
+      durationMs: result.durationMs,
+      startedAt,
+      completedAt: new Date().toISOString(),
+    });
+  } catch { /* non-fatal inbox log */ }
   sendJson(res, 200, { ok: true, hookId: hook.id, result });
   return true;
 }

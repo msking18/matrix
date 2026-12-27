@@ -6,6 +6,7 @@
 
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { MATRIX_VERSION } from '../../../packages/shared-types/src/index.ts';
 import type { FetchLike } from '../../../packages/llm-gateway/src/index.ts';
 import { CLI_HELP, readPipedStdin, runBlameOrStats, stripScopeFlags } from './cli-dispatch.helper.ts';
 import { parseCliArgs } from './commands/cli-args.helper.ts';
@@ -75,6 +76,10 @@ export async function runCliFromProcess(argv: string[], io?: CliIo): Promise<num
   }
 
   const [cmd, ...rest] = args;
+  if (cmd === '--version' || cmd === '-v') {
+    out(`matrix ${MATRIX_VERSION}\n`);
+    return 0;
+  }
   if (cmd === '--help' || cmd === '-h' || cmd === 'help' || (cmd !== 'diff' && (args.includes('--help') || args.includes('-h')))) {
     out(`${CLI_HELP}\n`);
     return 0;

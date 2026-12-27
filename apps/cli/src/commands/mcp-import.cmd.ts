@@ -11,6 +11,7 @@ import {
   GlobalRegistryService, McpRegistryService, ProjectGraphService, importExternalConversation, listExternalConversations,
 } from '../../../../packages/agent-runtime/src/index.ts';
 import type { ExternalSourceId } from '../../../desktop/src/server/importers/importer-types.ts';
+import { resolveConfiguredDefaultModel } from '../../../desktop/src/server/registry/default-model.helper.ts';
 import { resolveWorkspaceProjectId } from '../../../desktop/src/server/workspace/workspace-seed.ts';
 import { WorkspaceSettingsStore, makeMcpToolKey } from '../../../desktop/src/server/workspace/workspace-settings-store.ts';
 import type { CliSubcommandResult } from './models-config.cmd.ts';
@@ -154,6 +155,7 @@ export async function runMatrixImportCommand(args: string[], opts: McpImportComm
         const res = await importExternalConversation({
           source, ...(absFile ? { filePath: absFile } : { externalId: idOrPath }), mode, projectId,
           workspaceDir: cwd, dagRepo, turnsRepo, projectGraph, db, dlpFirewall: reg.vault.dlpFirewall, customDirs: opts.customDirs,
+          defaultModel: resolveConfiguredDefaultModel(reg),
         });
         if (json) return { exitCode: 0, stdout: JSON.stringify(res, null, 2), stderr: '' };
         const tag = `${res.readOnly ? 'read-only' : 'forkable'}${res.alreadyImported ? ', already imported' : ''}`;

@@ -22,3 +22,5 @@ benchmarks/harbor/__pycache__/
 benchmarks/harbor/jobs/
 benchmarks/harbor/*.tar.gz
 jobs/
+AGENTS.md
+PROJECT_TRACKER.md

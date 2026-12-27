@@ -54,9 +54,14 @@ test('Webhooks support Vault-sealed secrets, HMAC inbound triggers, and signed o
       body: bodyStr,
     });
     assert.equal(goodHmac.status, 200);
-    const triggered = (await goodHmac.json()) as { ok: boolean; result: { status: string } };
+    const triggered = (await goodHmac.json()) as { ok: boolean; result: { status: string; reportSummary?: string } };
     assert.equal(triggered.ok, true);
-    assert.equal(triggered.result.status, 'COMPLETED');
+    // Inbound webhooks run unattended (fail-closed): COMPLETED when sandboxed, BLOCKED (FAIL_CLOSED) on degraded hosts.
+    if (triggered.result.status === 'BLOCKED') {
+      assert.match(String(triggered.result.reportSummary ?? ''), /FAIL_CLOSED/i);
+    } else {
+      assert.equal(triggered.result.status, 'COMPLETED');
+    }
 
     // 4. Outbound webhook delivery with verifiable HMAC signature
     const deliveries: Array<{ url: string; headers: Record<string, string>; body: string }> = [];

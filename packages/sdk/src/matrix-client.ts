@@ -57,7 +57,7 @@ export class MatrixClient {
 
   getOpenApiSpec() { return this.req<Record<string, unknown>>('GET', '/api/v1/openapi.json'); }
   listWorkspaces() { return this.req<{ ok: true; open: Array<Record<string, unknown>>; registered: { active: Array<Record<string, unknown>>; archived: Array<Record<string, unknown>> } }>('GET', '/api/v1/workspaces'); }
-  getFinOps(opts?: { workspaceId?: string; timeframe?: 'daily' | 'monthly' | 'all' }) {
+  getFinOps(opts?: { workspaceId?: string; timeframe?: 'live' | 'today' | '7d' | '30d' | 'daily' | 'monthly' | 'all' }) {
     const q = new URLSearchParams();
     if (opts?.workspaceId) q.set('workspaceId', opts.workspaceId);
     if (opts?.timeframe) q.set('timeframe', opts.timeframe);
@@ -103,6 +103,39 @@ export class MatrixClient {
   getProvenanceBlame(wsId: string, filePath?: string) {
     const qs = filePath ? `?filePath=${encodeURIComponent(filePath)}` : '';
     return this.req('GET', `/api/v1/workspaces/${encodeURIComponent(wsId)}/provenance/blame${qs}`);
+  }
+
+  listAutomations(wsId: string) {
+    return this.req<{ ok: true; automations: Array<Record<string, unknown>> }>('GET', `/api/v1/workspaces/${encodeURIComponent(wsId)}/automations`);
+  }
+  runAutomation(wsId: string, automationId: string, opts?: { nodeId?: string; input?: string }) {
+    return this.req<{ ok: true; result: Record<string, unknown> }>(
+      'POST',
+      `/api/v1/workspaces/${encodeURIComponent(wsId)}/automations/${encodeURIComponent(automationId)}/run`,
+      opts ?? {},
+    );
+  }
+
+  listPlugins(wsId?: string) {
+    const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
+    return this.req<{ ok: true; plugins: Array<Record<string, unknown>> }>('GET', `/api/v1/plugins${qs}`);
+  }
+  installPlugin(input: { source: string; scope?: 'global' | 'workspace'; workspaceId?: string; symlink?: boolean; autoApprove?: boolean }) {
+    return this.req<{ ok: true; plugin: Record<string, unknown> }>('POST', '/api/v1/plugins/install', input);
+  }
+  enablePlugin(id: string, approvedPermissions?: string[], wsId?: string) {
+    const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
+    return this.req<{ ok: true; plugin: Record<string, unknown> }>('POST', `/api/v1/plugins/${encodeURIComponent(id)}/enable${qs}`, {
+      ...(approvedPermissions ? { approvedPermissions } : {}),
+    });
+  }
+  disablePlugin(id: string, wsId?: string) {
+    const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
+    return this.req<{ ok: true; plugin: Record<string, unknown> }>('POST', `/api/v1/plugins/${encodeURIComponent(id)}/disable${qs}`, {});
+  }
+  uninstallPlugin(id: string, wsId?: string) {
+    const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
+    return this.req<{ ok: boolean; id: string }>('DELETE', `/api/v1/plugins/${encodeURIComponent(id)}${qs}`);
   }
 
   callMatrixMcp(method: string, params?: Record<string, unknown>, id: string | number = 1) {

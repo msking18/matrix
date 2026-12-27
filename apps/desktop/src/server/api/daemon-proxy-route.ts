@@ -21,23 +21,28 @@ export type ProxyTurnExecutor = (params: {
   request: LLMChatRequest;
   workspaceId: string | null;
   principal: AuthPrincipal;
-}) => Promise<{ response: LLMChatResponse; provider: ProviderId }>;
+}) => Promise<{ response: LLMChatResponse; provider: ProviderId; apiKeyId?: string | null }>;
 
 const LOCAL_PROVS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp', 'vllm']);
 
-function inferProvider(modelId: string, fallback: ProviderId): ProviderId {
+/** Infers the target Matrix provider for a proxy model ID, routing `vendor/model` IDs to OpenRouter first. */
+export function inferProxyProvider(modelId: string, fallback: ProviderId): ProviderId {
   const m = modelId.toLowerCase();
+  if (m.includes('/')) return 'openrouter';
   if (m.includes('claude')) return 'anthropic';
   if (m.includes('gemini')) return 'gemini';
   if (/^(gpt|o1|o3|o4|chatgpt)/.test(m)) return 'openai';
-  return m.includes('/') ? 'openrouter' : fallback;
+  if (m.includes('deepseek')) return 'deepseek';
+  if (m.includes('grok')) return 'xai';
+  if (/(mistral|codestral|pixtral)/.test(m)) return 'mistral';
+  return fallback;
 }
 
-async function defaultExecuteTurn(plane: BootstrappedControlPlane, request: LLMChatRequest): Promise<{ response: LLMChatResponse; provider: ProviderId }> {
+async function defaultExecuteTurn(plane: BootstrappedControlPlane, request: LLMChatRequest): Promise<{ response: LLMChatResponse; provider: ProviderId; apiKeyId: string | null }> {
   const keys = plane.globalRegistry.vault.keysRepo.listKeys().filter((k) => k.status === 'ACTIVE');
-  const provider = inferProvider(request.modelId, keys[0]?.provider ?? 'openai');
+  const provider = inferProxyProvider(request.modelId, keys[0]?.provider ?? 'openai');
   if (LOCAL_PROVS.has(provider)) {
-    return { provider, response: await new UnifiedLocalAdapter({ runtime: provider }).chat(request, null) };
+    return { provider, apiKeyId: null, response: await new UnifiedLocalAdapter({ runtime: provider }).chat(request, null) };
   }
   const key = keys.find((k) => k.provider === provider) ?? keys[0];
   if (!key) throw new Error(`No active vault API key available for provider "${provider}".`);
@@ -51,7 +56,7 @@ async function defaultExecuteTurn(plane: BootstrappedControlPlane, request: LLMC
       : new UnifiedLocalAdapter({ runtime: key.provider });
     return adapter.chat(request, key.id);
   });
-  return { provider: key.provider, response };
+  return { provider: key.provider, apiKeyId: key.id, response };
 }
 
 /** Handles `/proxy/v1/*` and `/proxy/:wsId/v1/*` OpenAI/Anthropic metered proxy requests. */
@@ -94,7 +99,7 @@ export async function handleDaemonProxyRoute(
     const payload = (await readJsonBody(req)) as Record<string, unknown>;
     const dlp = plane.globalRegistry.vault.dlpFirewall;
     const request = isOpenAI ? parseOpenAIChatRequest(payload, dlp) : parseAnthropicMessageRequest(payload, dlp);
-    const { response, provider } = opts.executeProxyTurn
+    const { response, provider, apiKeyId = null } = opts.executeProxyTurn
       ? await opts.executeProxyTurn({ request, workspaceId: wsId ?? null, principal })
       : await defaultExecuteTurn(plane, request);
 
@@ -112,7 +117,7 @@ export async function handleDaemonProxyRoute(
       if (attributedWs && attributedWs.hasWorkspace) {
         attributedWs.usageRepo.recordUsage({
           id: entryId, timestamp: now, dateDay: now.slice(0, 10), dateMonth: now.slice(0, 7),
-          projectId: attributedWs.projectId, conversationNodeId: 'daemon-proxy', apiKeyId: null,
+          projectId: attributedWs.projectId, conversationNodeId: 'daemon-proxy', apiKeyId,
           provider, requestedModelId: request.modelId, modelId: usage.resolvedModelId,
           wasModelSwapped: usage.resolvedModelId !== request.modelId, role: 'coder',
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
@@ -123,7 +128,7 @@ export async function handleDaemonProxyRoute(
       } else {
         plane.globalRegistry.quickChats.recordUsage({
           turnId: entryId, conversationId: 'proxy-unattributed', conversationTitle: 'Daemon Proxy (Unattributed)',
-          timestamp: now, dateDay: now.slice(0, 10), dateMonth: now.slice(0, 7),
+          timestamp: now, dateDay: now.slice(0, 10), dateMonth: now.slice(0, 7), apiKeyId,
           provider, requestedModelId: request.modelId, modelId: usage.resolvedModelId,
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
           cachedReadTokens: usage.cachedReadTokens ?? 0, cachedWriteTokens: usage.cachedWriteTokens ?? 0,

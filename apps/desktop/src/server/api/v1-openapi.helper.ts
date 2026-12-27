@@ -1,7 +1,7 @@
 /**
  * @fileoverview OpenAPI 3.1.0 specification generator for the Matrix Platform API (`/api/v1/openapi.json`).
  */
-import { ALL_PERMISSION_SCOPES } from '../../../../../packages/shared-types/src/index.ts';
+import { ALL_PERMISSION_SCOPES, MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 
 /** Builds the OpenAPI 3.1.0 document describing all `/api/v1/*` and `/proxy/*` routes. */
 export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
@@ -9,7 +9,7 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
     openapi: '3.1.0',
     info: {
       title: 'Matrix Platform API',
-      version: '1.0.0',
+      version: MATRIX_VERSION,
       description: 'Local-first, zero-trust Matrix Daemon REST, Event Bus, MCP Server, Webhook, and LLM Proxy API.',
     },
     servers: [{ url: baseUrl }],
@@ -50,6 +50,12 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
       '/api/v1/workspaces/{wsId}/provenance/blame': { get: { summary: 'Get file provenance blame' } },
       '/api/v1/workspaces/{wsId}/automations': { get: { summary: 'List workspace automations' } },
       '/api/v1/workspaces/{wsId}/automations/{automationId}/run': { post: { summary: 'Trigger workspace automation' } },
+      '/api/v1/plugins': { get: { summary: 'List installed plugins (session only)' } },
+      '/api/v1/plugins/install': { post: { summary: 'Install a plugin (session only)' } },
+      '/api/v1/plugins/{id}/enable': { post: { summary: 'Approve and enable a plugin (session only)' } },
+      '/api/v1/plugins/{id}/disable': { post: { summary: 'Disable a plugin (session only)' } },
+      '/api/v1/plugins/{id}': { delete: { summary: 'Uninstall a plugin (session only)' } },
+      '/api/v1/plugins/{id}/panels/{panelId}': { get: { summary: 'Render sandboxed plugin UI panel HTML' } },
       '/proxy/v1/chat/completions': { post: { summary: 'Daemon Metered LLM Proxy (OpenAI compatible)' } },
       '/proxy/v1/messages': { post: { summary: 'Daemon Metered LLM Proxy (Anthropic compatible)' } },
     },
