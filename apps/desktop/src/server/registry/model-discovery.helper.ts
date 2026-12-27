@@ -24,10 +24,9 @@ const CATALOG_MODELS: Record<ProviderId, Array<{ modelId: string; displayName: s
     { modelId: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', ctx: 1048576, tools: true, thinking: true, caching: true },
   ],
   anthropic: [
-    { modelId: 'claude-sonnet-5-6', displayName: 'Claude Sonnet 5.6', ctx: 1000000, tools: true, thinking: true, caching: true },
-    { modelId: 'claude-opus-5-6', displayName: 'Claude Opus 5.6', ctx: 1000000, tools: true, thinking: true, caching: true },
-    { modelId: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', ctx: 1000000, tools: true, thinking: true, caching: true },
-    { modelId: 'claude-fable-5-2', displayName: 'Claude Fable 5.2', ctx: 1000000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-sonnet-4-5', displayName: 'Claude Sonnet 4.5', ctx: 200000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-opus-4-1', displayName: 'Claude Opus 4.1', ctx: 200000, tools: true, thinking: true, caching: true },
+    { modelId: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5', ctx: 200000, tools: true, thinking: true, caching: true },
   ],
   openai: [
     { modelId: 'gpt-4.1', displayName: 'OpenAI GPT-4.1', ctx: 1047576, tools: true, thinking: false, caching: true },
@@ -85,10 +84,11 @@ function toView(m: DiscoveredModelWithPrefs): DiscoveredModelView {
 /** Discovers all models for a sealed API key using live provider probes or catalog fallback. */
 export async function discoverModelsForStoredKey(
   keyId: string, enclave: VaultEnclave, keysRepo: ApiKeysRepository,
-): Promise<{ apiKeyId: string; provider: ProviderId; models: DiscoveredModelView[]; source: 'live' | 'catalog' }> {
+): Promise<{ apiKeyId: string; provider: ProviderId; models: DiscoveredModelView[]; source: 'live' | 'catalog'; error?: string }> {
   const key = keysRepo.getKeyById(keyId);
   if (!key) throw new Error(`API key "${keyId}" not found`);
   const isLocal = LOCAL_PROVIDERS.has(key.provider);
+  let discoveryError: string | undefined;
   try {
     const live = await enclave.withEphemeralSecret(key.encryptedKey, async (secretBuf) => {
       const rawKey = secretBuf.toString('utf8');
@@ -115,13 +115,18 @@ export async function discoverModelsForStoredKey(
       keysRepo.pruneDiscoveredModelsForKey(key.id, live.map((m) => m.id));
       return { apiKeyId: key.id, provider: key.provider, source: 'live', models: live.map(toView) };
     }
-  } catch { /* Fall back to deterministic provider capability catalog when offline or demo key. */ }
+  } catch (err) {
+    discoveryError = err instanceof Error ? err.message : String(err);
+  }
 
   const fallback = (CATALOG_MODELS[key.provider] ?? []).map((m) => ({
     id: `${key.id}::${m.modelId}`, provider: key.provider, modelId: m.modelId, displayName: m.displayName,
     contextWindow: m.ctx, supportsTools: m.tools, supportsThinking: m.thinking, supportsCaching: m.caching, isLoadedInVram: false,
   }));
-  return { apiKeyId: key.id, provider: key.provider, models: fallback, source: 'catalog' };
+  return {
+    apiKeyId: key.id, provider: key.provider, models: fallback, source: 'catalog',
+    ...(discoveryError ? { error: discoveryError } : {}),
+  };
 }
 
 /** Lists all discovered models (visible and hidden) for a specific stored API key. */
@@ -150,6 +155,7 @@ export async function listAvailableModels(
   };
   const thinkingMap = settings?.modelThinkingDefaults ?? {};
   const activeKeyById = new Map(keysRepo.listKeys().filter((k) => k.status === 'ACTIVE').map((k) => [k.id, k]));
+  const activeCloudProviders = new Set(Array.from(activeKeyById.values()).map((k) => k.provider));
   const providersWithKeyModels = new Set<ProviderId>();
   for (const m of keysRepo.listDiscoveredModels()) {
     if (!m.apiKeyId) continue;
@@ -185,6 +191,7 @@ export async function listAvailableModels(
   for (const [provider, entries] of Object.entries(CATALOG_MODELS) as Array<[ProviderId, typeof CATALOG_MODELS[ProviderId]]>) {
     if (providersWithKeyModels.has(provider)) continue;
     const tier = LOCAL_PROVIDERS.has(provider) ? 'local' : 'cloud';
+    if (tier === 'cloud' && !activeCloudProviders.has(provider)) continue;
     for (const m of entries) {
       put({
         id: `catalog::${provider}::${m.modelId}`, provider, modelId: m.modelId, displayName: m.displayName,

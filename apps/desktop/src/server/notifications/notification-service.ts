@@ -31,7 +31,9 @@ function mapEventToNotification(evt: MatrixEvent): CreateNotificationInput | nul
   const p = (evt.payload && typeof evt.payload === 'object' ? evt.payload : {}) as Record<string, unknown>;
   const wsId = evt.workspaceId ?? str(p.workspaceId);
   const nodeId = str(p.nodeId) ?? str(p.parentNodeId);
-  const conversationId = p.mode === 'quick_chat' ? str(p.conversationId) ?? str(p.scopeKey) : str(p.conversationId);
+  const conversationId = p.mode === 'quick_chat'
+    ? str(p.conversationId) ?? str(p.scopeKey)
+    : (str(p.conversationId) ?? (!wsId && nodeId?.startsWith('qc-') ? nodeId : undefined));
 
   switch (evt.topic) {
     case 'turn.failed': {
@@ -61,14 +63,15 @@ function mapEventToNotification(evt: MatrixEvent): CreateNotificationInput | nul
     }
     case 'approval.required': {
       const toolName = str(p.toolName) ?? str(p.capability) ?? 'action';
+      const navNodeId = conversationId ? undefined : nodeId;
       return {
         topic: evt.topic,
         severity: 'action',
         title: `Approval needed: ${toolName}`,
         body: str(p.summary) ?? str(p.reason) ?? 'An agent is waiting for your approval.',
-        workspaceId: wsId, nodeId,
+        workspaceId: wsId, nodeId: navNodeId, conversationId,
         entityId: str(p.approvalId) ?? str(p.id),
-        navTarget: { workspaceId: wsId, nodeId, view: nodeId ? 'harness' : 'dag' },
+        navTarget: { workspaceId: wsId, nodeId: navNodeId, conversationId, view: (conversationId || navNodeId) ? 'harness' : 'dag' },
       };
     }
     case 'file_lease.conflict':

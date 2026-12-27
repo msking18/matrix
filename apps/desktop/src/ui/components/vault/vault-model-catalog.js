@@ -220,6 +220,7 @@ export function renderVaultModelCatalog(container, ctx, state) {
       h('div', { className: 'mx-inline-actions' }, titleEl, srcBadge),
       mxButton({ label: 'Close', variant: 'ghost', size: 'sm', onClick: () => { cleanup(); state?.onClose ? state.onClose() : container.replaceChildren(); } }),
     ),
+    ...(state?.error ? [h('div', { className: 'mx-tag', dataset: { tone: 'danger' }, role: 'alert' }, `Live model discovery failed: ${state.error}`)] : []),
     h('div', { className: 'mx-catalog-controls' },
       search,
       mxSegmented({ items: CHIPS, value: chip, ariaLabel: 'Model filter', onChange: (v) => { chip = v; paintRows(); } }),

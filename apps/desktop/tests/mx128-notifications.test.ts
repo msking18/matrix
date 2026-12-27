@@ -103,6 +103,29 @@ describe('MX-128 notification system', () => {
     db.close();
   });
 
+  it('NotificationService routes Quick Chat approval.required via conversationId when workspaceId is absent', () => {
+    const db = new DatabaseSync(':memory:');
+    const store = new NotificationStore(db);
+    const bus = new DaemonEventBus();
+    const svc = new NotificationService({ store, eventBus: bus });
+
+    svc.start();
+    bus.publish({
+      topic: 'approval.required',
+      source: 'tool-approval-broker',
+      payload: { approvalId: 'appr-qc-1', toolName: 'run_shell', nodeId: 'qc-test-123' },
+    });
+    const list = store.list();
+    assert.equal(list.length, 1);
+    assert.equal(list[0]?.conversationId, 'qc-test-123');
+    assert.equal(list[0]?.nodeId, undefined);
+    assert.equal(list[0]?.navTarget?.conversationId, 'qc-test-123');
+    assert.equal(list[0]?.navTarget?.nodeId, undefined);
+    assert.equal(list[0]?.navTarget?.view, 'harness');
+    svc.dispose();
+    db.close();
+  });
+
   it('notifications IPC handlers emit notification.updated and manage state', async () => {
     const db = new DatabaseSync(':memory:');
     const store = new NotificationStore(db);

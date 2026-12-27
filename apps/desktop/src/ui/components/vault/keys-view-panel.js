@@ -113,12 +113,13 @@ export async function renderKeysViewPanel(container, ctx) {
     paintTable(Array.isArray(keys) ? keys : []);
   };
 
-  const openCatalog = async (k, source) => {
+  const openCatalog = async (k, source, error) => {
     const res = await ctx.invokeIpc('vault:listKeyModels', { apiKeyId: k.id });
     activeDiscoverId = k.id;
     renderVaultModelCatalog(catalogHost, ctx, {
       ...res,
       source,
+      error,
       onClose: () => { activeDiscoverId = null; catalogHost.replaceChildren(); },
     });
   };
@@ -141,7 +142,8 @@ export async function renderKeysViewPanel(container, ctx) {
         await openCatalog(k, 'saved');
       } else if (kind === 'discover') {
         const disc = await ctx.invokeIpc('vault:discoverModels', { apiKeyId: k.id });
-        await openCatalog(k, disc?.source || 'live');
+        if (disc?.error) ctx.showToast?.(`Discovery failed for ${k.label}: ${disc.error}`, 'error');
+        await openCatalog(k, disc?.source || 'live', disc?.error);
         await ctx.refreshModels?.();
       } else if (kind === 'revoke') {
         openMxConfirmDialog({

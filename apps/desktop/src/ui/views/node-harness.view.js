@@ -14,6 +14,7 @@ import { openPromoteProjectModal } from '../components/modals/workspace-modals.j
 import { openFileViewerModal } from '../components/modals/file-viewer-modal.js';
 import { openUrlActionPopover } from '../components/modals/url-action-popover.js';
 import { openTerminalPopupModal } from '../components/modals/terminal-popup-modal.js';
+import { pickFolderWithFallback } from '../components/modals/folder-picker-modal.js';
 import { formatApiError } from '../components/core/error-formatter.js';
 import { createHarnessTaskBar } from '../components/harness/harness-task-bar.js';
 import { bindHarnessWindowEvents, extractLastPromptTokensFromTx, handleHarnessSlashCommand, persistThreadPrefs, resolveEffectiveHarnessModel, resolveInitialThreadThinking, subscribeHarnessTaskUpdates, sumTx, userEntry } from './node-harness-helpers.js';
@@ -155,7 +156,7 @@ export async function mountNodeHarnessView(container, ctx) {
     onContinue: isReadOnly ? null : () => void handleSubmit({ prompt: 'Continue from where you left off and complete the remaining steps.' }),
     onRollbackCheckpoint: isReadOnly || mode !== 'project' ? null : async () => { try { const r = await ctx.invokeIpc('sandbox:rollbackCheckpoint', { nodeId: node.id }); ctx?.showToast?.(`Rolled back ${r.checkpointId}; reverted ${r.revertedSpans} span(s)`); await reloadTx(true); } catch (e) { ctx?.showToast?.(e instanceof Error ? e.message : String(e), 'error'); } },
     onResolveApproval: (decision) => ctx.invokeIpc('orchestrator:resolveToolApproval', decision),
-    onPickFolder: async (defaultPath) => { const r = await ctx.invokeIpc('dialog:pickFolder', { title: 'Select Target Folder for Quick Chat', defaultPath: defaultPath || undefined }); return r?.cancelled ? null : (r?.path || null); },
+    onPickFolder: (defaultPath) => pickFolderWithFallback(ctx, { title: 'Select Target Folder for Quick Chat', defaultPath: defaultPath || undefined }),
     onQuickChatDirChanged: (dir) => { if (conv && dir) { conv.workingDir = dir; header.syncWorkingDir?.(dir); } },
     shouldAutoScroll: () => trailNav?.isNearBottom?.() ?? true, onTrailChange: () => trailNav?.sync?.(),
     getThinkingVerbosity: () => ctx?.state?.settings?.thinkingVerbosity || 'concise',

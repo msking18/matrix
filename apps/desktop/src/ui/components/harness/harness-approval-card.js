@@ -44,6 +44,7 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
   head.append(left);
 
   let folderIn = null;
+  let browseBtn = null;
   let folderRow = null;
   if (isQuickChat && !isColdResume && !isFileLease) {
     folderRow = mk('div', 'topbar-left', null);
@@ -51,7 +52,7 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     const dirBadge = mk('span', 'badge mono', payload?.isDefaultTempDir ? 'Matrix Temp Folder' : 'Custom Folder');
     folderIn = mk('input', 'input mono', null, { type: 'text', value: String(payload?.workingDir || ''), placeholder: 'Target folder path' });
     Object.assign(folderIn.style, { flex: '1', minWidth: '200px', fontSize: '11px', padding: '4px 8px' });
-    const browseBtn = mk('button', 'btn btn-xs', 'Browse…', { type: 'button' });
+    browseBtn = mk('button', 'btn btn-xs', 'Browse…', { type: 'button' });
     browseBtn.addEventListener('click', async () => {
       const picked = await onPickFolder?.(folderIn.value.trim());
       if (picked) { folderIn.value = picked; dirBadge.textContent = 'Custom Folder'; }
@@ -123,6 +124,8 @@ export function createApprovalCard({ payload, onResolve, onPickFolder }) {
     const ok = Boolean(approved) && action !== 'deny';
     card.classList.toggle('is-approved', ok);
     card.classList.toggle('is-denied', !ok);
+    if (folderIn) folderIn.disabled = true;
+    if (browseBtn) { browseBtn.disabled = true; browseBtn.hidden = true; }
     badge.className = ok ? 'badge badge-openai mono' : 'badge badge-danger mono';
     if (isColdResume) {
       const useFull = action === 'full' || !ok;

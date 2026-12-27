@@ -117,7 +117,7 @@ export interface WorkbenchIpcChannelMap extends SettingsArchiveIpcChannelMap, Ha
   'sandbox:rollbackCheckpoint': { req: { nodeId: string; checkpointId?: string }; res: { rolledBack: boolean; checkpointId: string; revertedSpans: number } };
   'vault:updateKey': { req: UpdateApiKeyInput; res: { updated: boolean; id: string; status: ApiKeyStatus } };
   'vault:deleteKey': { req: { id: string }; res: { deleted: boolean; id: string } };
-  'vault:discoverModels': { req: { apiKeyId: string }; res: { apiKeyId: string; provider: ProviderId; models: DiscoveredModelView[]; source: 'live' | 'catalog' } };
+  'vault:discoverModels': { req: { apiKeyId: string }; res: { apiKeyId: string; provider: ProviderId; models: DiscoveredModelView[]; source: 'live' | 'catalog'; error?: string } };
   'vault:listKeyModels': { req: { apiKeyId: string }; res: { apiKeyId: string; provider: ProviderId; models: KeyModelEntryView[] } };
   'vault:setModelPreferences': {
     req: { modelRecordId?: string; provider?: ProviderId; modelId?: string; isVisible?: boolean; defaultThinkingLevel?: ThinkingLevel };

@@ -74,6 +74,9 @@ describe('MX-126 & MX-127: Transcript Optimization & Multi-API-Key Routing', () 
       );
 
       const available = await listAvailableModels(rt.keysRepo, 'http://127.0.0.1:1', { modelThinkingDefaults: {} });
+      assert.equal(available.some((m) => m.provider === 'gemini'), false);
+      assert.equal(available.some((m) => m.provider === 'anthropic'), false);
+      assert.equal(available.some((m) => m.provider === 'ollama'), true);
       const dsEntries = available.filter((m) => m.provider === 'openrouter' && m.modelId === 'deepseek/deepseek-v4.1-flash-1214');
       assert.equal(dsEntries.length, 2);
       const freeEntry = dsEntries.find((m) => m.apiKeyId === 'key-or-free');

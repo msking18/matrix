@@ -28,7 +28,7 @@ function buildSegments(dirPath) {
 
 /** Opens the Warm Obsidian Glass In-App Directory Browser modal inside `#modal-root`. */
 export function openInAppDirectoryBrowser(ctx, opts = {}) {
-  const { initialPath, title, onSelect } = opts;
+  const { initialPath, title, onSelect, onClose } = opts;
   const root = document.getElementById('modal-root');
   if (!root) return;
   if (activePickerClose) activePickerClose();
@@ -70,7 +70,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
   dlg.append(head, body); bd.append(dlg);
 
   let currentPath = '', parentPath = null, loading = false;
-  const close = () => { window.removeEventListener('keydown', onKey, true); if (activePickerClose === close) activePickerClose = null; bd.remove(); };
+  const close = () => { window.removeEventListener('keydown', onKey, true); if (activePickerClose === close) activePickerClose = null; bd.remove(); onClose?.(); };
   const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); close(); } };
   activePickerClose = close;
   closeBtn.addEventListener('click', close); cancelBtn.addEventListener('click', close);
@@ -132,7 +132,7 @@ export function openInAppDirectoryBrowser(ctx, opts = {}) {
 
   upBtn.addEventListener('click', () => { if (parentPath) void loadDir(parentPath); });
   hiddenCb.addEventListener('change', () => { void loadDir(currentPath || undefined); });
-  selectBtn.addEventListener('click', () => { if (!currentPath) return; const picked = currentPath; close(); onSelect?.(picked); });
+  selectBtn.addEventListener('click', () => { if (!currentPath) return; const picked = currentPath; onSelect?.(picked); close(); });
   mkForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const name = mkInput.value.trim();
@@ -171,4 +171,26 @@ export function attachBrowseButton(ctx, inputEl, { title, onSelect } = {}) {
   treeBtn.addEventListener('click', openTree);
   row.append(inputEl, browseBtn, treeBtn);
   return row;
+}
+
+/** Picks a folder using the native OS dialog, falling back to the In-App Directory Browser when needed. */
+export async function pickFolderWithFallback(ctx, { title, defaultPath } = {}) {
+  const openTree = () => new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => { if (!settled) { settled = true; resolve(val); } };
+    openInAppDirectoryBrowser(ctx, {
+      initialPath: defaultPath || undefined,
+      title,
+      onSelect: (picked) => finish(picked || null),
+      onClose: () => finish(null),
+    });
+  });
+  try {
+    const res = await ctx.invokeIpc('dialog:pickFolder', { title, defaultPath: defaultPath || undefined });
+    if (res?.path) return res.path;
+    if (res?.cancelled && !res?.fallbackRequired) return null;
+    return openTree();
+  } catch {
+    return openTree();
+  }
 }
