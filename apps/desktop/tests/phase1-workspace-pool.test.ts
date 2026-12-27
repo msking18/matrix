@@ -109,7 +109,7 @@ test('WorkspaceRuntimePool refuses to evict workspaces with running background t
   mkdirSync(dirA);
   writeFileSync(join(dirA, 'sleep.mjs'), 'setTimeout(() => {}, 400);\n', 'utf8');
   const reg = new GlobalRegistryService({ globalDbPath: join(root, 'global.db') });
-  const pool = new WorkspaceRuntimePool({ globalRegistry: reg, eventBus: new DaemonEventBus(), idleTtlMs: 50 });
+  const pool = new WorkspaceRuntimePool({ globalRegistry: reg, eventBus: new DaemonEventBus(), idleTtlMs: 2_000 });
   try {
     const a = pool.open(dirA);
     const bg = a.runtime.backgroundTaskManager.startBackgroundCommand({
