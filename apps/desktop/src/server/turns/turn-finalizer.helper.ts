@@ -1,11 +1,11 @@
 /** @fileoverview Turn target resolution, confidence gate, retry/tool dispatch, and outcome finalization helpers. */
 import { randomUUID } from 'node:crypto';
-import type { AgentRole, ChatMessage, ConversationNodeRecord, LLMProviderAdapter, NormalizedToolCall, NormalizedToolDefinition, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
+import type { AgentRole, ApiKeyRecord, ApiKeyStatus, ChatMessage, ConversationNodeRecord, LLMProviderAdapter, NormalizedToolCall, NormalizedToolDefinition, ProviderId } from '../../../../../packages/shared-types/src/index.ts';
 import type { DlpSecretFirewall } from '../../../../../packages/security-vault/src/index.ts';
 import type { ModelPricing } from '../../../../../packages/metering/src/index.ts';
 import type { PersistedTurnView, StartTurnInput, StartTurnResult, TurnStreamEvent, TurnStreamEventType } from '../../ipc/harness-contracts.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
-import { formatApiError } from '../../../../../packages/llm-gateway/src/index.ts';
+import { formatApiError, isAuthGatewayError } from '../../../../../packages/llm-gateway/src/index.ts';
 import { ensureProjectMemoryInitialized } from '../../../../../packages/memory-bridge/src/index.ts';
 import type { SubAgentCompletionReceipt } from '../subagents/subagent-completion.helper.ts';
 import { executeAgentTool, type ToolExecContext } from './tools/agent-tools-executor.ts';
@@ -56,9 +56,18 @@ export function resolveTurnTarget(deps: AgentTurnRunnerDeps, input: StartTurnInp
   const conv = deps.globalRegistry.quickChats.get(convId); if (!conv) throw new Error(`Unknown quick chat conversation "${convId}".`);
   return { scopeKey: `quick_chat:${conv.id}`, turnStore: createQuickChatTurnStore(deps.globalRegistry.quickChats, conv.id), ws: deps.getActiveWorkspace(), conversationId: conv.id, title: conv.title, role: 'planner', provider: input.provider ?? conv.provider, modelId: input.modelId?.trim() || conv.modelId, isTemporary: false };
 }
-/** Attempts context trimming, chat-only fallback, or transient 429/5xx/network backoff when a stream call fails before emitting output. */
-export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOutput: boolean; maxTransientRetries?: number; input: StartTurnInput; history: PersistedTurnView[]; messages: ChatMessage[]; activeTools?: NormalizedToolDefinition[]; msgDeps: Parameters<typeof buildAgentMessages>[2]; emit: EmitFn }): { retry: boolean; activeTools?: NormalizedToolDefinition[]; delayMs?: number } {
+/** Attempts auth failover, context trimming, chat-only fallback, or transient 429/5xx/network backoff when a stream call fails before emitting output. */
+export function tryRecoverStreamError(p: { err: unknown; attempt: number; hasOutput: boolean; maxTransientRetries?: number; apiKeyId?: string | null; provider?: ProviderId; keysRepo?: { listKeys(): ApiKeyRecord[]; updateKeyStatus(id: string, status: ApiKeyStatus): void }; input: StartTurnInput; history: PersistedTurnView[]; messages: ChatMessage[]; activeTools?: NormalizedToolDefinition[]; msgDeps: Parameters<typeof buildAgentMessages>[2]; emit: EmitFn }): { retry: boolean; activeTools?: NormalizedToolDefinition[]; delayMs?: number; nextApiKeyId?: string } {
   if (p.hasOutput) return { retry: false, activeTools: p.activeTools };
+  if (isAuthGatewayError(p.err) && p.apiKeyId && p.keysRepo) {
+    p.keysRepo.updateKeyStatus(p.apiKeyId, 'AUTH_FAILED');
+    const backup = p.keysRepo.listKeys().find((k) => k.id !== p.apiKeyId && k.provider === p.provider && k.status === 'ACTIVE');
+    if (backup) {
+      p.emit('status', { state: 'API_KEY_AUTH_FAILOVER', failedKeyId: p.apiKeyId, nextKeyId: backup.id, message: `API key authentication failed; marked key AUTH_FAILED and switching to backup key "${backup.label}".` });
+      return { retry: true, activeTools: p.activeTools, nextApiKeyId: backup.id };
+    }
+    return { retry: false, activeTools: p.activeTools };
+  }
   const maxTr = Math.max(0, Math.min(10, Math.round(p.maxTransientRetries ?? 2)));
   if (maxTr > 0 && p.attempt < maxTr && isRetryableGatewayError(p.err)) {
     const delayMs = Math.min(8_000, 500 * (2 ** Math.min(p.attempt, 4)));

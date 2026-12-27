@@ -63,6 +63,7 @@ export {
 
 export {
   formatApiError,
+  isAuthGatewayError,
   type FormatApiErrorContext,
   type FormattedApiError,
 } from './adapters/error-formatter.ts';

@@ -160,7 +160,7 @@ export class AgentTurnRunner {
       emit('turn_started', { runId, turnId, mode: input.mode, provider: execTarget.provider, modelId: execTarget.modelId, ...(coord.isStrictCoordinator ? { isStrictCoordinator: true } : {}), ...(ckptId ? { checkpointId: ckptId } : {}) });
       publishTurnBus('turn.started');
       if (sig.aborted) throw sig.reason ?? new Error('AbortError');
-      const { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(execTarget.provider, target.ws, coord.activeApiKeyId, execTarget.modelId);
+      let { adapter, apiKeyId, isFreeTier, fallbackReason } = await this.resolveAdapter(execTarget.provider, target.ws, coord.activeApiKeyId, execTarget.modelId);
       resolvedApiKeyId = apiKeyId; resolvedIsFreeTier = Boolean(isFreeTier);
       const rawMaxSteps = Number(settings?.maxAgentSteps ?? 50);
       const maxSteps = rawMaxSteps === 0 ? 1000 : Math.max(1, Math.min(500, Math.round(rawMaxSteps)));
@@ -241,8 +241,9 @@ export class AgentTurnRunner {
               if (tail.text) { stepText += tail.text; if (usedSubagent) postSubagentText += tail.text; emit('assistant_delta', { text: tail.text }); }
               break;
             } catch (streamErr) {
-              const rec = tryRecoverStreamError({ err: streamErr, attempt, hasOutput: Boolean(stepText || calls.length), maxTransientRetries, input, history, messages, activeTools, msgDeps, emit });
+              const rec = tryRecoverStreamError({ err: streamErr, attempt, hasOutput: Boolean(stepText || calls.length), maxTransientRetries, apiKeyId, provider: execTarget.provider, keysRepo, input, history, messages, activeTools, msgDeps, emit });
               if (!rec.retry) throw streamErr;
+              if (rec.nextApiKeyId) { apiKeyId = rec.nextApiKeyId; resolvedApiKeyId = rec.nextApiKeyId; }
               if (rec.delayMs) await new Promise<void>((r, rej) => { const t = setTimeout(r, rec.delayMs); sig.addEventListener('abort', () => { clearTimeout(t); rej(sig.reason ?? new Error('AbortError')); }, { once: true }); });
               activeTools = rec.activeTools; stepReasoning = ''; pendingThinking = ''; thinkingBlocks.length = 0; stepReasoningDetails.length = 0;
             }

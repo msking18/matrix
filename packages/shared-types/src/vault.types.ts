@@ -6,7 +6,7 @@
 import type { ProviderId } from './provider.types.ts';
 
 /** Operational lifecycle state of an API key in the Matrix vault. */
-export type ApiKeyStatus = 'ACTIVE' | 'COOLDOWN' | 'QUOTA_EXHAUSTED' | 'DISABLED';
+export type ApiKeyStatus = 'ACTIVE' | 'COOLDOWN' | 'QUOTA_EXHAUSTED' | 'AUTH_FAILED' | 'DISABLED';
 
 /** Quota rules governing soft alerts and hard failover circuit breakers for an API key. */
 export interface QuotaPolicy {

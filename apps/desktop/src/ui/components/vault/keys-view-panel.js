@@ -187,7 +187,7 @@ export async function renderKeysViewPanel(container, ctx) {
           ),
         ),
         h('td', { className: 'mx-mono' }, k.keyHint || '—'),
-        h('td', null, mxStatus(isAct ? 'done' : 'paused', { text: k.status })),
+        h('td', null, mxStatus(k.status === 'AUTH_FAILED' ? 'failed' : (isAct ? 'done' : 'paused'), { text: k.status })),
         h('td', { className: 'mx-mono' }, k.isFreeTier ? 'Free ($0)' : 'Paid'),
         h('td', { className: 'mx-mono mx-tabular' }, `${capDaily} / ${capMonthly}`),
         h('td', { className: 'mx-mono' }, k.hardStopOnLimit ? 'Hard stop' : 'Soft warn'),

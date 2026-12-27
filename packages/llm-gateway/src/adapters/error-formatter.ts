@@ -6,6 +6,14 @@ export interface FormatApiErrorContext {
   modelId?: string;
 }
 
+/** Returns `true` when an error indicates an invalid, expired, or revoked API key (HTTP 401/403). */
+export function isAuthGatewayError(err: unknown): boolean {
+  const status = (err as { statusCode?: unknown } | null)?.statusCode;
+  if (status === 401 || status === 403) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /\bHTTP\s*(?:401|403)\b|invalid.?api.?key|api.?key.*expired|unauthorized|authentication.?failed/i.test(msg);
+}
+
 /** Concise 1-line error summary with optional raw detail payload. */
 export interface FormattedApiError {
   summary: string;
@@ -81,7 +89,7 @@ export function formatApiError(rawError: unknown, ctx: FormatApiErrorContext = {
   } else if (status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(`${code} ${text}`)) {
     summary = `${prov} is temporarily overloaded (HTTP ${status || 503}) — Try again shortly or switch models.`;
   } else if (status === 401 || status === 403 || /invalid.?api.?key|unauthorized|forbidden/i.test(text)) {
-    summary = `${prov} authentication failed (HTTP ${status || 401}) — Check your API key in Vault (Ctrl+4).`;
+    summary = `${prov} authentication failed (HTTP ${status || 401}) — Key may be invalid, expired, or revoked. Check your API key in Keys (Ctrl+7).`;
   } else if (status === 404) {
     summary = `${prov} model or endpoint not found (HTTP 404) — Check if ${ctx.modelId || 'this model'} is available.`;
   } else if (status === 400 || status === 422) {

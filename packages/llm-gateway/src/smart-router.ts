@@ -13,6 +13,7 @@ import type {
   QuotaStatusReport,
 } from '../../../shared-types/src/index.ts';
 import { GatewayHttpError } from './adapters/adapter-utils.ts';
+import { isAuthGatewayError } from './adapters/error-formatter.ts';
 
 /** Target provider, model, and API key tuple in a role routing chain. */
 export interface RouteTarget {
@@ -54,18 +55,20 @@ export interface SmartRouterOptions {
   defaultRoutes?: RouteTarget[];
   quotaChecker?: QuotaChecker;
   dlpScrubber?: DlpScrubber;
+  onKeyAuthFailed?: (apiKeyId: string, target: RouteTarget, reason: string) => void | Promise<void>;
 }
 
-function isFailoverEligible(error: unknown): { eligible: boolean; statusCode?: number; reason: string } {
+function isFailoverEligible(error: unknown): { eligible: boolean; authFailed: boolean; statusCode?: number; reason: string } {
+  const authFailed = isAuthGatewayError(error);
   if (error instanceof GatewayHttpError) {
-    const eligible = error.retryable || error.statusCode === 429 || error.statusCode >= 500;
-    return { eligible, statusCode: error.statusCode, reason: error.message };
+    const eligible = authFailed || error.retryable || error.statusCode === 429 || error.statusCode >= 500;
+    return { eligible, authFailed, statusCode: error.statusCode, reason: error.message };
   }
   if (error instanceof Error) {
-    const eligible = /429|QUOTA_EXHAUSTED|rate.?limit/i.test(error.message);
-    return { eligible, reason: error.message };
+    const eligible = authFailed || /429|QUOTA_EXHAUSTED|rate.?limit/i.test(error.message);
+    return { eligible, authFailed, reason: error.message };
   }
-  return { eligible: false, reason: String(error) };
+  return { eligible: authFailed, authFailed, reason: String(error) };
 }
 
 /** Role-pinned multi-provider router with automatic quota and 429/5xx failover. */
@@ -75,6 +78,7 @@ export class SmartRouter {
   private readonly defaultRoutes: RouteTarget[];
   private readonly quotaChecker?: QuotaChecker;
   private readonly dlpScrubber?: DlpScrubber;
+  private readonly onKeyAuthFailed?: SmartRouterOptions['onKeyAuthFailed'];
 
   /** Creates a new `SmartRouter` instance. */
   constructor(options: SmartRouterOptions) {
@@ -83,6 +87,7 @@ export class SmartRouter {
     this.defaultRoutes = options.defaultRoutes ?? [];
     this.quotaChecker = options.quotaChecker;
     this.dlpScrubber = options.dlpScrubber;
+    this.onKeyAuthFailed = options.onKeyAuthFailed;
   }
 
   /** Resolves the ordered fallback chain for a given `AgentRole`. */
@@ -147,6 +152,9 @@ export class SmartRouter {
         return { response, routeTaken: target, failoverEvents };
       } catch (error) {
         const check = isFailoverEligible(error);
+        if (check.authFailed && target.apiKeyId) {
+          await this.onKeyAuthFailed?.(target.apiKeyId, target, check.reason);
+        }
         if (!check.eligible) {
           throw error;
         }
