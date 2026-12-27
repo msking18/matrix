@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.stage_os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            stage_os: win
+            arch: x64
+            pack_script: pack:win
+          - os: macos-14
+            stage_os: mac
+            arch: arm64
+            pack_script: pack:mac
+          - os: macos-13
+            stage_os: mac
+            arch: x64
+            pack_script: pack:mac
+          - os: ubuntu-latest
+            stage_os: linux
+            arch: x64
+            pack_script: pack:linux
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.1'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check modularity & SDK invariants
+        run: npm run check:modularity
+
+      - name: Check design tokens
+        run: npm run check:design-tokens
+
+      - name: Build dist bundle
+        run: npm run build:dist
+
+      - name: Stage pinned Node 24 runtime
+        run: npm run stage:runtime -- --os ${{ matrix.stage_os }} --arch ${{ matrix.arch }}
+
+      - name: Package installer
+        run: npm run ${{ matrix.pack_script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.stage_os }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+
+  publish-draft:
+    name: Create Draft Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            echo "workflow_dispatch without tag ref; skipping draft creation."
+            exit 0
+          fi
+          gh release create "$TAG" release-assets/* \
+            --draft \
+            --title "Matrix $TAG" \
+            --generate-notes

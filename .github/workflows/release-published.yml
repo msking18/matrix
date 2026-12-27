@@ -1,0 +1,55 @@
+name: Notify Website on Release Published
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  dispatch-website:
+    name: Dispatch matrix-release-published
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send repository_dispatch to msking18/matrix-website
+        env:
+          DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          if [[ -z "$DISPATCH_TOKEN" ]]; then
+            echo "WEBSITE_DISPATCH_TOKEN secret not configured; skipping website sync dispatch."
+            exit 0
+          fi
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const ev = JSON.parse(readFileSync(process.env.EVENT_PATH, "utf8"));
+            const r = ev.release;
+            const payload = {
+              event_type: "matrix-release-published",
+              client_payload: {
+                tag: r.tag_name,
+                version: String(r.tag_name || "").replace(/^v/i, ""),
+                published_at: r.published_at,
+                html_url: r.html_url,
+                name: r.name,
+                body: r.body || "",
+                assets: (r.assets || []).map((a) => ({
+                  name: a.name,
+                  browser_download_url: a.browser_download_url,
+                  size: a.size,
+                })),
+              },
+            };
+            const res = await fetch("https://api.github.com/repos/msking18/matrix-website/dispatches", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${process.env.DISPATCH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+                "User-Agent": "matrix-release-dispatcher",
+              },
+              body: JSON.stringify(payload),
+            });
+            if (!res.ok) {
+              console.error(`Dispatch failed: HTTP ${res.status} ${await res.text()}`);
+              process.exit(1);
+            }
+            console.log(`Dispatched matrix-release-published for ${r.tag_name}`);
+          '
