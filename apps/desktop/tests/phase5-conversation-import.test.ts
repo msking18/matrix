@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   ApiKeysRepository, applyMigrations, DagRepository, MatrixDatabase,
   ProvenanceRepository, TurnsRepository, UsageLedgerRepository,
@@ -48,7 +49,7 @@ describe('Phase 5: External Conversation Importers, DLP & Read-Only Forking', ()
       const pLogs = join(brainDir, parentId, '.system_generated', 'logs');
       const cLogs = join(brainDir, childId, '.system_generated', 'logs');
       mkdirSync(pLogs, { recursive: true }); mkdirSync(cLogs, { recursive: true });
-      const wsUri = `file:///${h.wsDir.replace(/\\/g, '/')}`;
+      const wsUri = pathToFileURL(h.wsDir).href;
       writeJsonl(join(pLogs, 'transcript.jsonl'), [
         { type: 'USER_INPUT', source: 'USER', created_at: '2026-11-28T10:00:01Z', content: `<USER_REQUEST>Build auth middleware</USER_REQUEST>\nActive Workspaces:\n- ${h.wsDir}` },
         { type: 'PLANNER_RESPONSE', source: 'MODEL', created_at: '2026-11-28T10:00:05Z', model: 'gemini-3-pro', thinking: 'Delegating unit tests to worker.', content: 'Spawning test worker.', input_tokens: 1200, cache_read_tokens: 400, output_tokens: 250, tool_calls: [{ name: 'invoke_subagent', args: { task: 'Write auth tests' } }] },

@@ -20,7 +20,11 @@ describe('Windows-safe provenance path normalization', () => {
   it('normalizes slashes, preserves @ext anchors, folds drive-letter case, and canonicalizes disk casing', async () => {
     assert.equal(normalizeProvenancePath(undefined, '  .\\src\\Core\\App.ts  '), 'src/Core/App.ts');
     assert.equal(normalizeProvenancePath('D:\\Workspace', '@ext/shared\\utils\\math.ts'), '@ext/shared/utils/math.ts');
-    assert.equal(normalizeProvenancePath('D:\\Workspace\\Repo', 'd:/Workspace/Repo/src/a.ts'), 'src/a.ts');
+    if (process.platform === 'win32') {
+      assert.equal(normalizeProvenancePath('D:\\Workspace\\Repo', 'd:/Workspace/Repo/src/a.ts'), 'src/a.ts');
+    } else {
+      assert.equal(normalizeProvenancePath('/workspace/repo', '/workspace/repo/src/a.ts'), 'src/a.ts');
+    }
     assert.equal(provenancePathKey('src/App.ts', true), 'src/app.ts');
     assert.equal(provenancePathKey('src/App.ts', false), 'src/App.ts');
 

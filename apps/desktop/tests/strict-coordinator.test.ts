@@ -240,7 +240,9 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
   });
 
   it('Quick Chat resolves relative targetDir against fallbackDir, keeps workingDir on Allow Once, blocks app.asar, and exposes background', async () => {
-    const scratch = 'C:\\Users\\foo\\.matrix\\temp\\quick-chat\\imp-1';
+    const scratch = process.platform === 'win32' ? 'C:\\Users\\foo\\.matrix\\temp\\quick-chat\\imp-1' : '/tmp/foo/.matrix/temp/quick-chat/imp-1';
+    const otherDir = process.platform === 'win32' ? 'C:\\Temp\\other' : '/tmp/other';
+    const otherFile = process.platform === 'win32' ? 'C:\\Temp\\other\\note.txt' : '/tmp/other/note.txt';
     const tgt = resolveQuickChatCallTarget({ id: '1', name: 'read_file', arguments: { filePath: 'a.txt', targetDir: '.' } }, scratch);
     assert.equal(tgt.proposedDir, scratch);
 
@@ -255,8 +257,8 @@ describe('Strict Coordinator & Fast-Path Delegation', () => {
       setWorkspacePolicy: (_id: string, patch: Record<string, unknown>) => { updates.push(patch); },
     };
     const auth = createQuickChatToolAuthorizer({ runId: 'r2', conversationId: 'imp-1', quickChatStore: store, approvalBroker: broker, signal: new AbortController().signal, emitStatus: () => {} });
-    const p = auth('fileRead', { id: '2', name: 'read_file', arguments: { filePath: 'C:\\Temp\\other\\note.txt' } });
-    broker.resolveApproval(ids[0]!, { approved: true, alwaysAllow: false, workingDir: 'C:\\Temp\\other' });
+    const p = auth('fileRead', { id: '2', name: 'read_file', arguments: { filePath: otherFile } });
+    broker.resolveApproval(ids[0]!, { approved: true, alwaysAllow: false, workingDir: otherDir });
     const res = await p;
     assert.equal(res.allowed, true);
     assert.equal(updates.length, 0);

@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -90,7 +90,7 @@ test('reads v3.2.0 stores/<slug>-<hash12>.db, global.db, and AG_MEMORY_DATA_DIR 
 });
 
 test('resolves projects_index.json fallback and legacy memory_nodes + dead_ends columns', () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'matrix-agidx-'));
+  const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), 'matrix-agidx-')));
   try {
     const dataRoot = join(tempRoot, 'ag-data');
     const wsIndexed = join(tempRoot, 'ws-indexed');

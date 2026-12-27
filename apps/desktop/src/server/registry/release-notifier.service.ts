@@ -7,7 +7,7 @@ import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.t
 import type { MatrixSettings } from './matrix-settings.helper.ts';
 
 const RELEASE_STATE_KEY = 'release_state';
-const DEFAULT_FEED_URL = 'https://matrix-website.pages.dev/data/releases.json';
+const DEFAULT_FEED_URL = 'https://matrix-website-4s7.pages.dev/data/releases.json';
 const DEFAULT_GITHUB_REPO = 'msking18/matrix';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 6000;

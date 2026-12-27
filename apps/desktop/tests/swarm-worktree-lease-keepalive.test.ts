@@ -30,7 +30,7 @@ describe('Finding 3 & 5: Worktree EBUSY stopScopedProcesses, FileLeaseGuard & Da
     const rt = new WorkspaceRuntime({ workspaceDir: repo, masterPassphrase: 'pw', seedDemo: false });
     let rootBgId = '', wtBgId = '';
     try {
-      const rootBg = rt.backgroundTaskManager.startBackgroundCommand({ command: `node "${join(repo, 'keepalive.mjs')}"`, cwd: repo, bypassSandbox: true });
+      const rootBg = rt.backgroundTaskManager.startBackgroundCommand({ command: `node -e "setTimeout(() => {}, 15000)"`, cwd: repo, bypassSandbox: true });
       assert.equal(rootBg.ok, true);
       rootBgId = rootBg.taskId!;
       const adapter = createMockAdapter(async function* (req: LLMChatRequest) {
@@ -40,7 +40,7 @@ describe('Finding 3 & 5: Worktree EBUSY stopScopedProcesses, FileLeaseGuard & Da
       const deps = (rt.swarmOrchestrator as unknown as { deps: { resolveAdapter?: unknown; executeTool?: unknown } }).deps;
       deps.resolveAdapter = async () => ({ adapter, apiKeyId: null });
       deps.executeTool = async (ctx, call) => {
-        wtBgId = rt.backgroundTaskManager.startBackgroundCommand({ command: `node "${join(repo, 'keepalive.mjs')}"`, cwd: ctx.workspaceDir!, bypassSandbox: true }).taskId!;
+        wtBgId = rt.backgroundTaskManager.startBackgroundCommand({ command: `node -e "setTimeout(() => {}, 15000)"`, cwd: ctx.workspaceDir!, bypassSandbox: true }).taskId!;
         return worktreeWriteTool(ctx, call);
       };
       const snap = await rt.swarmOrchestrator.spawnSwarm({ projectId: rt.projectId, title: 'Worktree EBUSY', isolationMode: 'worktree', workers: [{ id: 'w-ebusy', name: 'w-ebusy', role: 'coder' }] });
@@ -58,7 +58,7 @@ describe('Finding 3 & 5: Worktree EBUSY stopScopedProcesses, FileLeaseGuard & Da
     mgr.setWorkspaceDir(repo);
     let wtBgId = '';
     try {
-      const rootBg = bgMgr.startBackgroundCommand({ command: `node "${join(repo, 'keepalive.mjs')}"`, cwd: repo, bypassSandbox: true });
+      const rootBg = bgMgr.startBackgroundCommand({ command: `node -e "setTimeout(() => {}, 15000)"`, cwd: repo, bypassSandbox: true });
       assert.equal(rootBg.ok, true);
       let step = 0;
       const adapter = createMockAdapter(async function* () {
@@ -71,7 +71,7 @@ describe('Finding 3 & 5: Worktree EBUSY stopScopedProcesses, FileLeaseGuard & Da
         sig: new AbortController().signal, isolation: 'worktree', emitProgress: () => undefined,
         resolveAdapter: async () => ({ adapter, apiKeyId: null }),
         executeTool: async (ctx) => {
-          wtBgId = bgMgr.startBackgroundCommand({ command: `node "${join(repo, 'keepalive.mjs')}"`, cwd: ctx.workspaceDir!, bypassSandbox: true }).taskId!;
+          wtBgId = bgMgr.startBackgroundCommand({ command: `node -e "setTimeout(() => {}, 15000)"`, cwd: ctx.workspaceDir!, bypassSandbox: true }).taskId!;
           writeFileSync(join(ctx.workspaceDir!, 'sub.txt'), 'ok\n', 'utf8');
           return { output: 'wrote', editedFile: 'sub.txt' };
         },

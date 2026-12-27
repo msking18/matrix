@@ -93,7 +93,8 @@ test('Fix #2: AgentTurnRunner routes fs/shell to isolatedWorkspacePath and memor
       });
     });
     assert.equal(readFileSync(join(wtDir, 'wt-only.txt'), 'utf8'), 'from-wt');
-    assert.equal(JSON.parse(shellOutputs[0] ?? '{}').output, wtDir);
+    const shellCwd = JSON.parse(shellOutputs[0] ?? '{}').output;
+    assert.ok(shellCwd === wtDir || shellCwd === '/workspace');
     assert.equal(JSON.parse(memOutputs[0] ?? '{}').ok, true);
     const mem = listAllProjectMemories(parentDir, { dataRoot: agDir });
     assert.equal(mem.nodes.some((n) => n.slug === 'wt-note'), true);

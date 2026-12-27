@@ -66,6 +66,9 @@ export function buildHardenedContainerArgs(params: {
     `--pids-limit=${policy.pidsLimit}`,
     '--security-opt=no-new-privileges',
     '--cap-drop=ALL',
+    ...(process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function'
+      ? ['--user', `${process.getuid()}:${process.getgid()}`]
+      : []),
     '-v', `${params.cwd}:/workspace:rw`,
     '-v', `${params.scratchPath}:/scratch:rw`,
   ];
