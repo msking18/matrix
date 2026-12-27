@@ -12,6 +12,7 @@ import {
 import { renderFinOpsTab, renderHarnessTab, renderModelsTab } from '../components/settings/settings-tabs-core.js';
 import { renderAppearanceTab, renderDataArchiveTab, renderShortcutsTab } from '../components/settings/settings-tabs-extra.js';
 import { renderApiTab } from '../components/settings/settings-tab-api.js';
+import { renderUpdatesTab } from '../components/settings/settings-tab-updates.js';
 
 export { applyAppearanceSettings };
 
@@ -24,6 +25,7 @@ const SECTIONS = [
   ['api', 'API & Webhooks'],
   ['shortcuts', 'Shortcuts'],
   ['archive', 'Data & Archive'],
+  ['updates', 'Updates & Diagnostics'],
 ];
 
 /** Mounts the merged Settings screen (`Ctrl+,`) into `container`. */
@@ -130,8 +132,9 @@ export async function mountSettingsView(container, ctx, opts = {}) {
   const navBtns = new Map();
   const syncControls = () => {
     const isWsPolicy = activeTab === 'workspace-policy';
-    scopeCtrl.hidden = isWsPolicy;
-    resetOvBtn.hidden = isWsPolicy || scope !== 'project';
+    const isGlobalOnly = isWsPolicy || activeTab === 'updates';
+    scopeCtrl.hidden = isGlobalOnly;
+    resetOvBtn.hidden = isGlobalOnly || scope !== 'project';
     resetWsBtn.hidden = !isWsPolicy || !hasWs;
     for (const [id, b] of navBtns) {
       if (id === activeTab) b.setAttribute('aria-current', 'page');
@@ -232,6 +235,7 @@ export async function mountSettingsView(container, ctx, opts = {}) {
     else if (activeTab === 'workspace-policy') await renderWorkspacePolicyPane({ pane, ctx, state: wsState, effectiveSettings: snap.effective, onSave: () => { void flushWorkspaceSave(); } });
     else if (activeTab === 'api') await renderApiTab(pane, draft, setField, ctx);
     else if (activeTab === 'shortcuts') renderShortcutsTab(pane, draft, setField, fieldCtx);
+    else if (activeTab === 'updates') await renderUpdatesTab(pane, draft, setField, ctx);
     else await renderDataArchiveTab(pane, draft, ctx, handleImport, () => renderTab());
   };
 

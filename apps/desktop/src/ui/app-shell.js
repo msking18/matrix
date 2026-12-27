@@ -25,11 +25,12 @@ import { createShellNavHistory } from './components/shell/shell-nav-history.js';
 import { openTerminalPopupModal } from './components/modals/terminal-popup-modal.js';
 import { mountNotificationCenter } from './components/shell/notification-center.js';
 import { bindAutoInputTooltips } from './components/core/input-tooltip.helper.js';
+import { checkStartupUpdateBadge } from './components/modals/release-overview-modal.js';
 
 const VIEW_MOUNTERS = { launchpad: mountLaunchpadView, dag: mountDagCanvasView, provenance: mountProvenanceBlameView, finops: mountFinOpsHardwareView, vault: mountVaultMcpView, swarms: mountSwarmControlView, automations: mountAutomationsStudioView, harness: mountNodeHarnessView, settings: mountSettingsView, 'workspace-settings': mountWorkspaceSettingsView };
 const VIEW_ORDER = ['dag', 'provenance', 'finops', 'vault', 'swarms', 'automations'];
 const CONV_PANEL_VIEWS = new Set(['dag', 'harness', 'swarms']);
-const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate']);
+const GLOBAL_IPC_NO_WS = new Set(['workspace:openPooled', 'workspace:closePooled', 'workspace:listOpen', 'workspace:getActivity', 'approvals:listPending', 'workspace:listRegistry', 'workspace:switchProject', 'project:openOrCreate', 'release:checkUpdates', 'release:dismissUpdate', 'release:listBackups', 'release:createBackup', 'release:stageRestore', 'release:cancelPendingRestore', 'diagnostics:buildBugReport']);
 const VIEW_TITLES = { launchpad: 'Home', dag: 'Graph', provenance: 'Provenance', finops: 'Usage', vault: 'Tools', swarms: 'Swarms', automations: 'Automations', settings: 'Settings', 'workspace-settings': 'Settings' };
 
 /** Invokes a typed control-plane IPC channel over `POST /api/ipc` with Bearer/cookie auth. */
@@ -286,6 +287,7 @@ export function createAppController() {
     if (init.workspaceId) await switchWorkspace(init.workspaceId, { skipViewSwitch: true });
     await Promise.all([...(init.workspaceId ? [] : [loadHealth(), loadWorkspaceContext()]), refreshQuickChats(), syncPooledActivity(ctx, projectBar)]);
     syncTelemetryInterval();
+    checkStartupUpdateBadge(ctx, document.getElementById('sb-update-btn'));
     if (init.nodeId) await openNodeHarness(init.nodeId);
     else await Promise.all([refreshTopTelemetry(), switchView(init.view || (state.workspaceDir && state.settings?.defaultStartView === 'dag' ? 'dag' : 'launchpad'))]);
   }).catch((err) => {

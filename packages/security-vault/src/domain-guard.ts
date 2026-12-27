@@ -41,7 +41,7 @@ const DEFAULT_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 const PROTECTED_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /(^|[/\\])matrix\.db(-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to encrypted Matrix vault database is forbidden' },
-  { pattern: /(^|[/\\])global(?:-pre-vault-v2[^/\\\s'"]*)?\.db(?:-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to Matrix global vault database is forbidden' },
+  { pattern: /(^|[/\\])global(?:-[A-Za-z0-9._-]+)?\.db(?:-wal|-shm)?($|[\s"'/\\])/i, reason: 'Access to Matrix global vault database is forbidden' },
   { pattern: /(^|[/\\])(?:\.vault-key\.lock|vault\.key(?:\.dpapi)?)($|[\s"'/\\])/i, reason: 'Access to Matrix vault master key file is forbidden' },
   { pattern: /(^|[/\\])userdata([/\\]|$)/i, reason: 'Access to Electron userData vault directory is forbidden' },
   { pattern: /(^|[/\\])\.matrix(?![/\\](?:rules|skills|macros|automations|plugins|scratch|temp[/\\]quick-chat)(?:[/\\]|$))([/\\]|$)/i, reason: 'Access to internal .matrix runtime directory is forbidden' },

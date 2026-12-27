@@ -65,6 +65,8 @@ async function collectItems(ctx) {
     { group: 'Actions', prefix: '>', title: 'Navigate back', ic: 'chevron-left', kbd: sc.navBack || '', run: () => void ctx.navBack?.() },
     { group: 'Actions', prefix: '>', title: 'Navigate forward', ic: 'chevron-right', kbd: sc.navForward || '', run: () => void ctx.navForward?.() },
     { group: 'Actions', prefix: '>', title: 'Refresh telemetry', ic: 'refresh', run: () => void ctx.refreshTopTelemetry?.() },
+    { group: 'Actions', prefix: '>', title: 'Check for updates', ic: 'refresh', run: () => { if (ctx.state) ctx.state.settingsTab = 'updates'; void ctx.switchView?.('settings'); } },
+    { group: 'Actions', prefix: '>', title: 'Report a bug', ic: 'failed', run: () => { if (ctx.state) ctx.state.settingsTab = 'updates'; void ctx.switchView?.('settings'); } },
   );
   return items;
 }

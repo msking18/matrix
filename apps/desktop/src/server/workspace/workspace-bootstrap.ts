@@ -22,6 +22,7 @@ import { WorkspaceRuntimePool } from './workspace-runtime-pool.ts';
 import { ChatWorktreeService } from './chat-worktree-service.ts';
 import { cleanupRegisteredProjectCheckpoints } from './checkpoint-cleanup.helper.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
+import { ReleaseNotifierService } from '../registry/release-notifier.service.ts';
 import { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import { NotificationService } from '../notifications/notification-service.ts';
 import { WebhookDispatcher } from '../api/webhook-dispatcher.ts';
@@ -54,7 +55,7 @@ export interface BootstrappedControlPlane {
   workspaceDir: string; dbPath: string; projectId: string;
   db: MatrixDatabase; vaultDb: MatrixDatabase; keysRepo: ApiKeysRepository; globalRegistry: GlobalRegistryService;
   router: DesktopIpcRouter; turnRunner: AgentTurnRunner;
-  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; pluginManager: PluginManagerService; pluginHost: PluginProcessHost; pluginHookEngine: PluginHookEngine; cronScheduler: DaemonCronScheduler; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; mcpOAuth?: McpOAuthService;
+  pool: WorkspaceRuntimePool; eventBus: DaemonEventBus; webhookDispatcher: WebhookDispatcher; pluginManager: PluginManagerService; pluginHost: PluginProcessHost; pluginHookEngine: PluginHookEngine; cronScheduler: DaemonCronScheduler; approvalBroker: ToolApprovalBroker; taskMutationTracker: TaskMutationTracker; worktreeService: ChatWorktreeService; releaseNotifier: ReleaseNotifierService; mcpOAuth?: McpOAuthService;
   resolveRuntime(workspaceId?: string): WorkspaceRuntime;
   rebindWorkspace(dir: string, forcedDbPath?: string): Promise<void>;
   getProvenanceTreemap(workspaceId?: string): RepositoryProvenanceTreemap;
@@ -71,6 +72,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
   const effectiveSeedDemo = isProd ? false : options.seedDemo;
   const initialDir = options.workspaceDir === null ? null : resolve(options.workspaceDir ?? process.cwd());
   const globalRegistry = openGlobalRegistry({ ...options, seedDemo: effectiveSeedDemo }, initialDir);
+  const releaseNotifier = new ReleaseNotifierService({ rawDb: globalRegistry.rawDb, getSettings: () => globalRegistry.settings.getGlobalSettings() });
   const eventBus = new DaemonEventBus();
   const notificationService = new NotificationService({ store: globalRegistry.notifications, eventBus });
   notificationService.start();
@@ -166,7 +168,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       unloadLocalModel: createUnloadLocalModelHandler(resolveRuntime),
       workbench: createWorkbenchIpcHandlers({
         getRuntime: resolveRuntime, rebindWorkspace, globalRegistry, fsDialog, approvalBroker, taskMutationTracker, eventBus, turnRunner,
-        pool, worktreeService, syncOpenedWorkspace, pluginManager, pluginHost, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
+        pool, worktreeService, syncOpenedWorkspace, pluginManager, pluginHost, releaseNotifier, runInWorkspaceScope: (wsId, fn) => workspaceScope.run(wsId, fn),
       }),
     });
 
@@ -185,7 +187,7 @@ export async function bootstrapWorkspaceControlPlane(options: BootstrapWorkspace
       get workspaceDir() { return resolveRuntime().workspaceDir; }, get dbPath() { return resolveRuntime().dbPath; },
       get projectId() { return resolveRuntime().projectId; }, get db() { return resolveRuntime().db; },
       get vaultDb() { return globalRegistry.vault.vaultDb; }, get keysRepo() { return globalRegistry.vault.keysRepo; },
-      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, cronScheduler, approvalBroker, taskMutationTracker, worktreeService, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
+      globalRegistry, router, turnRunner, pool, eventBus, webhookDispatcher, pluginManager, pluginHost, pluginHookEngine, cronScheduler, approvalBroker, taskMutationTracker, worktreeService, releaseNotifier, mcpOAuth, resolveRuntime, rebindWorkspace, ...provenance,
       close: () => {
         closed = true;
         if (bootCleanupTimer) clearImmediate(bootCleanupTimer);

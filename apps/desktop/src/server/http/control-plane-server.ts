@@ -8,6 +8,7 @@ import type { Duplex } from 'node:stream';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 import type { DesktopIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import { generateSessionToken } from './daemon-auth.helper.ts';
 import { requireSessionPrincipal, resolveRequestPrincipal } from '../api/api-auth.helper.ts';
@@ -147,7 +148,7 @@ export class ControlPlaneServer {
 
       let url: URL;
       try { url = new URL(req.url ?? '/', addr.url); } catch { sendJson(res, 400, { ok: false, error: 'Malformed request URL' }); return; }
-      if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
+      if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, version: MATRIX_VERSION, pid: process.pid, workspaceDir: plane.workspaceDir || null, projectId: plane.projectId || null }); return; }
       if (await handleMcpOAuthRoute(req, res, url, plane.mcpOAuth)) return;
       const isProtected = isProtectedApiPath(url.pathname, req.method ?? 'GET');
       const principal = isProtected ? resolveRequestPrincipal(req, this.authToken, plane.globalRegistry.apiTokens) : null;

@@ -36,6 +36,8 @@ import { createApiIpcHandlers } from './api-ipc-handlers.ts';
 import { createPluginsIpcHandlers } from './plugins-ipc-handlers.ts';
 import { createAutomationsV2IpcHandlers } from './automations-v2-ipc-handlers.ts';
 import { createNotificationsIpcHandlers } from './notifications-handlers.ts';
+import { createReleaseDiagnosticsHandlers } from './release-diagnostics-handlers.ts';
+import type { ReleaseNotifierService } from '../registry/release-notifier.service.ts';
 import type { PluginManagerService } from '../plugins/plugin-manager-service.ts';
 import type { PluginProcessHost } from '../plugins/plugin-process-host.ts';
 import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
@@ -43,7 +45,7 @@ import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 export interface WorkbenchIpcHandlerDeps {
   getRuntime: (workspaceId?: string) => WorkspaceRuntime; rebindWorkspace: (nextDir: string) => Promise<void>; globalRegistry: GlobalRegistryService; fsDialog: FsDialogService; approvalBroker?: ToolApprovalBroker; taskMutationTracker?: TaskMutationTracker; eventBus?: DaemonEventBus;
   pool?: WorkspaceRuntimePool; worktreeService?: ChatWorktreeService; syncOpenedWorkspace?: (rt: WorkspaceRuntime) => Promise<void>;
-  pluginManager?: PluginManagerService; pluginHost?: PluginProcessHost;
+  pluginManager?: PluginManagerService; pluginHost?: PluginProcessHost; releaseNotifier?: ReleaseNotifierService;
   runInWorkspaceScope?: <T>(workspaceId: string | undefined, fn: () => Promise<T>) => Promise<T>;
   turnRunner: { startTurn(input: StartTurnInput): Promise<StartTurnResult>; abortAndAwaitScope(scopeKey: string): Promise<boolean>; getActiveRunId?(scopeKey: string): string | undefined; sendSubAgentMessage(subagentId: string, prompt: string): Promise<WorkbenchIpcChannelMap['subagent:sendMessage']['res']> };
 }
@@ -81,6 +83,7 @@ export function createWorkbenchIpcHandlers(
     ...createApiIpcHandlers({ globalRegistry }),
     ...createAutomationsV2IpcHandlers({ getRuntime, globalRegistry }),
     ...createNotificationsIpcHandlers({ store: globalRegistry.notifications, eventBus: deps.eventBus }),
+    ...createReleaseDiagnosticsHandlers({ globalRegistry, releaseNotifier: deps.releaseNotifier }),
     ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost, globalRegistry }) : ({} as Record<string, never>)),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })

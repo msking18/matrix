@@ -8,7 +8,9 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 import type { WorkspaceRegistryItem } from '../../ipc/harness-contracts.ts';
+import { applyPendingGlobalDbRestore, ensurePreUpgradeGlobalDbBackup } from './db-migration-backup.helper.ts';
 import {
   ensureWorkspaceRegistrySchema,
   findWorkspaceDir,
@@ -56,7 +58,9 @@ export class GlobalRegistryService {
     const isFileUri = this.#dbPath.startsWith('file:');
     if (!isMemory && !isFileUri) {
       mkdirSync(dirname(this.#dbPath), { recursive: true });
+      applyPendingGlobalDbRestore(this.#dbPath);
     }
+    const existedBeforeOpen = !isMemory && !isFileUri && existsSync(this.#dbPath);
 
     this.#db = new DatabaseSync(this.#dbPath);
     this.#db.exec('PRAGMA busy_timeout = 5000;');
@@ -65,6 +69,7 @@ export class GlobalRegistryService {
     ensureWorkspaceRegistrySchema(this.#db);
     this.#quickChats = new QuickChatStore(this.#db, resolveQuickChatTempRoot(this.#dbPath));
     this.#settings = new GlobalSettingsStore(this.#db);
+    ensurePreUpgradeGlobalDbBackup(this.#db, this.#dbPath, MATRIX_VERSION, existedBeforeOpen);
     this.apiTokens = new ApiTokensStore(this.#db);
     this.automationInbox = new AutomationInboxStore(this.#db);
     this.notifications = new NotificationStore(this.#db);

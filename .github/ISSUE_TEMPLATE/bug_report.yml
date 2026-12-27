@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a bug, crash, or unexpected behavior in Matrix Desktop or CLI.
+title: "[Bug] v1.0.0: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Matrix Version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating System & Architecture
+      placeholder: "win32 10.0.26100 (x64) / darwin arm64 / linux x64"
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider / Model (if relevant)
+      placeholder: "e.g. gemini/gemini-2.5-pro, openrouter/..."
+    validations:
+      required: false
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Clear steps to trigger the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Scrubbed Diagnostics Bundle
+      description: Paste output from Settings -> Updates & Diagnostics -> Generate & Copy Diagnostics. Never include API keys or secrets.
+      render: markdown
+    validations:
+      required: false
