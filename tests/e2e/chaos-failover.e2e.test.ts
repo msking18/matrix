@@ -115,7 +115,7 @@ test('Scenario 2: 3-strike dead-end -> .ag-memory-mcp SQLite -> hot-swap & 120K-
     },
     compileHandoff: async (p) => formatHandoffMarkdown(compileCognitiveHandoff({
       activeFeatureGoal: 'Resolve router.ts compile error', previousModelId: p.previousModelId,
-      nextModelId: p.nextModelId, handoffReason: p.reason, architectureNodes: reader.getHydratedStatus('D:/Media/Projects/Gemini/Matrix').architectureNodes,
+      nextModelId: p.nextModelId, handoffReason: p.reason, architectureNodes: reader.getHydratedStatus('/workspace/matrix').architectureNodes,
       dirtyFiles: ['src/router.ts'], fileMemories: [], deadEnds: reader.checkDeadEnds('TS2322'), nextMicroTask: p.nextMicroTask,
     })),
   };

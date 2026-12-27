@@ -1,7 +1,7 @@
 # Matrix Desktop UI — Architecture, Design System & Component Reference
 
 > **Purpose:** Comprehensive, code-accurate reference for a UI/UX & Design System overhaul of Matrix (`apps/desktop/src/ui`).  
-> **Codebase Snapshot:** `D:\Media\Projects\Gemini\Matrix` (`apps/desktop/src/ui/`)  
+> **Codebase Snapshot:** `<repo-root>` (`apps/desktop/src/ui/`)  
 > **Visual Reference:** All 21 `1440×900` screenshots are in [`./screenshots/`](./screenshots/).
 
 ---

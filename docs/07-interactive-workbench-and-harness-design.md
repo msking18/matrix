@@ -1,7 +1,7 @@
 # 07 — Interactive Workbench, Graphical Node Canvas, Full-Viewport Streaming Harness & Customizations Design (ADR D14)
 
 > **Status:** Validated Design Specification (`ADR D14`)
-> **Workspace:** `D:\Media\Projects\Gemini\Matrix`
+> **Workspace:** `<repo-root>`
 > **Architecture Baseline:** Option A — Modular Monolith + Unidirectional SSE + Hybrid SQLite & File Config
 
 ---
