@@ -18,12 +18,22 @@ Local-first control plane for multi-model agentic coding. One governed runtime f
 
 Download the self-contained installer for your platform from [GitHub Releases](https://github.com/msking18/matrix/releases):
 
-- **Windows (x64):** `Matrix-Setup-1.0.0-x64.exe`
+- **Windows (x64):** `Matrix-1.0.0-win-x64.exe`
 - **macOS (Apple Silicon):** `Matrix-1.0.0-arm64.dmg`
-- **macOS (Intel):** `Matrix-1.0.0-x64.dmg`
-- **Linux (x64):** `Matrix-1.0.0-x86_64.AppImage`
+- **macOS (Intel):** `Matrix-1.0.0.dmg`
+- **Linux (x64):** `Matrix-1.0.0.AppImage`
 
 Every desktop installer bundles a SHA-256 verified Node `24.13.1` runtime — no native build tools required.
+
+### Uninstalling & Data Cleanup
+
+Uninstalling Matrix removes only the application binaries and shortcuts. It intentionally preserves `~/.matrix/` and the OS Keychain / DPAPI vault master key so manual version upgrades and reinstalls do not wipe your API keys, conversations, or settings.
+
+To perform a complete wipe:
+
+- **Windows:** Uninstall via Windows **Installed Apps**, then delete `%USERPROFILE%\.matrix` (removes both `global.db` and `vault.key.dpapi`).
+- **macOS:** Delete `/Applications/Matrix.app`, delete `~/.matrix`, and run `security delete-generic-password -s matrix.agent.harness -a vault-master-key-v2`.
+- **Linux:** Delete the `.AppImage`, delete `~/.matrix`, and run `secret-tool clear service matrix.agent.harness account vault-master-key-v2`.
 
 ### Development & Source Build
 

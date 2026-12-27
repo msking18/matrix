@@ -63,6 +63,7 @@ export interface ElectronBuilderConfig {
   win: WindowsPackagingTarget;
   mac: MacPackagingTarget;
   linux: LinuxPackagingTarget;
+  toolsets: { appimage: '1.0.3' };
   fuses: ElectronFusesConfig;
 }
 
@@ -124,6 +125,9 @@ export function buildElectronPackagingConfig(): ElectronBuilderConfig {
       target: [{ target: 'AppImage', arch: ['x64', 'arm64'] }],
       category: 'Development',
       icon: 'resources/icon.png',
+    },
+    toolsets: {
+      appimage: '1.0.3',
     },
     fuses: {
       runAsNode: false,
