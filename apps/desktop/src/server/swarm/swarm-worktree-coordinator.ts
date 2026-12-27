@@ -35,6 +35,7 @@ export class SwarmWorktreeCoordinator {
   private readonly gitAdapter: GitProvenanceAdapter;
   private readonly chatWorktreeService: ChatWorktreeService;
   private readonly reconciler: SwarmMergeReconciler;
+  private readonly provisionLocks = new Map<string, Promise<unknown>>();
 
   constructor(
     runner: VcsCommandRunner = execVcsRunner,
@@ -53,27 +54,37 @@ export class SwarmWorktreeCoordinator {
     return this.gitAdapter.detect(workspaceDir);
   }
 
-  /** Provisions an isolated worker worktree, pinning memoryWorkspaceDir to workspaceDir. */
+  /** Provisions an isolated worker worktree, serializing per repo to avoid Windows `.git/*.lock` races. */
   async provisionWorkerWorktree(params: {
     workspaceDir: string;
     swarmId: string;
     workerId: string;
     workerName: string;
   }): Promise<SwarmWorkerWorktree> {
-    if (!(await this.gitAdapter.detect(params.workspaceDir))) {
-      throw new Error(`Workspace is not a Git repository: ${params.workspaceDir}`);
+    const key = path.resolve(params.workspaceDir).toLowerCase();
+    const prev = this.provisionLocks.get(key) ?? Promise.resolve();
+    const run = prev.catch(() => {}).then(async () => {
+      if (!(await this.gitAdapter.detect(params.workspaceDir))) {
+        throw new Error(`Workspace is not a Git repository: ${params.workspaceDir}`);
+      }
+      const branchOrTaskName = `swarm-${params.swarmId}-${params.workerId}`;
+      const handle = await this.gitAdapter.createIsolatedWorkspace(params.workspaceDir, branchOrTaskName);
+      return {
+        workerId: params.workerId,
+        workerName: params.workerName,
+        rootWorkspaceDir: params.workspaceDir,
+        worktreePath: handle.isolatedPath,
+        branch: handle.branchOrTaskId,
+        baseRevisionId: handle.baseRevisionId,
+        memoryWorkspaceDir: params.workspaceDir,
+      };
+    });
+    this.provisionLocks.set(key, run);
+    try {
+      return await run;
+    } finally {
+      if (this.provisionLocks.get(key) === run) this.provisionLocks.delete(key);
     }
-    const branchOrTaskName = `swarm-${params.swarmId}-${params.workerId}`;
-    const handle = await this.gitAdapter.createIsolatedWorkspace(params.workspaceDir, branchOrTaskName);
-    return {
-      workerId: params.workerId,
-      workerName: params.workerName,
-      rootWorkspaceDir: params.workspaceDir,
-      worktreePath: handle.isolatedPath,
-      branch: handle.branchOrTaskId,
-      baseRevisionId: handle.baseRevisionId,
-      memoryWorkspaceDir: params.workspaceDir,
-    };
   }
 
   /** Cleans up worker worktrees after stopping child processes to prevent Windows EBUSY locks. */
