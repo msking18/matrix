@@ -6,4 +6,4 @@ import { buildElectronPackagingConfig } from './apps/desktop/src/packaging/elect
 
 const { fuses: _fuses, ...builderConfig } = buildElectronPackagingConfig();
 
-export default builderConfig;
+export default { ...builderConfig, publish: null };

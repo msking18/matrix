@@ -57,7 +57,7 @@ jobs:
         run: npm run stage:runtime -- --os ${{ matrix.stage_os }} --arch ${{ matrix.arch }}
 
       - name: Package installer
-        run: npm run ${{ matrix.pack_script }} -- --${{ matrix.arch }} --publish never
+        run: npm run ${{ matrix.pack_script }} -- --${{ matrix.arch }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
