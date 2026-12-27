@@ -24,9 +24,9 @@
     "build:icons": "electron scripts/generate-icons.mjs",
     "stage:runtime": "node --experimental-strip-types scripts/stage-node-runtime.ts",
     "pack:dir": "electron-builder --config electron-builder.config.mjs --dir",
-    "pack:win": "electron-builder --config electron-builder.config.mjs --win nsis",
-    "pack:mac": "electron-builder --config electron-builder.config.mjs --mac dmg",
-    "pack:linux": "electron-builder --config electron-builder.config.mjs --linux AppImage",
+    "pack:win": "electron-builder --config electron-builder.config.mjs --win nsis --publish never",
+    "pack:mac": "electron-builder --config electron-builder.config.mjs --mac dmg --publish never",
+    "pack:linux": "electron-builder --config electron-builder.config.mjs --linux AppImage --publish never",
     "check:modularity": "node --experimental-strip-types scripts/check-modularity.ts",
     "check:design-tokens": "node --experimental-strip-types scripts/check-design-tokens.ts",
     "test": "node --experimental-strip-types scripts/run-tests.ts"

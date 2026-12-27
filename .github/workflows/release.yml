@@ -21,11 +21,11 @@ jobs:
             stage_os: win
             arch: x64
             pack_script: pack:win
-          - os: macos-14
+          - os: macos-latest
             stage_os: mac
             arch: arm64
             pack_script: pack:mac
-          - os: macos-13
+          - os: macos-latest
             stage_os: mac
             arch: x64
             pack_script: pack:mac
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24.13.1'
           cache: 'npm'
@@ -57,12 +57,12 @@ jobs:
         run: npm run stage:runtime -- --os ${{ matrix.stage_os }} --arch ${{ matrix.arch }}
 
       - name: Package installer
-        run: npm run ${{ matrix.pack_script }}
+        run: npm run ${{ matrix.pack_script }} -- --${{ matrix.arch }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload installer artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: installers-${{ matrix.stage_os }}-${{ matrix.arch }}
           if-no-files-found: error
@@ -76,7 +76,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           path: release-assets
           merge-multiple: true

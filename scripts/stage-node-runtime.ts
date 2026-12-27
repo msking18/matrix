@@ -70,16 +70,9 @@ async function fetchBuffer(url: string): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
-function extractArchive(archivePath: string, extractDir: string, os: StageOs): void {
+function extractArchive(archivePath: string, extractDir: string, _os: StageOs): void {
   mkdirSync(extractDir, { recursive: true });
-  if (os === 'win') {
-    execFileSync('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-Command',
-      `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`,
-    ], { stdio: 'inherit', windowsHide: true });
-  } else {
-    execFileSync('tar', ['-xf', archivePath, '-C', extractDir], { stdio: 'inherit' });
-  }
+  execFileSync('tar', ['-xf', archivePath, '-C', extractDir], { stdio: 'inherit' });
 }
 
 export async function stageNodeRuntime(opts: {
