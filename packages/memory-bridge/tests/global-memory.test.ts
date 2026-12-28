@@ -35,7 +35,7 @@ function createGlobalDb(dbPath: string): void {
   const db = new DatabaseSync(dbPath);
   db.exec(`CREATE TABLE global_memories (id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL, category TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]', tech_stack TEXT NOT NULL DEFAULT '', source_project TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`);
   const ins = db.prepare('INSERT INTO global_memories (id, title, summary, category, tags_json, tech_stack, source_project, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  ins.run('g1', 'Node 24 Strip Types', 'Use explicit .ts imports without enums.', 'pattern', '["esm","ts"]', 'Node 24', 'D:\\Media\\Projects\\Gemini\\Matrix', '2026-11-18T08:00:00Z', '2026-11-19T15:00:00Z');
+  ins.run('g1', 'Node 24 Strip Types', 'Use explicit .ts imports without enums.', 'pattern', '["esm","ts"]', 'Node 24', 'C:\\Projects\\Matrix', '2026-11-18T08:00:00Z', '2026-11-19T15:00:00Z');
   ins.run('g2', 'SQLite WAL Busy Timeout', 'Set PRAGMA busy_timeout = 5000 on readers.', 'architecture', '["sqlite","wal"]', 'SQLite', null, '2026-11-18T07:00:00Z', '2026-11-18T09:00:00Z');
   db.close();
 }

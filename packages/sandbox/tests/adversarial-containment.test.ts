@@ -200,7 +200,7 @@ describe('MX-133 Adversarial Containment Suite', () => {
     });
     assert.equal(wslSpec.actualTier, 'TIER1_WSL2_BWRAP');
     assert.equal(wslSpec.file, 'wsl');
-    assert.equal(toWslPath('D:\\Media\\repo'), '/mnt/d/Media/repo');
+    assert.equal(toWslPath('D:\\Projects\\repo'), '/mnt/d/Projects/repo');
   });
 
   it('10b. Linux restricted user namespaces trigger escalation or fail-closed', () => {

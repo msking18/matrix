@@ -109,7 +109,7 @@ function renderBody() {
     el('div', null, 'Body text (13px) in Hanken Grotesk for long-session readability.'),
     el('div', 'sg-t-small', 'Secondary text & table headers (12px)'),
     el('div', 'sg-t-caption', 'Graph caption (11px)'),
-    el('div', 'sg-t-mono', 'Commit Mono: D:\\Media\\Projects\\Gemini\\Matrix · claude-sonnet-4-5'),
+    el('div', 'sg-t-mono', 'Commit Mono: C:\\Projects\\Matrix · claude-sonnet-4-5'),
   );
   typeSec.append(typeBox);
   root.append(typeSec);

@@ -65,7 +65,7 @@ test('AgMemorySqliteReader hydrates WAL DB, file memories, and active dead-ends'
     setupDb.close();
 
     const reader = new AgMemorySqliteReader(dbPath);
-    const hydrated = reader.getHydratedStatus('D:\\Media\\Projects\\Gemini\\Matrix');
+    const hydrated = reader.getHydratedStatus('C:\\Projects\\Matrix');
     assert.equal(hydrated.initialized, true);
     assert.equal(hydrated.architectureNodes.length, 1);
     assert.equal(hydrated.architectureNodes[0].slug, 'tech-stack');
