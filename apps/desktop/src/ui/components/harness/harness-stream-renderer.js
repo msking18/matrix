@@ -58,7 +58,7 @@ function createAssistantTurn(opts, trailOpts) {
   const errEl = h('div', { className: 'harness-error-box', hidden: true });
   turn.append(meta, thoughtAcc, toolStack, mdHost, summarySlot, errEl);
 
-  let thoughtChars = 0, mdDirty = false, done = false, thoughtStartMs = 0, thoughtDoneLabel = '', userToggledThought = false, collapseTimer = 0;
+  let thoughtChars = 0, mdDirty = false, done = false, hasPlaceholder = opts.status === 'STREAMING', thoughtStartMs = 0, thoughtDoneLabel = '', userToggledThought = false, collapseTimer = 0;
   thoughtSum.addEventListener?.('click', () => { userToggledThought = true; if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = 0; } });
   const pacer = createThoughtPacer(), stepsByCall = new Map(), subStepsById = new Map(), approvalsById = new Map(), allSteps = [], pendingFiles = new Map(), fileTouches = createTurnFileTracker();
   const mdOpts = () => ({ onOpenFile: trailOpts.onOpenFile, onOpenUrl: trailOpts.onOpenUrl, fileTouches });
@@ -90,7 +90,7 @@ function createAssistantTurn(opts, trailOpts) {
     let changed = false;
     const chunk = pacer.takeNext(immediateThought);
     if (chunk) {
-      if (!textBuf && thoughtChars === 0 && !done) mdHost.replaceChildren();
+      if (hasPlaceholder) { hasPlaceholder = false; mdHost.replaceChildren(); }
       if (isVerboseThinking()) {
         thoughtAcc.hidden = false;
         if (!userToggledThought) thoughtAcc.open = true;
@@ -111,6 +111,7 @@ function createAssistantTurn(opts, trailOpts) {
         thoughtDoneLabel = secs ? `Thought ${secs}s · ${thoughtChars} chars` : `${thoughtChars} chars`;
         thoughtCount.textContent = thoughtDoneLabel;
       }
+      if (hasPlaceholder) { hasPlaceholder = false; mdHost.replaceChildren(); }
       renderIncrementalMarkdown(textBuf);
       changed = true;
     }
@@ -130,7 +131,7 @@ function createAssistantTurn(opts, trailOpts) {
     pacer.enqueue(chunk);
     if (immediate) flushPending(true); else scheduler.schedule();
   };
-  const setMarkdown = (txt) => { textBuf = String(txt || ''); mdDirty = false; resetMdCache(); mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span')); };
+  const setMarkdown = (txt) => { hasPlaceholder = false; textBuf = String(txt || ''); mdDirty = false; resetMdCache(); mdHost.replaceChildren(textBuf ? renderSafeMarkdown(textBuf, mdOpts()) : h('span')); };
 
   const finalize = (fin = {}) => {
     done = true;
@@ -151,7 +152,7 @@ function createAssistantTurn(opts, trailOpts) {
       else { thoughtCount.textContent = thoughtDoneLabel || `${thoughtChars} chars`; scheduleAutoCollapse(); }
     } else scheduler.schedule();
     if (fin.content && !textBuf) setMarkdown(fin.content);
-    else if (!textBuf && !fin.content) mdHost.replaceChildren();
+    else if (!textBuf && !fin.content) { hasPlaceholder = false; mdHost.replaceChildren(); }
 
     const canRollback = (st === 'FAILED' || st === 'ABORTED') && (fin.checkpointId || opts.checkpointId) && trailOpts.onRollbackCheckpoint;
     if (fin.error || canRollback) {

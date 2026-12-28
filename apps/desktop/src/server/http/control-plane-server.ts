@@ -6,8 +6,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadCachedPricingCatalog, setSyncedPricingCatalog, syncPricingCatalog } from '../../../../../packages/metering/src/index.ts';
 import { MATRIX_VERSION } from '../../../../../packages/shared-types/src/index.ts';
 import type { DesktopIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import { generateSessionToken } from './daemon-auth.helper.ts';
@@ -113,6 +115,14 @@ export class ControlPlaneServer {
     this.plane?.mcpOAuth?.setRedirectBaseUrl(this.address.url);
     this.plane?.cronScheduler?.start();
     void probeSandboxCapabilitiesAsync();
+    if (this.options.enableLiveHardware !== false) {
+      const pricingCachePath = join(dirname(this.options.globalDbPath ?? join(homedir(), '.matrix', 'global.db')), 'pricing-catalog.json');
+      const cachedCatalog = loadCachedPricingCatalog(pricingCachePath);
+      if (cachedCatalog) setSyncedPricingCatalog(cachedCatalog.entries);
+      void syncPricingCatalog({ cacheFilePath: pricingCachePath }).then((r) => {
+        if (r.ok && r.count > 0) setSyncedPricingCatalog(r.entries);
+      }).catch(() => undefined);
+    }
     return this.address;
   }
 

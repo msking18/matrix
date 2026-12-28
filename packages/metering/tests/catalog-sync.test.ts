@@ -8,6 +8,7 @@ import {
   getModelPricing,
   parseLiteLLMCatalog,
   parseOpenRouterCatalog,
+  setSyncedPricingCatalog,
   syncPricingCatalog,
 } from '../src/index.ts';
 
@@ -100,6 +101,21 @@ describe('MX-116: Provider pricing catalog & live sync', () => {
       assert.equal(offline.entries['openrouter::anthropic/claude-test-6']?.inputPer1mUsd, 2.5);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves unlisted models via setSyncedPricingCatalog while keeping custom & built-in priority', () => {
+    try {
+      setSyncedPricingCatalog({
+        'gpt-6.1-terra': { inputPer1mUsd: 5.0, outputPer1mUsd: 25.0, cachedReadPer1mUsd: 0.5, cachedWritePer1mUsd: 5.0, reasoningPer1mUsd: 25.0 },
+        'gemini-helium': { inputPer1mUsd: 99.0, outputPer1mUsd: 99.0, cachedReadPer1mUsd: 99.0, cachedWritePer1mUsd: 99.0, reasoningPer1mUsd: 99.0 },
+      });
+      assert.equal(getModelPricing('openai', 'gpt-6.1-terra').inputPer1mUsd, 5.0);
+      assert.equal(getModelPricing('gemini', 'gemini-helium').inputPer1mUsd, 1.5);
+      const custom = { 'openai::gpt-6.1-terra': { inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.3, cachedWritePer1mUsd: 3.0, reasoningPer1mUsd: 15.0 } };
+      assert.equal(getModelPricing('openai', 'gpt-6.1-terra', custom).inputPer1mUsd, 3.0);
+    } finally {
+      setSyncedPricingCatalog({});
     }
   });
 });

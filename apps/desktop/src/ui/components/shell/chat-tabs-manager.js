@@ -114,6 +114,7 @@ export function createChatTabsManager(container, { ctx, mountHarness, onTabsChan
     const seq = ++renderSeq;
     const usedCacheKeys = new Set();
     const { tabs, ps } = ensureProjectState(wsKey);
+    for (const tab of tabs) { const live = tab.mode === 'quick_chat' ? ctx?.state?.quickChatConversations?.find((c) => c.id === tab.conversationId)?.title : ctx?.state?.conversations?.find((n) => n.id === tab.nodeId)?.data?.label; if (live) tab.title = live; }
     const shell = mk('section', 'chat-tabs-shell');
     const strip = renderChatTabStrip({
       tabs, ps, wsKey, ctx,

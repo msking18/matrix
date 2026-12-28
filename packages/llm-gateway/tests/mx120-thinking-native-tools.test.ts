@@ -9,6 +9,7 @@ import {
 } from '../src/adapters/thinking-mapper.ts';
 import { buildGeminiPayload } from '../src/adapters/gemini-payload.helper.ts';
 import { buildAnthropicPayload } from '../src/adapters/anthropic-payload.helper.ts';
+import { buildOpenRouterPayload } from '../src/adapters/openrouter-mappers.ts';
 import { streamAnthropicChat } from '../src/adapters/cloud-streams.ts';
 import { DEFAULT_LOCAL_ENDPOINTS, probeLlamaCppModels } from '../src/adapters/local-runtime-probes.ts';
 import { UnifiedLocalAdapter } from '../src/adapters/local-runtime.adapter.ts';
@@ -168,6 +169,15 @@ describe('MX-120: Provider-specific thinking levels (max) & native web search', 
     const gemOnWeb = buildGeminiPayload({ ...withWebTools, nativeWebSearch: true }) as { tools?: Array<{ functionDeclarations?: Array<{ name: string }>; googleSearch?: object }> };
     assert.deepEqual(gemOnWeb.tools?.[0]?.functionDeclarations?.map((d) => d.name), ['read_file', 'web_browse']);
     assert.deepEqual(gemOnWeb.tools?.[1], { googleSearch: {} });
+
+    const orPaidOn = buildOpenRouterPayload({ ...withWebTools, modelId: 'openai/gpt-6.3-astra', nativeWebSearch: true }) as { tools?: Array<{ type?: string; function?: { name: string } }> };
+    assert.deepEqual(orPaidOn.tools?.map((t) => t.function?.name ?? t.type), ['read_file', 'web_browse', 'openrouter:web_search']);
+
+    const orFreeColon = buildOpenRouterPayload({ ...withWebTools, modelId: 'deepseek/deepseek-r1:free', nativeWebSearch: true }) as { tools?: Array<{ type?: string; function?: { name: string } }> };
+    assert.deepEqual(orFreeColon.tools?.map((t) => t.function?.name ?? t.type), ['read_file', 'web_search', 'web_browse']);
+
+    const orFreeRouter = buildOpenRouterPayload({ ...withWebTools, modelId: 'openrouter/free', nativeWebSearch: true }) as { tools?: Array<{ type?: string; function?: { name: string } }> };
+    assert.deepEqual(orFreeRouter.tools?.map((t) => t.function?.name ?? t.type), ['read_file', 'web_search', 'web_browse']);
   });
 
   it('probes llama.cpp on default 9931 and falls back to legacy 8080 when 9931 is unreachable', async () => {

@@ -196,5 +196,5 @@ test('OpenRouterAdapter: forwards explicit openRouterProviderPrefs only', async 
     'key_or',
   );
   const sent = calls.find((c) => c.url.endsWith('/chat/completions'))?.body as { provider?: Record<string, unknown> };
-  assert.deepEqual(sent.provider, { order: ['Anthropic'], allow_fallbacks: false, data_collection: 'deny', quantizations: ['fp8'] });
+  assert.deepEqual(sent.provider, { order: ['Anthropic'], allow_fallbacks: false, zdr: true, data_collection: 'deny', quantizations: ['fp8'] });
 });

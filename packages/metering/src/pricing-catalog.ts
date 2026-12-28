@@ -44,6 +44,18 @@ const ZERO_PRICING: ModelPricing = {
   reasoningPer1mUsd: 0,
 };
 
+let syncedPricingCatalog: Record<string, ModelPricing> = {};
+
+/** Replaces the runtime synced pricing catalog overlay populated by `syncPricingCatalog()`. */
+export function setSyncedPricingCatalog(entries: Record<string, ModelPricing>): void {
+  syncedPricingCatalog = { ...entries };
+}
+
+/** Returns the current runtime synced pricing catalog overlay. */
+export function getSyncedPricingCatalog(): Record<string, ModelPricing> {
+  return syncedPricingCatalog;
+}
+
 /**
  * Default USD per-1M-token pricing catalog for representative Gemini, Anthropic, and OpenAI models.
  */
@@ -86,6 +98,9 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
     cachedWritePer1mUsd: 18.75,
     reasoningPer1mUsd: 75.0,
   },
+  'gpt-6.3-astra': { inputPer1mUsd: 8.0, outputPer1mUsd: 40.0, cachedReadPer1mUsd: 0.8, cachedWritePer1mUsd: 8.0, reasoningPer1mUsd: 40.0 },
+  'gpt-6.2-astra': { inputPer1mUsd: 8.0, outputPer1mUsd: 40.0, cachedReadPer1mUsd: 0.8, cachedWritePer1mUsd: 8.0, reasoningPer1mUsd: 40.0 },
+  'gpt-6.2-sol': { inputPer1mUsd: 8.0, outputPer1mUsd: 40.0, cachedReadPer1mUsd: 0.8, cachedWritePer1mUsd: 8.0, reasoningPer1mUsd: 40.0 },
   'gpt-5.2': { inputPer1mUsd: 1.75, outputPer1mUsd: 14.0, cachedReadPer1mUsd: 0.175, cachedWritePer1mUsd: 1.75, reasoningPer1mUsd: 14.0 },
   'gpt-5.1': { inputPer1mUsd: 1.25, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.125, cachedWritePer1mUsd: 1.25, reasoningPer1mUsd: 10.0 },
   'gpt-5': { inputPer1mUsd: 1.25, outputPer1mUsd: 10.0, cachedReadPer1mUsd: 0.125, cachedWritePer1mUsd: 1.25, reasoningPer1mUsd: 10.0 },
@@ -126,6 +141,7 @@ export const DEFAULT_PRICING_CATALOG: Record<string, ModelPricing> = {
   'meta-llama/llama-4-scout-17b-16e-instruct': { inputPer1mUsd: 0.11, outputPer1mUsd: 0.34, cachedReadPer1mUsd: 0.055, cachedWritePer1mUsd: 0.11, reasoningPer1mUsd: 0.34 },
   'meta-llama/llama-4-maverick-17b-128e-instruct': { inputPer1mUsd: 0.2, outputPer1mUsd: 0.6, cachedReadPer1mUsd: 0.1, cachedWritePer1mUsd: 0.2, reasoningPer1mUsd: 0.6 },
   'deepseek-chat': { inputPer1mUsd: 0.27, outputPer1mUsd: 1.1, cachedReadPer1mUsd: 0.07, cachedWritePer1mUsd: 0.27, reasoningPer1mUsd: 1.1 },
+  'deepseek-flash': { inputPer1mUsd: 0.27, outputPer1mUsd: 1.1, cachedReadPer1mUsd: 0.07, cachedWritePer1mUsd: 0.27, reasoningPer1mUsd: 1.1 },
   'deepseek-reasoner': { inputPer1mUsd: 0.55, outputPer1mUsd: 2.19, cachedReadPer1mUsd: 0.14, cachedWritePer1mUsd: 0.55, reasoningPer1mUsd: 2.19 },
   'grok-4': { inputPer1mUsd: 3.0, outputPer1mUsd: 15.0, cachedReadPer1mUsd: 0.75, cachedWritePer1mUsd: 3.0, reasoningPer1mUsd: 15.0 },
   'grok-4-fast': { inputPer1mUsd: 0.2, outputPer1mUsd: 0.5, cachedReadPer1mUsd: 0.05, cachedWritePer1mUsd: 0.2, reasoningPer1mUsd: 0.5 },
@@ -180,8 +196,12 @@ export function getModelPricing(
     DEFAULT_PRICING_CATALOG[providerKey] ??
     DEFAULT_PRICING_CATALOG[modelId] ??
     DEFAULT_PRICING_CATALOG[bareModelId] ??
+    syncedPricingCatalog[providerKey] ??
+    syncedPricingCatalog[modelId] ??
+    syncedPricingCatalog[bareModelId] ??
     findByPrefix(customCatalog) ??
-    findByPrefix(DEFAULT_PRICING_CATALOG);
+    findByPrefix(DEFAULT_PRICING_CATALOG) ??
+    findByPrefix(syncedPricingCatalog);
 
   if (matched) return { ...matched };
   if (discoveredPricing && ((discoveredPricing.inputCostPer1mUsd ?? 0) > 0 || (discoveredPricing.outputCostPer1mUsd ?? 0) > 0)) {

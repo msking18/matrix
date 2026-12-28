@@ -137,7 +137,8 @@ export function buildOpenRouterPayload(request: LLMChatRequest): Record<string, 
   if (prefs?.order !== undefined) provider.order = prefs.order;
   if (prefs?.allowFallbacks !== undefined) provider.allow_fallbacks = prefs.allowFallbacks;
   if (prefs?.requireParameters !== undefined) provider.require_parameters = prefs.requireParameters;
-  if (prefs?.zdr !== undefined) provider.data_collection = prefs.zdr ? 'deny' : 'allow';
+  if (prefs?.zdr === true) { provider.zdr = true; provider.data_collection = 'deny'; }
+  else if (prefs?.zdr === false) provider.data_collection = 'allow';
   if (prefs?.quantizations !== undefined) provider.quantizations = prefs.quantizations;
 
   const ordered = buildByteStableMessages(request.messages);
@@ -171,9 +172,17 @@ export function buildOpenRouterPayload(request: LLMChatRequest): Record<string, 
   if (request.fallbackModels?.length) {
     payload.models = [request.modelId, ...request.fallbackModels];
   }
-  if (request.tools?.length) {
-    payload.tools = toOpenAIToolDefinitions(request.tools, false);
+  const useNativeWebSearch = Boolean(request.nativeWebSearch) && !/:free$/i.test(request.modelId) && request.modelId !== 'openrouter/free';
+  const fnTools = useNativeWebSearch
+    ? (request.tools ?? []).filter((t) => t.name !== 'web_search')
+    : (request.tools ?? []);
+  const orTools: Array<Record<string, unknown>> = fnTools.length
+    ? toOpenAIToolDefinitions(fnTools, false)
+    : [];
+  if (useNativeWebSearch) {
+    orTools.push({ type: 'openrouter:web_search' });
   }
+  if (orTools.length > 0) payload.tools = orTools;
   if (request.temperature !== undefined) payload.temperature = request.temperature;
   if (request.maxOutputTokens !== undefined) payload.max_tokens = request.maxOutputTokens;
   applyOpenRouterThinking(payload, request);

@@ -25,6 +25,15 @@ describe('Pricing Tiers, Custom Catalog Overrides, and Historical Backfill', () 
     for (let i = 0; i < 3; i++) addUsageSample(acc, { inputTokens: 120_000, outputTokens: 1_000, totalTokens: 121_000 });
     const sum = computeTurnUsageSummary(acc, { provider: 'gemini', apiKeyId: null });
     assert.ok(Math.abs(sum.costUsd - (0.36 * 1.25 + 0.003 * 10.0)) < 1e-9);
+
+    const helium = getModelPricing('gemini', 'gemini-helium');
+    assert.equal(helium.inputPer1mUsd, 1.5);
+    assert.equal(helium.outputPer1mUsd, 7.5);
+    const heliumTurn = calculateTurnCost({ inputTokens: 7_973, outputTokens: 14 }, helium, { singleRequest: true });
+    assert.ok(Math.abs(heliumTurn.costUsd - (0.007973 * 1.5 + 0.000014 * 7.5)) < 1e-9);
+    assert.equal(getModelPricing('gemini', 'gemini-4-carbon').inputPer1mUsd, 4.0);
+    assert.equal(getModelPricing('openai', 'gpt-6.3-astra').inputPer1mUsd, 8.0);
+    assert.equal(getModelPricing('deepseek', 'deepseek-flash').inputPer1mUsd, 0.27);
   });
 
   it('persists customPricingCatalog via finops:updateModelPricing and recomputes non-free $0 cloud rows while sparing free/local', async () => {
@@ -52,5 +61,21 @@ describe('Pricing Tiers, Custom Catalog Overrides, and Historical Backfill', () 
       const summary = await plane.router.dispatch('dashboard:getFinOpsSummary', { dateDay: day, dateMonth: month, timeframe: 'all' }) as { modelPricingByKey?: Record<string, { inputPer1mUsd: number }> };
       assert.equal(summary.modelPricingByKey?.['gemini::gemini-4-argon']?.inputPer1mUsd, 2.0);
     } finally { plane.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('computes cacheDiscountUsd and input/output split for direct OpenAI Responses turns', () => {
+    const acc = createUsageAccumulator('gpt-6.3-astra');
+    addUsageSample(acc, {
+      inputTokens: 100_000,
+      cachedReadTokens: 100_000,
+      outputTokens: 1_000,
+      reasoningTokens: 1_000,
+      totalTokens: 202_000,
+    });
+    const sum = computeTurnUsageSummary(acc, { provider: 'openai', apiKeyId: null });
+    assert.ok(Math.abs(sum.inputCostUsd - (0.1 * 8.0 + 0.1 * 0.8)) < 1e-9);
+    assert.ok(Math.abs(sum.outputCostUsd - (0.001 * 40.0 + 0.001 * 40.0)) < 1e-9);
+    assert.ok(Math.abs(sum.costUsd - (sum.inputCostUsd + sum.outputCostUsd)) < 1e-9);
+    assert.ok(Math.abs(sum.cacheDiscountUsd - (0.1 * (8.0 - 0.8))) < 1e-9);
   });
 });

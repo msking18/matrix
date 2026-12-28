@@ -21,7 +21,7 @@ export interface TurnUsageAccumulator {
 
 export interface TurnUsageSummary {
   totalTokens: number; promptTokens: number; completionTokens: number; lastStepPromptTokens: number;
-  costUsd: number; inputCostUsd: number; outputCostUsd: number; resolvedModel: string;
+  costUsd: number; inputCostUsd: number; outputCostUsd: number; cacheDiscountUsd: number; resolvedModel: string;
 }
 
 export function createUsageAccumulator(requestedModel: string): TurnUsageAccumulator {
@@ -69,14 +69,14 @@ export function computeTurnUsageSummary(
   const isFreeTier = opts.isFreeTier ?? Boolean(opts.apiKeyId && opts.keysRepo?.getKeyById(opts.apiKeyId)?.isFreeTier);
   const pricing = getModelPricing(opts.provider, acc.resolvedModel, opts.customCatalog);
 
-  let costUsd = 0, inputCostUsd = 0, outputCostUsd = 0;
+  let costUsd = 0, inputCostUsd = 0, outputCostUsd = 0, calcDiscount = 0;
   if (!opts.warningCode && !isLocal) {
     const samples = acc.samples && acc.samples.length > 0 ? acc.samples : [{ inputTokens: acc.inTok, outputTokens: acc.outTok, cachedReadTokens: acc.cRead, cachedWriteTokens: acc.cWrite, reasoningTokens: acc.rTok }];
     let calcIn = 0, calcOut = 0, calcTot = 0;
     if (pricing.inputPer1mUsd > 0 || pricing.outputPer1mUsd > 0) {
       for (const sm of samples) {
         const c = calculateTurnCost(sm, pricing, { singleRequest: true });
-        calcIn += c.inputCostUsd; calcOut += c.outputCostUsd; calcTot += c.costUsd;
+        calcIn += c.inputCostUsd; calcOut += c.outputCostUsd; calcTot += c.costUsd; calcDiscount += c.cacheDiscountUsd;
       }
     }
     if (acc.exactCost > 0) {
@@ -88,11 +88,14 @@ export function computeTurnUsageSummary(
       costUsd = roundUsd(calcTot); inputCostUsd = roundUsd(calcIn); outputCostUsd = roundUsd(calcOut);
     }
   }
+  const cacheDiscountUsd = (acc.cacheDiscountUsd ?? 0) > 0
+    ? roundUsd(acc.cacheDiscountUsd)
+    : (!opts.warningCode && !isLocal && !isFreeTier && calcDiscount > 0 ? roundUsd(calcDiscount) : 0);
   const lastSample = acc.samples && acc.samples.length > 0 ? acc.samples[acc.samples.length - 1] : null;
   const lastStepPromptTokens = lastSample
     ? (lastSample.inputTokens + lastSample.cachedReadTokens + lastSample.cachedWriteTokens)
     : promptTokens;
-  return { totalTokens, promptTokens, completionTokens, lastStepPromptTokens, costUsd, inputCostUsd, outputCostUsd, resolvedModel: acc.resolvedModel };
+  return { totalTokens, promptTokens, completionTokens, lastStepPromptTokens, costUsd, inputCostUsd, outputCostUsd, cacheDiscountUsd, resolvedModel: acc.resolvedModel };
 }
 
 export function recordTurnUsageLedger(params: {
@@ -111,7 +114,7 @@ export function recordTurnUsageLedger(params: {
     providerGenerationId: acc.lastGenerationId ?? null,
     inputTokens: acc.inTok, outputTokens: acc.outTok, cachedReadTokens: acc.cRead, cachedWriteTokens: acc.cWrite,
     reasoningTokens: acc.rTok, totalTokens: summary.totalTokens, inputCostUsd: summary.inputCostUsd,
-    outputCostUsd: summary.outputCostUsd, cacheDiscountUsd: roundUsd(acc.cacheDiscountUsd ?? 0), costUsd: summary.costUsd, latencyMs: resolveAvgLlmLatencyMs(acc, latencyMs), wasDeadEnd,
+    outputCostUsd: summary.outputCostUsd, cacheDiscountUsd: summary.cacheDiscountUsd, costUsd: summary.costUsd, latencyMs: resolveAvgLlmLatencyMs(acc, latencyMs), wasDeadEnd,
   };
   if (mode === 'project' && target.ws && target.node) {
     target.ws.usageRepo.recordUsage({

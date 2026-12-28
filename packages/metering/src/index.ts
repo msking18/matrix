@@ -7,6 +7,8 @@ export {
   DEFAULT_PRICING_CATALOG,
   calculateTurnCost,
   getModelPricing,
+  getSyncedPricingCatalog,
+  setSyncedPricingCatalog,
 } from './pricing-catalog.ts';
 export { GEMINI_LONG_CONTEXT_THRESHOLD, resolveEffectiveTierPricing } from './pricing-tiers.ts';
 export type { ModelPricing } from './pricing-catalog.ts';

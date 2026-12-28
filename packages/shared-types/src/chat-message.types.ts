@@ -131,7 +131,7 @@ export interface LLMChatRequest {
   /** Thinking token budget (for Gemini `thinkingConfig`, Claude, or OpenAI reasoning). */
   thinkingBudgetTokens?: number;
   thinkingLevel?: ThinkingLevel;
-  /** Optional opt-in to provider-native web search / grounding tools (Gemini googleSearch / Anthropic web_search / OpenAI Responses web_search). */
+  /** Optional opt-in to provider-native web search / grounding tools (Gemini googleSearch / Anthropic web_search / OpenAI Responses web_search / OpenRouter openrouter:web_search on paid tool-capable models). */
   nativeWebSearch?: boolean;
   /** Optional per-conversation/node cache affinity key for provider KV routing. */
   cacheKey?: string;

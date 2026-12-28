@@ -190,7 +190,7 @@ export function createAppController() {
   }, 'Failed to load workspace context');
 
   const switchWorkspace = (dirOrId, opts = {}) => safe(() => workspaceNav.switchWorkspace(dirOrId, opts), 'Failed to switch workspace');
-  const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('quickChat:list', { includeArchived: false }); state.quickChatConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); });
+  const refreshQuickChats = () => safe(async () => { const r = await scopedIpc('quickChat:list', { includeArchived: false }); state.quickChatConversations = Array.isArray(r?.active) ? r.active : []; renderSidebarQuickChats(); syncCrumbs(); if (state.activeView === 'harness') void chatTabs?.render?.(); });
   const openSettingsDrawer = () => switchView('settings');
   const createQuickChat = () => safe(async () => { const r = await scopedIpc('quickChat:create', { provider: state.activeProvider, modelId: state.activeModelId, apiKeyId: state.activeApiKeyId ?? null, thinkingLevel: state.thinkingLevel }); await refreshQuickChats(); if (r?.conversation?.id) await openQuickChatHarness(r.conversation.id); }, 'Failed to create quick chat');
   const createNewConversation = () => safe(async () => {
