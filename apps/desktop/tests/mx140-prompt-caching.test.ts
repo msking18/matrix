@@ -120,6 +120,14 @@ describe('MX-140: Prompt Caching 95%-99% Parity', () => {
       resolveStepCacheOptions({ provider: 'openrouter', settings: { autoFallbackEnabled: true, anthropicCacheTtl: '1h' }, stickyUpstreamProvider: warmSticky }),
       { cacheTtl: 'extended', openRouterProviderPrefs: { order: ['DeepInfra'], allowFallbacks: true } },
     );
+    assert.deepEqual(
+      resolveStepCacheOptions({ provider: 'openrouter', settings: { autoFallbackEnabled: false, zeroRetentionMode: true } }),
+      { openRouterProviderPrefs: { allowFallbacks: false, zdr: true } },
+    );
+    assert.deepEqual(
+      resolveStepCacheOptions({ provider: 'openrouter', settings: { autoFallbackEnabled: true, zeroRetentionMode: false } }),
+      { openRouterProviderPrefs: { allowFallbacks: true } },
+    );
   });
 
   it('extracts cachedRead and cachedWrite totals from turn_completed events in sumTx', () => {

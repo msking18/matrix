@@ -23,34 +23,34 @@ export const CLOUD_OPENAI_COMPAT_PRESETS: Record<OpenAICompatProviderId, OpenAIC
   groq: {
     baseUrl: 'https://api.groq.com/openai/v1', upstreamName: 'Groq Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: true,
-    nonChatRe: /whisper|playai-tts|orpheus|tts|audio|distil-whisper|prompt-guard|llama-guard|safeguard|embed|moderation|image|dall-e|kling|veo|sora|flux|realtime|transcribe|rerank/i,
+    nonChatRe: /whisper|playai-tts|orpheus|tts|audio|distil-whisper|prompt-guard|llama-guard|safeguard|embed|moderation|image|dall-e|\bkling|veo|sora|flux|realtime|transcribe|rerank/i,
     thinkingRe: /qwen[34]|deepseek-r1|gpt-oss|reasoning|qwq/i, visionRe: /vision|llama-4/i,
   },
   deepseek: {
     baseUrl: 'https://api.deepseek.com/v1', upstreamName: 'DeepSeek API', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: true,
-    nonChatRe: /embed|audio|tts|whisper|image|kling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /reasoner|r1/i, visionRe: /vl|v4(?:\.\d+)?-flash|deepseek-flash/i,
+    nonChatRe: /embed|audio|tts|whisper|image|\bkling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /reasoner|r1/i, visionRe: /vl|v4(?:\.\d+)?-flash|deepseek-flash/i,
   },
   xai: {
     baseUrl: 'https://api.x.ai/v1', upstreamName: 'xAI Grok API', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: true,
-    nonChatRe: /image|imagine|video|audio|voice|transcribe|tts|whisper|embed|kling|veo|sora|flux|realtime|rerank/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
+    nonChatRe: /image|imagine|video|audio|voice|transcribe|tts|whisper|embed|\bkling|veo|sora|flux|realtime|rerank/i, thinkingRe: /grok-3-mini|grok-4|reasoning/i, visionRe: /vision|grok-2-vision|grok-4/i,
   },
   mistral: {
     baseUrl: 'https://api.mistral.ai/v1', upstreamName: 'Mistral API', defaultCtx: 128000,
     includeStreamOptions: false, maxTokensField: 'max_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe|imagen|kling|veo|sora|flux|realtime|rerank/i, thinkingRe: /magistral|mistral-5|glm-5/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3|mistral-[45]|glm-5/i,
+    nonChatRe: /embed|moderation|ocr|voxtral|audio|tts|whisper|transcribe|imagen|\bkling|veo|sora|flux|realtime|rerank/i, thinkingRe: /magistral|mistral-5|glm-5/i, visionRe: /pixtral|mistral-small-3|mistral-medium-3|mistral-[45]|glm-5/i,
   },
   together: {
     baseUrl: 'https://api.together.xyz/v1', upstreamName: 'Together AI', defaultCtx: 128000,
     includeStreamOptions: true, maxTokensField: 'max_tokens', supportsReasoningEffort: false, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|flux|stable-diffusion|dall-e|imagen|embed|bge-|m2-bert|rerank|guard|moderation|shield|kling|veo|sora|realtime|transcribe|voxtral|ocr/i,
+    nonChatRe: /whisper|tts|audio|flux|stable-diffusion|dall-e|imagen|embed|bge-|m2-bert|rerank|guard|moderation|shield|\bkling|veo|sora|realtime|transcribe|voxtral|ocr/i,
     thinkingRe: /r1|qwq|qwen[34]|thinking|reasoning|gpt-oss/i, visionRe: /vision|-vl\b/i,
   },
   cerebras: {
     baseUrl: 'https://api.cerebras.ai/v1', upstreamName: 'Cerebras Cloud', defaultCtx: 131072,
     includeStreamOptions: true, maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true, supportsCaching: false,
-    nonChatRe: /whisper|tts|audio|embed|image|kling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning|inkling/i, visionRe: /vision/i,
+    nonChatRe: /whisper|tts|audio|embed|image|\bkling|veo|sora|flux|realtime|transcribe|rerank/i, thinkingRe: /qwen-[34]|r1|gpt-oss|reasoning|inkling/i, visionRe: /vision|inkling/i,
   },
 };
 
@@ -116,7 +116,7 @@ export class OpenAICompatAdapter implements LLMProviderAdapter {
         ),
         ...(typeof raw.max_completion_tokens === 'number' ? { maxOutputTokens: raw.max_completion_tokens } : {}),
         supportsTools: true, supportsThinking: this.preset.thinkingRe.test(raw.id),
-        supportsCaching: this.preset.supportsCaching, supportsVision: this.preset.visionRe.test(raw.id),
+        supportsCaching: this.preset.supportsCaching || (this.provider === 'cerebras' && /inkling/i.test(raw.id)), supportsVision: this.preset.visionRe.test(raw.id),
         isLoadedInVram: false,
         inputCostPer1mUsd: typeof raw.pricing?.input === 'number' ? raw.pricing.input : 0,
         outputCostPer1mUsd: typeof raw.pricing?.output === 'number' ? raw.pricing.output : 0,

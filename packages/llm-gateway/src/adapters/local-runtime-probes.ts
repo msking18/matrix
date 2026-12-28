@@ -20,6 +20,7 @@ export const DEFAULT_LOCAL_ENDPOINTS: Record<LocalRuntimeId, string> = {
 export const LLAMA_CPP_LEGACY_ENDPOINT = 'http://127.0.0.1:8080';
 
 const BYTES_PER_MB = 1024 * 1024;
+const LOCAL_THINKING_RE = /r1|qwq|qwen[34]|gpt-oss|mistral-5|glm-5|deepseek-v4|thinking|reasoning/i;
 
 function buildLocalModel(
   runtime: LocalRuntimeId,
@@ -129,7 +130,7 @@ export async function probeLmStudioModels(fetchFn: FetchLike, baseUrl: string): 
   return (data.data ?? []).map((m) =>
     buildLocalModel('lm-studio', m.id, now, {
       contextWindow: m.max_context_length ?? 8192,
-      supportsThinking: /r1|qwq|thinking|reasoning/i.test(m.id),
+      supportsThinking: LOCAL_THINKING_RE.test(m.id),
       supportsVision: m.type === 'vlm',
       quantization: m.quantization,
       isLoadedInVram: m.state === 'loaded',
@@ -152,7 +153,7 @@ async function probeLlamaCppAt(fetchFn: FetchLike, baseUrl: string): Promise<Dis
   return (models.data ?? []).map((m) =>
     buildLocalModel('llama-cpp', m.id, now, {
       contextWindow: nCtx,
-      supportsThinking: /r1|qwq|thinking/i.test(m.id),
+      supportsThinking: LOCAL_THINKING_RE.test(m.id),
       supportsCaching: slots.length >= 0,
       isLoadedInVram: true,
     }),
@@ -184,7 +185,7 @@ export async function probeVllmModels(fetchFn: FetchLike, baseUrl: string): Prom
   return (models.data ?? []).map((m) =>
     buildLocalModel('vllm', m.id, now, {
       contextWindow: m.max_model_len ?? 32768,
-      supportsThinking: /r1|qwq|thinking/i.test(m.id),
+      supportsThinking: LOCAL_THINKING_RE.test(m.id),
       isLoadedInVram: true,
     }),
   );

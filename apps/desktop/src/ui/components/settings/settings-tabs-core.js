@@ -150,7 +150,7 @@ export function renderModelsTab(host, draft, setField, ctx, vaultKeys, available
       mkField('Max Output Tokens', mkIn('number', (draft.maxOutputTokens ?? 0) > 0 ? draft.maxOutputTokens : '', { min: '0', max: '131072', step: '256', placeholder: 'Auto (model default)' }, (v) => setField(['maxOutputTokens'], v === '' || Number(v) <= 0 ? 0 : Math.max(256, Math.min(131072, Math.round(Number(v)))), { debounce: true })), 'Leave blank or 0 for Auto (uses model native output limit without capping).', ['maxOutputTokens'], fieldCtx),
       mkField('Agent Thinking Style', mkSel([['concise', 'Concise (Recommended)'], ['verbose', 'Verbose (Deep Reasoning)']], draft.thinkingVerbosity || 'concise', (v) => setField(['thinkingVerbosity'], v)), 'Concise keeps reasoning brief and action-oriented to save output tokens; Verbose encourages detailed step-by-step analysis.', ['thinkingVerbosity'], fieldCtx),
     ),
-    mxSwitch({ label: 'Enable Provider-Native Web Search (Gemini Google Search / Anthropic Web Search)', checked: draft.nativeWebSearchEnabled ?? false, onChange: (v) => setField(['nativeWebSearchEnabled'], v) }),
+    mxSwitch({ label: 'Enable Provider-Native Web Search (Gemini / Anthropic / OpenAI Responses)', checked: draft.nativeWebSearchEnabled ?? false, onChange: (v) => setField(['nativeWebSearchEnabled'], v) }),
   );
 
   const compactPctInit = Math.max(50, Math.min(95, Math.round(Number(draft.autoCompactTriggerPct ?? 78))));

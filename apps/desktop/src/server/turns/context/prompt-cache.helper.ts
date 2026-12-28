@@ -8,6 +8,7 @@ export interface StepCacheSettingsLike {
   autoFallbackEnabled?: boolean;
   anthropicCacheTtl?: '5m' | '1h';
   openaiCacheRetention?: 'in_memory' | '24h';
+  zeroRetentionMode?: boolean;
 }
 
 /** Returns the persisted sticky OpenRouter upstream provider when cache is still warm. */
@@ -30,7 +31,7 @@ export function resolveStepCacheOptions(params: {
   stickyUpstreamProvider?: string;
 }): {
   cacheTtl?: 'extended';
-  openRouterProviderPrefs?: { order?: string[]; allowFallbacks?: boolean };
+  openRouterProviderPrefs?: { order?: string[]; allowFallbacks?: boolean; zdr?: boolean };
 } {
   const { provider, settings, stickyUpstreamProvider } = params;
   const cacheTtl: 'extended' | undefined =
@@ -42,6 +43,7 @@ export function resolveStepCacheOptions(params: {
     ? {
         ...(stickyUpstreamProvider ? { order: [stickyUpstreamProvider] } : {}),
         allowFallbacks: settings?.autoFallbackEnabled ?? true,
+        ...(settings?.zeroRetentionMode ? { zdr: true } : {}),
       }
     : undefined;
   return {

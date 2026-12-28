@@ -100,15 +100,20 @@ export function buildResponsesPayload(request: LLMChatRequest): Record<string, u
 
   const payload: Record<string, unknown> = { model: request.modelId, input };
   if (instructions) payload.instructions = instructions;
-  if (request.tools?.length) {
-    payload.tools = request.tools.map((t) => ({
-      type: 'function',
-      name: t.name,
-      description: t.description,
-      parameters: t.parametersSchema,
-      ...(t.strict ? { strict: true } : {}),
-    }));
+  const fnTools = request.nativeWebSearch
+    ? (request.tools ?? []).filter((t) => t.name !== 'web_search')
+    : (request.tools ?? []);
+  const respTools: Array<Record<string, unknown>> = fnTools.map((t) => ({
+    type: 'function',
+    name: t.name,
+    description: t.description,
+    parameters: t.parametersSchema,
+    ...(t.strict ? { strict: true } : {}),
+  }));
+  if (request.nativeWebSearch) {
+    respTools.push({ type: 'web_search' });
   }
+  if (respTools.length > 0) payload.tools = respTools;
   if (request.toolChoice !== undefined) payload.tool_choice = request.toolChoice;
   if (request.parallelToolCalls !== undefined) payload.parallel_tool_calls = request.parallelToolCalls;
   if (request.maxOutputTokens !== undefined) payload.max_output_tokens = request.maxOutputTokens;
@@ -224,6 +229,8 @@ export async function* streamOpenAIResponses(opts: {
     } else if (evType === 'response.output_item.added' && ev.item?.type === 'function_call') {
       const key = ev.item.id ?? ev.item.call_id ?? `openai_call_${toolBuffers.size}`;
       toolBuffers.set(key, { id: ev.item.call_id ?? key, name: ev.item.name ?? '', args: '' });
+    } else if (evType === 'response.output_item.added' && ev.item?.type === 'web_search_call') {
+      markTtft(); yield { type: 'thought', text: '\n[Native web_search]\n' };
     } else if (evType === 'response.function_call_arguments.delta' && ev.item_id && ev.delta) {
       const buf = toolBuffers.get(ev.item_id);
       if (buf) buf.args += ev.delta;

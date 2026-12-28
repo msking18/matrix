@@ -21,9 +21,9 @@ describe('Model-aware UI thinking level options', () => {
     assert.deepEqual(vals(getSupportedThinkingLevels('openai', 'gpt-4.1', false)), ['off']);
   });
 
-  it('matches Gemini 3/4/helium 3-tier effort, 2.5-pro no-off, and 2.5-flash full levels', () => {
+  it('matches Gemini 3/4 3-tier effort, Helium 5-tier effort, 2.5-pro no-off, and 2.5-flash full levels', () => {
     assert.deepEqual(vals(getSupportedThinkingLevels('gemini', 'gemini-3-pro', true)), ['auto', 'off', 'low', 'medium', 'high']);
-    assert.deepEqual(vals(getSupportedThinkingLevels('gemini', 'gemini-helium', true)), ['auto', 'off', 'low', 'medium', 'high']);
+    assert.deepEqual(vals(getSupportedThinkingLevels('gemini', 'gemini-helium', true)), ['auto', 'off', 'low', 'medium', 'high', 'xhigh']);
     assert.deepEqual(vals(getSupportedThinkingLevels('gemini', 'gemini-2.5-pro', true)), ['auto', 'low', 'medium', 'high', 'max']);
     assert.deepEqual(vals(getSupportedThinkingLevels('gemini', 'gemini-2.5-flash', true)), ['auto', 'off', 'low', 'medium', 'high', 'max']);
   });
@@ -53,5 +53,7 @@ describe('Model-aware UI thinking level options', () => {
     assert.equal(clampThinkingLevel('xhigh', qwenOpts), 'medium');
     const o3Opts = getSupportedThinkingLevels('openai', 'o3', true);
     assert.equal(clampThinkingLevel('off', o3Opts), 'auto');
+    const heliumOpts = getSupportedThinkingLevels('gemini', 'gemini-helium', true);
+    assert.equal(clampThinkingLevel('max', heliumOpts), 'xhigh');
   });
 });

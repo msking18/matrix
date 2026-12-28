@@ -6,6 +6,7 @@ const ALL_SIX = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'M
 const ANTHROPIC_XHIGH_RE = /(?:opus-4[.-][7-9]|(?:fable|mythos|opus|sonnet|haiku)-[5-9]|claude-[5-9])/i;
 const THREE_TIER_WITH_OFF = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
 const THREE_TIER_NO_OFF = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']];
+const FOUR_TIER_XHIGH_WITH_OFF = [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'XHigh']];
 const FOUR_TIER_NO_OFF = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['max', 'Max']];
 const OLLAMA_BOOL = [['auto', 'Auto'], ['off', 'Off'], ['medium', 'On']];
 
@@ -20,6 +21,7 @@ export function getSupportedThinkingLevels(provider, modelId, supportsThinking =
     return /^o[13](?:-|$)/i.test(id) ? [...THREE_TIER_NO_OFF] : [...THREE_TIER_WITH_OFF];
   }
   if (prov === 'gemini') {
+    if (/gemini-helium/i.test(id)) return [...FOUR_TIER_XHIGH_WITH_OFF];
     if (/gemini-(?:[34]|helium)/i.test(id)) return [...THREE_TIER_WITH_OFF];
     if (/gemini-2\.5-pro/i.test(id)) return [...FOUR_TIER_NO_OFF];
     return [...ALL_SIX];

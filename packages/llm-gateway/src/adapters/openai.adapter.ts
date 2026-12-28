@@ -60,7 +60,7 @@ interface OpenAIChatCompletionResponse {
   };
 }
 
-const NON_CODING_MODEL_RE = /whisper|tts|dall-e|gpt-image|sora|realtime|transcribe|-audio\b|audio-preview|embedding|moderation|babbage|davinci|computer-use/i;
+const NON_CODING_MODEL_RE = /whisper|tts|dall-e|gpt-image|gpt-live|sora|realtime|transcribe|-audio\b|audio-preview|embedding|moderation|babbage|davinci|computer-use/i;
 
 /** Builds an OpenAI `/chat/completions` payload from a normalized `LLMChatRequest`. */
 export function buildChatPayload(request: LLMChatRequest): Record<string, unknown> {

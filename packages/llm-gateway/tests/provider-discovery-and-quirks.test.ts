@@ -159,6 +159,7 @@ describe('MX-141 Phase 1: Gemini, OpenAI, and OpenAI-compat non-chat filtering',
         { id: 'gpt-4.1' },
         { id: 'o4-mini' },
         { id: 'gpt-image-1' },
+        { id: 'gpt-live-1.2' },
         { id: 'sora-2' },
         { id: 'gpt-4o-realtime-preview' },
         { id: 'gpt-4o-transcribe' },
@@ -176,7 +177,7 @@ describe('MX-141 Phase 1: Gemini, OpenAI, and OpenAI-compat non-chat filtering',
     const filtered = await adapter.discoverModels('k-oai');
     assert.deepEqual(filtered.map((m) => m.modelId), ['gpt-6.2-astra', 'gpt-4.1', 'o4-mini']);
     const all = await adapter.discoverModels('k-oai', { includeNonChat: true });
-    assert.equal(all.length, 15);
+    assert.equal(all.length, 16);
   });
 
   it('filters media/voice/ocr/video models across all 6 OpenAI-compat providers', async () => {
@@ -196,6 +197,20 @@ describe('MX-141 Phase 1: Gemini, OpenAI, and OpenAI-compat non-chat filtering',
       const models = await adapter.discoverModels(`k-${c.provider}`);
       assert.deepEqual(models.map((m) => m.modelId), [c.keep], `Failed filter for ${c.provider}`);
     }
+
+    const cerebrasAdapter = new OpenAICompatAdapter({
+      provider: 'cerebras',
+      resolveSecret: keyResolver,
+      fetchFn: async () => jsonRes({ data: [{ id: 'inkling-2-small' }, { id: 'qwen-3-32b' }] }),
+    });
+    const cbModels = await cerebrasAdapter.discoverModels('k-cerebras');
+    const inkling = cbModels.find((m) => m.modelId === 'inkling-2-small');
+    const qwen = cbModels.find((m) => m.modelId === 'qwen-3-32b');
+    assert.equal(inkling?.supportsThinking, true);
+    assert.equal(inkling?.supportsVision, true);
+    assert.equal(inkling?.supportsCaching, true);
+    assert.equal(qwen?.supportsVision, false);
+    assert.equal(qwen?.supportsCaching, false);
   });
 });
 

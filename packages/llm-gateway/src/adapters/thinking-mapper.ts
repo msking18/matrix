@@ -106,7 +106,7 @@ export function applyOpenAIThinking(
   }
 }
 
-/** Applies Gemini `@google/genai` `thinkingConfig` (level for 3/4, budget for 2.5) to `genConfig`. */
+/** Applies Gemini `@google/genai` `thinkingConfig` (level for 3/4/helium, budget for 2.5) to `genConfig`. */
 export function applyGeminiThinking(
   genConfig: Record<string, unknown>,
   modelId: string,
@@ -114,9 +114,11 @@ export function applyGeminiThinking(
 ): void {
   const level = request.thinkingLevel;
   const budget = resolveThinkingBudget(level, request.thinkingBudgetTokens);
+  const isHelium = /gemini-helium/i.test(modelId);
+  const isLevelModel = /gemini-(?:[34]|helium)/i.test(modelId);
   if (level === 'off' || budget === 0) {
-    if (/gemini-(?:[34]|helium)/i.test(modelId)) {
-      genConfig.thinkingConfig = { thinkingLevel: 'low', includeThoughts: false };
+    if (isLevelModel) {
+      genConfig.thinkingConfig = { thinkingLevel: isHelium ? 'minimal' : 'low', includeThoughts: false };
       return;
     }
     const offBudget = /gemini-2\.5-pro/i.test(modelId) ? 128 : 0;
@@ -124,9 +126,14 @@ export function applyGeminiThinking(
     return;
   }
   if (isEffortLevel(level)) {
-    genConfig.thinkingConfig = /gemini-(?:[34]|helium)/i.test(modelId)
-      ? { thinkingLevel: toThreeTierEffort(level), includeThoughts: true }
-      : { thinkingBudget: LEVEL_BUDGETS[level], includeThoughts: true };
+    if (isLevelModel) {
+      const thinkingLevel = isHelium
+        ? (level === 'max' ? 'xhigh' : level)
+        : toThreeTierEffort(level);
+      genConfig.thinkingConfig = { thinkingLevel, includeThoughts: true };
+      return;
+    }
+    genConfig.thinkingConfig = { thinkingBudget: LEVEL_BUDGETS[level], includeThoughts: true };
     return;
   }
   if (typeof budget === 'number' && budget > 0) {

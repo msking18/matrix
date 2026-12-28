@@ -152,3 +152,38 @@ test('OpenAIAdapter.chatStream parses /v1/responses SSE deltas, function calls, 
   assert.equal(usageChunk?.usage.reasoningTokens, 20);
   assert.equal(chunks.at(-1)?.type, 'done');
 });
+
+test('buildResponsesPayload and streamOpenAIResponses support nativeWebSearch', async () => {
+  const payload = buildResponsesPayload({
+    modelId: 'gpt-6.3-astra',
+    role: 'coder',
+    nativeWebSearch: true,
+    tools: [
+      { name: 'read_file', description: 'Read', parametersSchema: { type: 'object', properties: {} } },
+      { name: 'web_search', description: 'Client search', parametersSchema: { type: 'object', properties: {} } },
+    ],
+    messages: [{ role: 'user', content: 'Search docs' }],
+  });
+  assert.deepEqual(payload.tools, [
+    { type: 'function', name: 'read_file', description: 'Read', parameters: { type: 'object', properties: {} } },
+    { type: 'web_search' },
+  ]);
+
+  const adapter = new OpenAIAdapter({
+    resolveSecret: () => 'sk-test',
+    fetchFn: async () => sseResp([
+      'event: response.output_item.added\ndata: {"type":"response.output_item.added","item":{"type":"web_search_call","id":"ws_1"}}\n\n',
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Result"}\n\n',
+      'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_ws","model":"gpt-6.3-astra","status":"completed"}}\n\n',
+    ]),
+  });
+  const chunks: StreamChunk[] = [];
+  for await (const c of adapter.chatStream({
+    modelId: 'gpt-6.3-astra',
+    role: 'coder',
+    nativeWebSearch: true,
+    messages: [{ role: 'user', content: 'Search docs' }],
+  }, 'k1')) chunks.push(c);
+  assert.deepEqual(chunks.filter((c) => c.type === 'thought').map((c) => c.text), ['\n[Native web_search]\n']);
+  assert.equal(chunks.filter((c) => c.type === 'text').map((c) => c.text).join(''), 'Result');
+});

@@ -87,6 +87,18 @@ describe('MX-120: Provider-specific thinking levels (max) & native web search', 
     applyGeminiThinking(gemHelium, 'gemini-helium', { ...baseReq, modelId: 'gemini-helium', thinkingLevel: 'medium' });
     assert.deepEqual(gemHelium.thinkingConfig, { thinkingLevel: 'medium', includeThoughts: true });
 
+    const gemHeliumOff: Record<string, unknown> = {};
+    applyGeminiThinking(gemHeliumOff, 'gemini-helium', { ...baseReq, modelId: 'gemini-helium', thinkingLevel: 'off' });
+    assert.deepEqual(gemHeliumOff.thinkingConfig, { thinkingLevel: 'minimal', includeThoughts: false });
+
+    const gemHeliumXHigh: Record<string, unknown> = {};
+    applyGeminiThinking(gemHeliumXHigh, 'gemini-helium', { ...baseReq, modelId: 'gemini-helium', thinkingLevel: 'xhigh' });
+    assert.deepEqual(gemHeliumXHigh.thinkingConfig, { thinkingLevel: 'xhigh', includeThoughts: true });
+
+    const gemHeliumMax: Record<string, unknown> = {};
+    applyGeminiThinking(gemHeliumMax, 'gemini-helium', { ...baseReq, modelId: 'gemini-helium', thinkingLevel: 'max' });
+    assert.deepEqual(gemHeliumMax.thinkingConfig, { thinkingLevel: 'xhigh', includeThoughts: true });
+
     const gem25: Record<string, unknown> = {};
     applyGeminiThinking(gem25, 'gemini-2.5-pro', { ...baseReq, modelId: 'gemini-2.5-pro', thinkingLevel: 'max' });
     assert.deepEqual(gem25.thinkingConfig, { thinkingBudget: 32768, includeThoughts: true });
@@ -174,6 +186,7 @@ describe('MX-120: Provider-specific thinking levels (max) & native web search', 
     assert.equal(models.length, 1);
     assert.equal(models[0]?.modelId, 'qwen4-coder');
     assert.equal(models[0]?.contextWindow, 16384);
+    assert.equal(models[0]?.supportsThinking, true);
     assert.ok(seen.some((u) => u.startsWith('http://127.0.0.1:9931')));
     assert.ok(seen.some((u) => u.startsWith('http://127.0.0.1:8080')));
   });
