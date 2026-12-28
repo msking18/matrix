@@ -61,6 +61,57 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
+      - name: Smoke test macOS DMG
+        if: matrix.stage_os == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(ls release/*.dmg | head -n 1)
+          test -f "$DMG"
+          MOUNT_DIR=$(mktemp -d /tmp/matrix-dmg-XXXXXX)
+          SMOKE_DIR=$(mktemp -d /tmp/matrix-smoke-XXXXXX)
+          DAEMON_PID=""
+          cleanup() {
+            if [ -n "$DAEMON_PID" ]; then kill "$DAEMON_PID" 2>/dev/null || true; fi
+            hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+            rm -rf "$MOUNT_DIR" "$SMOKE_DIR"
+          }
+          trap cleanup EXIT
+
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
+          APP="$MOUNT_DIR/Matrix.app"
+          test -d "$APP"
+          test -x "$APP/Contents/MacOS/Matrix"
+          test -f "$APP/Contents/Resources/app.asar"
+          test -f "$APP/Contents/Resources/app/daemon/matrix-daemon.mjs"
+          test -f "$APP/Contents/Resources/app/ui/index.html"
+          NODE_BIN="$APP/Contents/Resources/runtime/node"
+          test -x "$NODE_BIN"
+          file "$NODE_BIN"
+
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            NODE_VER=$("$NODE_BIN" --version)
+            echo "Bundled macOS arm64 Node: $NODE_VER"
+            test "$NODE_VER" = "v24.13.1"
+            MATRIX_PORT=4199 \
+            MATRIX_DAEMON_LOCK_PATH="$SMOKE_DIR/daemon.json" \
+            MATRIX_GLOBAL_DB_PATH="$SMOKE_DIR/global.db" \
+            MATRIX_VAULT_PASSPHRASE="ci-smoke-passphrase" \
+              "$NODE_BIN" "$APP/Contents/Resources/app/daemon/matrix-daemon.mjs" &
+            DAEMON_PID=$!
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:4199/api/health | grep -q '"ok":true'; then
+                echo "macOS bundled daemon /api/health OK"
+                break
+              fi
+              sleep 0.5
+              if [ "$i" -eq 30 ]; then
+                echo "macOS bundled daemon failed health check" >&2
+                exit 1
+              fi
+            done
+          fi
+
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v6
         with:
