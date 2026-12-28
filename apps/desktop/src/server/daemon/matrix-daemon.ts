@@ -3,7 +3,7 @@
  * `daemon.json` lock registration, detached spawning, and keep-alive accounting.
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -177,7 +177,10 @@ const isEntrypoint = (() => {
   const arg = process.argv[1];
   if (!arg) return false;
   const resolved = resolve(arg);
-  return /^matrix-daemon\.(ts|mjs|js)$/.test(basename(resolved)) && import.meta.url === pathToFileURL(resolved).href;
+  if (!/^matrix-daemon\.(ts|mjs|js)$/.test(basename(resolved))) return false;
+  const realArg = (() => { try { return realpathSync(resolved); } catch { return resolved; } })();
+  const selfPath = (() => { const p = fileURLToPath(import.meta.url); try { return realpathSync(p); } catch { return p; } })();
+  return realArg === selfPath;
 })();
 if (isEntrypoint) {
   const rawPort = process.env.MATRIX_PORT;

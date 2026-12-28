@@ -97,7 +97,7 @@ jobs:
             MATRIX_DAEMON_LOCK_PATH="$SMOKE_DIR/daemon.json" \
             MATRIX_GLOBAL_DB_PATH="$SMOKE_DIR/global.db" \
             MATRIX_VAULT_PASSPHRASE="ci-smoke-passphrase" \
-              "$NODE_BIN" "$APP/Contents/Resources/app/daemon/matrix-daemon.mjs" &
+              "$NODE_BIN" "$APP/Contents/Resources/app/daemon/matrix-daemon.mjs" >"$SMOKE_DIR/daemon.log" 2>&1 &
             DAEMON_PID=$!
             for i in $(seq 1 30); do
               if curl -sf http://127.0.0.1:4199/api/health | grep -q '"ok":true'; then
@@ -107,6 +107,7 @@ jobs:
               sleep 0.5
               if [ "$i" -eq 30 ]; then
                 echo "macOS bundled daemon failed health check" >&2
+                cat "$SMOKE_DIR/daemon.log" >&2 || true
                 exit 1
               fi
             done
