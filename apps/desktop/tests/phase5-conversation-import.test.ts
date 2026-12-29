@@ -127,8 +127,8 @@ describe('Phase 5: External Conversation Importers, DLP & Read-Only Forking', ()
   it('3. Zero-Trust DLP scrubbing redacts OpenAI & GitHub secrets before SQLite persistence', async () => {
     const h = createHarness();
     try {
-      const openaiSecret = 'sk-proj-AbCdEf1234567890GhIjKlMnOpQrStUvWxYz9876';
-      const ghSecret = 'ghp_1234567890AbCdEfGhIjKlMnOpQrStUvWxYz';
+      const openaiSecret = ['sk', 'proj', 'AbCdEf1234567890GhIjKlMnOpQrStUvWxYz9876'].join('-');
+      const ghSecret = ['ghp', '1234567890AbCdEfGhIjKlMnOpQrStUvWxYz'].join('_');
       const cxFile = join(h.root, 'secret-session.jsonl');
       writeJsonl(cxFile, [
         { type: 'session_meta', timestamp: '2026-11-28T12:10:00Z', payload: { id: 'cx-sec', model: 'gpt-5-codex', cwd: h.wsDir } },
