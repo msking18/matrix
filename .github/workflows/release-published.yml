@@ -3,6 +3,7 @@ name: Notify Website on Release Published
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 jobs:
   dispatch-website:
@@ -12,7 +13,6 @@ jobs:
       - name: Send repository_dispatch to msking18/matrix-website
         env:
           DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
-          EVENT_PATH: ${{ github.event_path }}
         run: |
           if [[ -z "$DISPATCH_TOKEN" ]]; then
             echo "WEBSITE_DISPATCH_TOKEN secret not configured; skipping website sync dispatch."
@@ -20,8 +20,21 @@ jobs:
           fi
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
-            const ev = JSON.parse(readFileSync(process.env.EVENT_PATH, "utf8"));
-            const r = ev.release;
+            const ev = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+            let r = ev.release;
+            if (!r) {
+              const latestRes = await fetch("https://api.github.com/repos/msking18/matrix/releases/latest", {
+                headers: {
+                  Accept: "application/vnd.github+json",
+                  "User-Agent": "matrix-release-dispatcher",
+                },
+              });
+              if (!latestRes.ok) {
+                console.error(`Failed to fetch latest release: HTTP ${latestRes.status} ${await latestRes.text()}`);
+                process.exit(1);
+              }
+              r = await latestRes.json();
+            }
             const payload = {
               event_type: "matrix-release-published",
               client_payload: {
