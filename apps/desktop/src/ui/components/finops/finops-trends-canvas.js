@@ -108,7 +108,7 @@ export function buildModelInsightsChart(modelTrendSeries, timeframe) {
 
     const axisLabels = labels.map((l) => formatConciseAxisLabel(l, labels));
     const estLabelW = Math.max(44, Math.max(5, ...axisLabels.map((l) => l.length)) * 7.2);
-    const tickSet = new Set(pickAxisLabelIndices(labels.length, 7, { plotWidth: pw, labelWidth: estLabelW, minGapPx: 20 }));
+    const tickSet = new Set(pickAxisLabelIndices(labels.length, 7, { plotWidth: W - PL - PR, labelWidth: estLabelW, minGapPx: 20 }));
     ctx.fillStyle = inkColor;
     ctx.textBaseline = 'alphabetic';
     axisLabels.forEach((lbl, idx) => {
