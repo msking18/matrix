@@ -31,7 +31,7 @@ test('startMatrixDaemon writes daemon.json, passes health probe, and cleans up o
   } finally {
     await handle.stop();
     assert.equal(existsSync(lockPath), false);
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); } catch { /* Windows detached process handle release race */ }
   }
 });
 
@@ -66,7 +66,7 @@ test('hasKeepAliveWork reflects headless flag and daemon status/shutdown routes 
     assert.equal(handle.hasKeepAliveWork(), true);
   } finally {
     await handle.stop();
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); } catch { /* Windows detached process handle release race */ }
   }
 });
 
@@ -118,6 +118,6 @@ test('ensureDaemonRunning spawns detached daemon and matrix daemon start/status/
     assert.equal(secondStop.stopped, false);
   } finally {
     await stopMatrixDaemon(lockPath).catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); } catch { /* Windows detached process handle release race */ }
   }
 });
