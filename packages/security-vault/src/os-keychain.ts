@@ -30,7 +30,7 @@ type PersistedBackend = 'dpapi' | 'macos-keychain' | 'linux-secret-tool' | 'file
 
 const SERVICE_NAME = 'matrix.agent.harness';
 const DPAPI_ENTROPY = 'matrix.agent.harness.vault.v2';
-const KEY_BYTES = 32, LOCK_STALE_MS = 15_000, LOCK_TIMEOUT_MS = 10_000, LOCK_POLL_MS = 25, EXEC_TIMEOUT_MS = 8_000;
+const KEY_BYTES = 32, LOCK_STALE_MS = 30_000, LOCK_TIMEOUT_MS = 25_000, LOCK_POLL_MS = 25, EXEC_TIMEOUT_MS = 20_000;
 const SLEEP_ARR = new Int32Array(new SharedArrayBuffer(4));
 const PERSISTED_BACKENDS = new Set<string>(['dpapi', 'macos-keychain', 'linux-secret-tool', 'file-fallback']);
 
