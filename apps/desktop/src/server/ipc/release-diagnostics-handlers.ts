@@ -12,6 +12,7 @@ import {
   listGlobalDbBackups,
   stageGlobalDbRestore,
 } from '../registry/db-migration-backup.helper.ts';
+import type { DaemonEventBus } from '../daemon/daemon-event-bus.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { readVaultMeta } from '../registry/vault-migration.helper.ts';
 import { ReleaseNotifierService } from '../registry/release-notifier.service.ts';
@@ -20,6 +21,7 @@ import { ReleaseNotifierService } from '../registry/release-notifier.service.ts'
 export interface ReleaseDiagnosticsHandlerDeps {
   globalRegistry: GlobalRegistryService;
   releaseNotifier?: ReleaseNotifierService;
+  eventBus?: DaemonEventBus;
 }
 
 type TypedHandlers = {
@@ -40,6 +42,16 @@ function readSandboxTierLabel(): string {
 /** Builds typed IPC handlers for update checks, DB backups/rollback, and bug report bundles. */
 export function createReleaseDiagnosticsHandlers(deps: ReleaseDiagnosticsHandlerDeps): TypedHandlers {
   const { globalRegistry } = deps;
+  const recentErrors: string[] = [];
+  deps.eventBus?.subscribe(['turn.failed', 'subagent.failed', 'automation.run.failed'], (evt) => {
+    const p = (evt.payload && typeof evt.payload === 'object' ? evt.payload : {}) as Record<string, unknown>;
+    const rawMsg = typeof p.error === 'string' && p.error.trim()
+      ? p.error.trim()
+      : (typeof p.message === 'string' && p.message.trim() ? p.message.trim() : 'failed');
+    const scrubbed = globalRegistry.vault.dlpFirewall.scrub(rawMsg).sanitizedText.slice(0, 220);
+    recentErrors.push(`[${new Date().toISOString()}] ${evt.topic}: ${scrubbed}`);
+    if (recentErrors.length > 10) recentErrors.shift();
+  });
   const notifier = deps.releaseNotifier ?? new ReleaseNotifierService({
     rawDb: globalRegistry.rawDb,
     getSettings: () => globalRegistry.settings.getGlobalSettings(),
@@ -59,15 +71,15 @@ export function createReleaseDiagnosticsHandlers(deps: ReleaseDiagnosticsHandler
     'diagnostics:buildBugReport': async (req) => {
       const keys = globalRegistry.vault.keysRepo.listKeys();
       const providers = keys.map((k) => k.provider);
-      let enabledModelCount = 0;
-      try {
-        const row = globalRegistry.rawDb
-          .prepare('SELECT COUNT(*) AS c FROM key_models WHERE is_visible = 1')
-          .get() as { c?: number } | undefined;
-        enabledModelCount = Number(row?.c ?? 0);
-      } catch {
-        enabledModelCount = 0;
-      }
+      const enabledModelCount = globalRegistry.vault.keysRepo
+        .listDiscoveredModels()
+        .filter((m) => m.isVisible !== false).length;
+      const errors = recentErrors.length > 0
+        ? [...recentErrors]
+        : (globalRegistry.notifications?.list?.({ limit: 10 })?.notifications ?? [])
+          .filter((n) => n.severity === 'error')
+          .slice(0, 5)
+          .map((n) => `[${n.createdAt}] ${n.topic}: ${globalRegistry.vault.dlpFirewall.scrub(n.body || n.title).sanitizedText.slice(0, 220)}`);
       const vaultBackend = readVaultMeta(globalRegistry.rawDb, 'vault_key_backend') ?? undefined;
       return buildBugReportBundle(
         {
@@ -77,6 +89,7 @@ export function createReleaseDiagnosticsHandlers(deps: ReleaseDiagnosticsHandler
           providers,
           enabledModelCount,
           sandboxTier: readSandboxTierLabel(),
+          recentErrors: errors,
         },
         req,
       );

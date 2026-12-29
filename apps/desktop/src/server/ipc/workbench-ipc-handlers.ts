@@ -9,6 +9,7 @@ import { isQuickChatMode } from '../../ipc/harness-contracts.ts';
 import type { StartTurnInput, StartTurnResult, WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import type { FsDialogService } from '../workspace/fs-dialog-service.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
+import { resolveConfiguredDefaultModel } from '../registry/default-model.helper.ts';
 import { WorkspaceService } from '../workspace/workspace-service.ts';
 import { promoteQuickChatToProject } from '../registry/quick-chat-promote.ts';
 import { openOrCreateProjectWorkspace } from '../project/project-init-helper.ts';
@@ -83,7 +84,7 @@ export function createWorkbenchIpcHandlers(
     ...createApiIpcHandlers({ globalRegistry }),
     ...createAutomationsV2IpcHandlers({ getRuntime, globalRegistry }),
     ...createNotificationsIpcHandlers({ store: globalRegistry.notifications, eventBus: deps.eventBus }),
-    ...createReleaseDiagnosticsHandlers({ globalRegistry, releaseNotifier: deps.releaseNotifier }),
+    ...createReleaseDiagnosticsHandlers({ globalRegistry, releaseNotifier: deps.releaseNotifier, eventBus: deps.eventBus }),
     ...(deps.pluginManager ? createPluginsIpcHandlers({ getRuntime, pluginManager: deps.pluginManager, pluginHost: deps.pluginHost, globalRegistry }) : ({} as Record<string, never>)),
     ...(deps.pool && deps.worktreeService
       ? createPoolWorktreeHandlers({ pool: deps.pool, approvalBroker, worktreeService: deps.worktreeService, resolveRuntime: getRuntime, syncOpenedWorkspace: deps.syncOpenedWorkspace })
@@ -198,7 +199,23 @@ export function createWorkbenchIpcHandlers(
     'workspace:setArchived': async (req) => globalRegistry.setWorkspaceArchived(req.workspaceDir, req.archived),
     'workspace:listRegistry': async (req) => globalRegistry.listWorkspaces(req?.includeArchived ?? true),
     'quickChat:list': async (req) => globalRegistry.quickChats.list(req?.includeArchived ?? true),
-    'quickChat:create': async (req) => ({ conversation: globalRegistry.quickChats.create(req) }),
+    'quickChat:create': async (req) => {
+      const rt = getRuntime();
+      const resolved = resolveConfiguredDefaultModel({
+        settings: rt.workspaceService.getSettings(),
+        keysRepo: rt.keysRepo,
+        preferred: req?.provider && req?.modelId ? { provider: req.provider, modelId: req.modelId } : undefined,
+      });
+      const keepExplicitKey = req?.apiKeyId && resolved.provider === req?.provider;
+      return {
+        conversation: globalRegistry.quickChats.create({
+          ...req,
+          provider: resolved.provider,
+          modelId: resolved.modelId,
+          apiKeyId: keepExplicitKey ? req.apiKeyId : (resolved.apiKeyId ?? null),
+        }),
+      };
+    },
     'quickChat:update': async (req) => ({ conversation: globalRegistry.quickChats.update(req) }),
     'quickChat:setArchived': async (req) => globalRegistry.quickChats.setArchived(req.conversationId, req.archived),
     'quickChat:getTranscript': async (req) => ({ ...globalRegistry.quickChats.getTranscript(req.conversationId), activeRunId: turnRunner.getActiveRunId?.(`quick_chat:${req.conversationId}`) }),

@@ -4,6 +4,7 @@
  */
 import type { WorkbenchIpcChannelMap } from '../../ipc/ipc-contracts.ts';
 import { discoverModelsForStoredKey, listAvailableModels, listKeyModels, updateOrDeleteVaultKey } from '../workspace/bootstrap-helpers.ts';
+import { resolveConfiguredDefaultModel } from '../registry/default-model.helper.ts';
 import type { GlobalRegistryService } from '../registry/global-registry-service.ts';
 import { searchGroupedProjectMemories } from '../customizations/memory-groups.helper.ts';
 import type { WorkspaceRuntime } from '../workspace/workspace-runtime.ts';
@@ -77,8 +78,9 @@ export function createCustomizationsIpcHandlers(deps: CustomizationsIpcHandlerDe
       const rt = getRuntime();
       const settings = rt.workspaceService.getSettings();
       const models = await listAvailableModels(rt.keysRepo, settings.localRuntimeUrls.ollama, settings);
-      const coder = settings.defaultRoles.coder;
-      return { models, defaultProvider: coder?.provider ?? models[0]?.provider ?? 'gemini', defaultModelId: coder?.modelId ?? models[0]?.modelId ?? 'gemini-2.5-pro' };
+      const resolved = resolveConfiguredDefaultModel({ settings, keysRepo: rt.keysRepo });
+      const match = models.find((m) => m.provider === resolved.provider && m.modelId === resolved.modelId) ?? models[0];
+      return { models, defaultProvider: match?.provider ?? resolved.provider, defaultModelId: match?.modelId ?? resolved.modelId };
     },
     'vault:listKeyModels': async (req) => listKeyModels(getRuntime().keysRepo, req.apiKeyId),
     'vault:setModelPreferences': async (req) => {

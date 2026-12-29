@@ -192,6 +192,7 @@ export function createStepRow({ toolName, args, source, onOpenFile, onOpenTermin
         if (sh) {
           const lineCount = [sh.stdout, sh.stderr].filter(Boolean).join('\n').split('\n').filter(Boolean).length;
           const code = sh.exitCode ?? (ok ? 0 : 1);
+          badge.className = code === 0 && !sh.timedOut ? 'badge badge-openai' : 'badge badge-danger';
           badge.textContent = sh.timedOut ? 'TIMEOUT' : `EXIT ${code}`;
           if (lineCount > 0 && targetEl.tagName !== 'BUTTON') {
             targetEl.textContent = `${info.summary || sh.command || 'shell'} · ${lineCount} line${lineCount === 1 ? '' : 's'}`;

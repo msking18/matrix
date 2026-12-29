@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { DlpSecretFirewall, isProtectedPathOrCommand } from '../../../packages/security-vault/src/index.ts';
+import { DaemonEventBus } from '../src/server/daemon/daemon-event-bus.ts';
+import { createReleaseDiagnosticsHandlers } from '../src/server/ipc/release-diagnostics-handlers.ts';
 import { buildBugReportBundle } from '../src/server/registry/bug-report-bundle.helper.ts';
 import {
   cancelPendingGlobalDbRestore,
@@ -255,6 +257,27 @@ test('buildBugReportBundle scrubs secrets and home paths and bounds issueUrl len
   assert.ok(bundle.markdown.includes('Configured Providers:** anthropic, gemini'));
   assert.ok(bundle.issueUrl.startsWith('https://github.com/msking18/matrix/issues/new?'));
   assert.ok(bundle.issueUrl.length <= 7200);
+});
+
+test('diagnostics:buildBugReport includes DLP-scrubbed recent errors from DaemonEventBus', async () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'matrix-diag-ring-'));
+  const registry = new GlobalRegistryService({ globalDbPath: join(tempDir, 'global.db') });
+  const eventBus = new DaemonEventBus();
+  try {
+    const handlers = createReleaseDiagnosticsHandlers({ globalRegistry: registry, eventBus });
+    eventBus.publish({
+      topic: 'turn.failed',
+      source: 'test',
+      payload: { error: 'Auth failed with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF' },
+    });
+    const report = await handlers['diagnostics:buildBugReport']({});
+    assert.ok(report.markdown.includes('### Recent Errors'));
+    assert.ok(report.markdown.includes('turn.failed:'));
+    assert.ok(!report.markdown.includes('sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'));
+  } finally {
+    registry.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 test('domain-guard blocks pre-upgrade and pre-restore global backup databases', () => {

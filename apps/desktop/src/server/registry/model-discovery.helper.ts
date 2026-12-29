@@ -190,9 +190,8 @@ export async function listAvailableModels(
     }
   } catch { /* Offline or Ollama unavailable — non-fatal fallback to vault/catalog. */ }
   for (const [provider, entries] of Object.entries(CATALOG_MODELS) as Array<[ProviderId, typeof CATALOG_MODELS[ProviderId]]>) {
-    if (providersWithKeyModels.has(provider)) continue;
+    if (providersWithKeyModels.has(provider) || !activeCloudProviders.has(provider)) continue;
     const tier = LOCAL_PROVIDERS.has(provider) ? 'local' : 'cloud';
-    if (tier === 'cloud' && !activeCloudProviders.has(provider)) continue;
     for (const m of entries) {
       put({
         id: `catalog::${provider}::${m.modelId}`, provider, modelId: m.modelId, displayName: m.displayName,
@@ -201,6 +200,15 @@ export async function listAvailableModels(
         defaultThinkingLevel: thinkingMap[`${provider}::${m.modelId}`] ?? 'auto',
       });
     }
+  }
+  if (byKey.size === 0) {
+    const [m] = CATALOG_MODELS.ollama;
+    put({
+      id: `catalog::ollama::${m.modelId}`, provider: 'ollama', modelId: m.modelId, displayName: m.displayName,
+      tier: 'local', source: 'catalog', contextWindow: m.ctx, supportsTools: m.tools, supportsThinking: m.thinking,
+      supportsCaching: m.caching, isLoadedInVram: false,
+      defaultThinkingLevel: thinkingMap[`ollama::${m.modelId}`] ?? 'auto',
+    });
   }
   return Array.from(byKey.values());
 }

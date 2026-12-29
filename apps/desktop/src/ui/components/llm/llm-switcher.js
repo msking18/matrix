@@ -145,9 +145,11 @@ export function mountLlmSwitcher(mountEl, ctx, opts = {}) {
             activeKeyLabel: reconciled?.keyLabel || '',
           });
         }
-        if (!ctx.state.activeModelId && res?.defaultModelId) {
-          const def = findModel(models, { activeProvider: res.defaultProvider, activeModelId: res.defaultModelId });
-          Object.assign(ctx.state, { activeProvider: res.defaultProvider || def.provider, activeModelId: res.defaultModelId, activeModel: def.displayName, thinkingLevel: def.defaultThinkingLevel || 'auto' });
+        const hasCurrent = Boolean(ctx.state.activeModelId) && models.some((m) => m.modelId === ctx.state.activeModelId && (!ctx.state.activeProvider || m.provider === ctx.state.activeProvider));
+        if (!hasCurrent && models.length > 0) {
+          const def = (res?.defaultModelId ? models.find((m) => m.modelId === res.defaultModelId && (!res?.defaultProvider || m.provider === res.defaultProvider)) : null) || models[0];
+          Object.assign(ctx.state, { activeProvider: def.provider, activeModelId: def.modelId, activeModel: def.displayName, activeApiKeyId: def.apiKeyId || null, activeKeyLabel: def.keyLabel || '', thinkingLevel: def.defaultThinkingLevel || 'auto' });
+          saveLastModelSelection(ctx.state);
         } else if (!ctx.state.activeModel || ctx.state.activeModel === ctx.state.activeModelId) {
           ctx.state.activeModel = findModel(models, ctx.state).displayName;
         }

@@ -32,7 +32,7 @@ const LOCAL_PROVIDERS = new Set<ProviderId>(['ollama', 'lm-studio', 'llama-cpp',
 
 const PROVIDER_FALLBACK_MODELS: Partial<Record<ProviderId, string>> = {
   gemini: 'gemini-2.5-pro',
-  anthropic: 'claude-sonnet-4-5',
+  anthropic: 'claude-sonnet-5-6',
   openai: 'gpt-4.1',
   openrouter: 'anthropic/claude-sonnet-4',
   groq: 'llama-3.3-70b-versatile',

@@ -296,4 +296,4 @@ export function createAppController() {
   });
   return { state, switchView, switchWorkspace, refreshTopTelemetry, refreshWorkspaceHealth: ctx.refreshWorkspaceHealth, loadWorkspaceContext, refreshQuickChats, dispose: () => { if (pooledActivityTimer) clearTimeout(pooledActivityTimer); unsubDaemonStream?.(); unbindAutoTooltips?.(); notifCenter.dispose(); navHistory?.dispose?.(); chatTabs?.dispose?.(); } };
 }
-if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { createAppController(); });
+if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { createAppController(); }, { once: true }); else createAppController(); }

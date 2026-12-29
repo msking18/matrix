@@ -70,7 +70,7 @@ export const DEFAULT_APPROVED_SHELL_PREFIXES: readonly string[] = [
 ];
 
 export const DEFAULT_MATRIX_SETTINGS: MatrixSettings = {
-  defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-4-5' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
+  defaultRoles: { planner: { provider: 'anthropic', modelId: 'claude-sonnet-5-6' }, coder: { provider: 'gemini', modelId: 'gemini-2.5-flash' }, reviewer: { provider: 'openai', modelId: 'gpt-4.1' } },
   defaultTemperature: 0.2, maxOutputTokens: 0, thinkingVerbosity: 'concise', contextWindowCapMode: 'auto', contextWindowCapTokens: 200000, autoCompactTriggerPct: 78, coldResumeMode: 'compact', compactionModel: null, anthropicCacheTtl: '5m', openaiCacheRetention: 'in_memory', autoFallbackEnabled: true, apiRetryEnabled: true, apiMaxRetries: 2, nativeWebSearchEnabled: false,
   localRuntimeUrls: { ollama: 'http://127.0.0.1:11434', 'lm-studio': 'http://127.0.0.1:1234', 'llama-cpp': 'http://127.0.0.1:9931', vllm: 'http://127.0.0.1:8000' },
   sandboxMode: 'TIER1_KERNEL', sandboxContainerImage: DEFAULT_CONTAINER_IMAGE, maxAgentSteps: 50,

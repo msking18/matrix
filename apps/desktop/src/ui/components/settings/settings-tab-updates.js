@@ -1,5 +1,6 @@
 /** @fileoverview Settings tab for Version/Updates, Previous Versions & DB Rollback, and Bug Reporting. */
 import { h } from '../core/dom.js';
+import { renderSafeMarkdown } from '../core/markdown-renderer.js';
 import { mxButton, mxEmptyState, mxSwitch } from '../core/mx-primitives.js';
 import { openMxConfirmDialog } from '../core/mx-overlays.js';
 import { openReleaseOverviewModal, openSafeExternalUrl } from '../modals/release-overview-modal.js';
@@ -174,8 +175,8 @@ export async function renderUpdatesTab(host, draft, setField, ctx) {
     );
 
     const descInput = h('textarea', {
-      className: 'mx-input',
-      rows: 2,
+      className: 'mx-textarea',
+      rows: 3,
       value: diagDesc,
       placeholder: 'Optional short description of what happened...',
       onInput: () => { diagDesc = descInput.value; },
@@ -219,7 +220,7 @@ export async function renderUpdatesTab(host, draft, setField, ctx) {
       diagResult
         ? h('details', { open: true, className: 'mx-field' },
           h('summary', { className: 'mx-small mx-mono' }, `Scrubbed preview (${diagResult.redactedCount} redaction(s))`),
-          h('pre', { className: 'mx-token-banner' }, diagResult.markdown),
+          h('div', { className: 'mx-diag-preview' }, renderSafeMarkdown(diagResult.markdown)),
         )
         : null,
     );

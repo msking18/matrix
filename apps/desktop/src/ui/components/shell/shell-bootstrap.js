@@ -110,7 +110,10 @@ export async function refreshShellTelemetry(ctx, els, setText) {
   if (hwRes.status === 'fulfilled') {
     const hw = (ctx.state.hardware = hwRes.value), loaded = Array.isArray(hw?.activeLocalModels) && hw.activeLocalModels[0];
     setText('hardware-pill', formatHardwarePill(hw));
-    setText('sidebar-runtime-label', loaded ? `${loaded.runtime || 'Ollama'} · ${loaded.modelId || 'Loaded'}` : 'Ollama idle');
+    if (els['sidebar-runtime-label']) {
+      els['sidebar-runtime-label'].textContent = loaded ? `${loaded.runtime || 'Local'} · ${loaded.modelId || 'Loaded'}` : '';
+      els['sidebar-runtime-label'].hidden = !loaded;
+    }
     setText('sidebar-runtime-sub', loaded ? `VRAM ${(Number(loaded.vramSizeMb || 0) / 1024).toFixed(1)} GB loaded` : Array.isArray(hw?.gpus) && hw.gpus[0] ? `VRAM ${Math.round(hw.gpus[0].vramUsedMb)}/${Math.round(hw.gpus[0].vramTotalMb)} MB` : 'No discrete GPU');
   }
   if (finRes.status === 'fulfilled') {

@@ -280,6 +280,12 @@
   flex-direction: column;
   gap: var(--mx-s4);
 }
+.mx-diag-preview {
+  margin: var(--mx-s2) 0 0; padding: var(--mx-s3) var(--mx-s4);
+  background: var(--mx-raised); border: 1px solid var(--mx-line); border-radius: var(--mx-r-control);
+  color: var(--mx-ink-2); font-size: var(--mx-t-body); line-height: var(--mx-lh-body);
+  max-height: 280px; overflow: auto;
+}
 
 @media (max-width: 860px) {
   .mx-settings-shell {
