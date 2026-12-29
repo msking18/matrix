@@ -1,6 +1,7 @@
 /** @fileoverview Data-driven, non-clipping SVG FinOps sparkline and spend/token velocity chart. */
 import { h } from '../core/dom.js';
 import { mxEmptyState } from '../core/mx-primitives.js';
+import { formatConciseAxisLabel } from './finops-chart-tooltip.helper.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs, kids = []) => {
@@ -137,7 +138,9 @@ export function buildSpendVelocityChart(series, timeframe) {
     );
   }
 
-  const maxLblLen = Math.max(5, ...coords.map((c) => String(c.p.label || '').length));
+  const rawLabels = coords.map((c) => String(c.p.label || ''));
+  const axisLabels = rawLabels.map((l) => formatConciseAxisLabel(l, rawLabels));
+  const maxLblLen = Math.max(5, ...axisLabels.map((l) => l.length));
   const estLabelW = Math.max(52, maxLblLen * 7.6), pad = 16;
   const labelBounds = (i) => {
     const c = coords[i];
@@ -170,7 +173,7 @@ export function buildSpendVelocityChart(series, timeframe) {
     kids.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: '3.6', fill: 'var(--mx-ink-1)', stroke: 'var(--mx-canvas)', 'stroke-width': '1.2' }, [tip]));
     if (tickSet.has(i)) {
       const { anchor, lx } = labelBounds(i);
-      kids.push(Object.assign(svgEl('text', { x: lx.toFixed(1), y: H - 10, fill: 'var(--mx-ink-3)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)', 'text-anchor': anchor }), { textContent: c.p.label }));
+      kids.push(Object.assign(svgEl('text', { x: lx.toFixed(1), y: H - 10, fill: 'var(--mx-ink-3)', 'font-size': '10', 'font-family': 'var(--mx-font-mono)', 'text-anchor': anchor }), { textContent: axisLabels[i] }));
     }
   });
 

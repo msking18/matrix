@@ -1,7 +1,7 @@
 /** @fileoverview Pure-SVG stacked token bar chart and re-exported 2x <canvas> per-model trend chart (MX-131). */
 import { h } from '../core/dom.js';
 import { mxEmptyState } from '../core/mx-primitives.js';
-import { createChartTooltip, pickAxisLabelIndices } from './finops-chart-tooltip.helper.js';
+import { createChartTooltip, formatConciseAxisLabel, pickAxisLabelIndices } from './finops-chart-tooltip.helper.js';
 
 export { buildModelInsightsChart } from './finops-trends-canvas.js';
 
@@ -99,7 +99,10 @@ export function buildTokenStackChart(buckets, timeframe) {
 
     const slotW = pw / list.length;
     const barW = Math.max(6, Math.min(34, slotW * 0.68));
-    const tickSet = new Set(pickAxisLabelIndices(list.length, 7));
+    const rawLabels = list.map((b) => b.label);
+    const axisLabels = rawLabels.map((l) => formatConciseAxisLabel(l, rawLabels));
+    const estLabelW = Math.max(44, Math.max(5, ...axisLabels.map((l) => l.length)) * 7.2);
+    const tickSet = new Set(pickAxisLabelIndices(list.length, 7, { plotWidth: pw, labelWidth: estLabelW, minGapPx: 20 }));
     const colGroups = [];
     const clearHover = () => {
       svg.classList.remove('is-hovering');
@@ -156,7 +159,7 @@ export function buildTokenStackChart(buckets, timeframe) {
       if (tickSet.has(idx)) {
         const anchor = idx === list.length - 1 ? 'end' : idx === 0 ? 'start' : 'middle';
         const lx = idx === list.length - 1 ? Math.min(W - 4, cx + slotW * 0.35) : idx === 0 ? Math.max(PL, cx - slotW * 0.35) : cx;
-        svg.appendChild(svgEl('text', { x: lx, y: H - 10, 'text-anchor': anchor, fill: 'var(--mx-ink-2)', 'font-size': 11, 'font-family': 'var(--mx-font-mono)' }, b.label));
+        svg.appendChild(svgEl('text', { x: lx, y: H - 10, 'text-anchor': anchor, fill: 'var(--mx-ink-2)', 'font-size': 11, 'font-family': 'var(--mx-font-mono)' }, axisLabels[idx]));
       }
     });
     svg.addEventListener('pointerleave', clearHover);

@@ -42,14 +42,44 @@ export function createChartTooltip(wrapEl) {
   return { show, move: position, hide };
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Formats ISO date/month labels concisely for X-axis ticks while leaving other labels unchanged. */
+export function formatConciseAxisLabel(label, allLabels = []) {
+  const s = String(label || '');
+  const dayM = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dayM) {
+    const mon = SHORT_MONTHS[Number(dayM[2]) - 1] || dayM[2];
+    const years = new Set((allLabels || []).map((l) => String(l || '').match(/^(\d{4})-/)?.[1]).filter(Boolean));
+    return years.size > 1 ? `${mon} ${Number(dayM[3])} '${dayM[1].slice(2)}` : `${mon} ${Number(dayM[3])}`;
+  }
+  const monM = s.match(/^(\d{4})-(\d{2})$/);
+  if (monM) return `${SHORT_MONTHS[Number(monM[2]) - 1] || monM[2]} '${monM[1].slice(2)}`;
+  return s;
+}
+
 /** Computes evenly spaced X-axis label indices without colliding at the right edge. */
-export function pickAxisLabelIndices(count, maxLabels = 7) {
+export function pickAxisLabelIndices(count, maxLabels = 7, opts = null) {
   if (count <= 0) return [];
   if (count === 1) return [0];
+  const last = count - 1;
+  if (opts && opts.plotWidth > 0) {
+    const slotW = opts.plotWidth / last;
+    const minPx = Math.max(36, Number(opts.labelWidth || 56)) + Math.max(12, Number(opts.minGapPx ?? 18));
+    const effMax = Math.max(2, Math.min(maxLabels, Math.floor(opts.plotWidth / minPx) + 1));
+    const step = Math.max(1, Math.ceil(last / Math.max(1, effMax - 1)));
+    const indices = [];
+    for (let i = 0; i < count; i += step) indices.push(i);
+    if (indices[indices.length - 1] !== last) {
+      while (indices.length > 1 && (last - indices[indices.length - 1]) * slotW < minPx) indices.pop();
+      if (indices.length === 0 || (last - indices[indices.length - 1]) * slotW >= minPx) indices.push(last);
+      else if (indices.length > 1) indices[indices.length - 1] = last;
+    }
+    return indices;
+  }
   const step = Math.max(1, Math.ceil(count / maxLabels));
   const indices = [];
   for (let i = 0; i < count; i += step) indices.push(i);
-  const last = count - 1;
   if (indices[indices.length - 1] !== last) {
     const minGap = Math.max(2, Math.ceil(step * 0.65));
     if (last - indices[indices.length - 1] < minGap && indices.length > 1) {

@@ -1,7 +1,7 @@
 /** @fileoverview 2x supersampled <canvas> Per-Model Trends line chart with monotone cubic curves & 0ms tooltips (MX-131). */
 import { h } from '../core/dom.js';
 import { mxEmptyState, mxSegmented } from '../core/mx-primitives.js';
-import { buildMonotoneBeziers, createChartTooltip, distToSeries, pickAxisLabelIndices } from './finops-chart-tooltip.helper.js';
+import { buildMonotoneBeziers, createChartTooltip, distToSeries, formatConciseAxisLabel, pickAxisLabelIndices } from './finops-chart-tooltip.helper.js';
 
 const CHART_VARS = ['--mx-chart-1', '--mx-chart-2', '--mx-chart-3', '--mx-chart-4', '--mx-chart-5', '--mx-chart-6'];
 const CHART_TONES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
@@ -106,10 +106,12 @@ export function buildModelInsightsChart(modelTrendSeries, timeframe) {
       ctx.fillText(fmtY(maxVal * (1 - i / 4)), PL - 8, y);
     }
 
-    const tickSet = new Set(pickAxisLabelIndices(labels.length, 7));
+    const axisLabels = labels.map((l) => formatConciseAxisLabel(l, labels));
+    const estLabelW = Math.max(44, Math.max(5, ...axisLabels.map((l) => l.length)) * 7.2);
+    const tickSet = new Set(pickAxisLabelIndices(labels.length, 7, { plotWidth: pw, labelWidth: estLabelW, minGapPx: 20 }));
     ctx.fillStyle = inkColor;
     ctx.textBaseline = 'alphabetic';
-    labels.forEach((lbl, idx) => {
+    axisLabels.forEach((lbl, idx) => {
       if (!tickSet.has(idx)) return;
       ctx.textAlign = idx === labels.length - 1 ? 'right' : idx === 0 ? 'left' : 'center';
       ctx.fillText(lbl, layout.xOf(idx), H - 10);
